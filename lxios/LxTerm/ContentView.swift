@@ -231,8 +231,7 @@ struct KeyCommands: View {
     }
 
     static func font(_ d: Double) {
-        Settings.fontSize = min(28, max(8, Settings.fontSize + d))
-        NotificationCenter.default.post(name: .lxFontChanged, object: nil)
+        Settings.fontSize += d
     }
 }
 

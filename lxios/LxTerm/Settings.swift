@@ -3,9 +3,20 @@ import SwiftUI
 import UIKit
 
 enum Settings {
+    static let fontSizes = 8.0...28.0
+
+    static func boundedFontSize(_ size: Double) -> Double {
+        min(fontSizes.upperBound, max(fontSizes.lowerBound, size.rounded()))
+    }
+
     static var fontSize: Double {
         get { let v = UserDefaults.standard.double(forKey: "fontSize"); return v > 0 ? v : 13 }
-        set { UserDefaults.standard.set(newValue, forKey: "fontSize") }
+        set {
+            let size = boundedFontSize(newValue)
+            guard size != fontSize else { return }
+            UserDefaults.standard.set(size, forKey: "fontSize")
+            NotificationCenter.default.post(name: .lxFontSizeChanged, object: nil)
+        }
     }
 
     /// The fonts iOS has that keep columns: SF Mono (the system's), Menlo, Courier New.
@@ -19,7 +30,9 @@ enum Settings {
     }
 
     static var cursor: CursorStyle {
-        let blink = UserDefaults.standard.object(forKey: "cursorBlink") as? Bool ?? true
+        // A launch argument such as -cursorBlink NO is stored as a string.
+        let defaults = UserDefaults.standard
+        let blink = defaults.object(forKey: "cursorBlink") == nil || defaults.bool(forKey: "cursorBlink")
         switch UserDefaults.standard.string(forKey: "cursor") ?? "block" {
         case "underline": return blink ? .blinkUnderline : .steadyUnderline
         case "bar": return blink ? .blinkBar : .steadyBar
@@ -116,7 +129,7 @@ struct SettingsView: View {
                 Section("Text") {
                     HStack {
                         Text("Size")
-                        Slider(value: $size, in: 8...28, step: 1)
+                        Slider(value: $size, in: Settings.fontSizes, step: 1)
                         Text("\(Int(size))").monospacedDigit().frame(width: 28)
                     }
                     Picker("Font", selection: $font) {
@@ -203,10 +216,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onChange(of: size) { _, v in
-                Settings.fontSize = v
-                NotificationCenter.default.post(name: .lxFontChanged, object: nil)
-            }
+            .onChange(of: size) { _, v in Settings.fontSize = v }
             .onChange(of: theme) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
             .onChange(of: font) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
             .onChange(of: cursor) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }

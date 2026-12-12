@@ -22,6 +22,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     private var size: (cols: Int, rows: Int)?    // the view's last size: sent again once the shell runs
     var ctrlArmed = false                         // the key bar's Ctrl: applies to the next key
     private weak var keyBar: KeyBar?
+    private var pinchStartSize: Double?
     lazy var view: TerminalView = makeView()
 
     private let lock = NSLock()
@@ -51,12 +52,14 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     private func makeView() -> TerminalView {
         let tv = ShellTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        tv.accessibilityIdentifier = "terminal"
         tv.terminalDelegate = self
         Theme.of(distro).apply(to: tv)
         tv.font = Settings.font
         tv.getTerminal().setCursorStyle(Settings.cursor)
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         tv.addGestureRecognizer(pinch)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshFontSize), name: .lxFontSizeChanged, object: nil)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.cancelsTouchesInView = false
         tv.addGestureRecognizer(tap)
@@ -121,13 +124,36 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     }
 
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {
-        guard g.state == .changed || g.state == .ended else { return }
-        let size = min(28, max(8, Settings.fontSize * Double(g.scale)))
-        if abs(size - Settings.fontSize) >= 0.5 {
-            Settings.fontSize = size.rounded()
-            g.scale = 1
-            NotificationCenter.default.post(name: .lxFontChanged, object: nil)
+        updatePinch(g.state, scale: Double(g.scale))
+    }
+
+    // UIKit reports cumulative scale. Preview it on this terminal without rebuilding
+    // the SwiftUI host, which would dismiss the keyboard and cancel the gesture.
+    func updatePinch(_ state: UIGestureRecognizer.State, scale: Double) {
+        if state == .began { pinchStartSize = Settings.fontSize }
+        guard let start = pinchStartSize else { return }
+        switch state {
+        case .began, .changed, .ended:
+            let size = Settings.boundedFontSize(start * scale)
+            showFontSize(size)
+            if state == .ended {
+                pinchStartSize = nil
+                Settings.fontSize = size
+            }
+        case .cancelled, .failed:
+            pinchStartSize = nil
+            refreshFontSize()
+        default: break
         }
+    }
+
+    @objc private func refreshFontSize() {
+        showFontSize(Settings.fontSize)
+    }
+
+    private func showFontSize(_ size: Double) {
+        let points = CGFloat(size)
+        if view.font.pointSize != points { view.font = view.font.withSize(points) }
     }
 
     private var typeAfterStart: String?
@@ -381,6 +407,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 }
 
 extension Notification.Name {
+    static let lxFontSizeChanged = Notification.Name("lxFontSizeChanged")
     static let lxFontChanged = Notification.Name("lxFontChanged")
     /// A tab's shell could not be started (object: the distribution's id): Repair is offered.
     static let lxCannotStart = Notification.Name("lxCannotStart")
