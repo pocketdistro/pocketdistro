@@ -41,7 +41,11 @@ final class KeepRunning {
     func leaving(_ s: Store) {
         guard #available(iOS 26.0, *), enabled, task == nil else { return }
         let busy = working(s)
-        guard !busy.isEmpty else { return }
+        guard !busy.isEmpty else {
+            let progs = s.sessions.filter(\.runningProgram).map { "\($0.program) quiet \(Int($0.secondsSinceOutput)) s" }
+            if !progs.isEmpty { log("leaving, nothing counted as working: \(progs.joined(separator: ", "))") }
+            return
+        }
         store = s
         ids = busy.map(\.id)
         names = busy.map(\.title).joined(separator: ", ")
@@ -52,23 +56,51 @@ final class KeepRunning {
             guard let t = t as? BGContinuedProcessingTask else { t.setTaskCompleted(success: false); return }
             MainActor.assumeIsolated { KeepRunning.shared.run(t) }
         }
+        log("leaving: \(names) (\(busy.map(\.program).joined(separator: ", "))), registered \(ok)")
         guard ok else { return }
         let req = BGContinuedProcessingTaskRequest(identifier: id, title: String(localized: "Running in Pocket Distro"), subtitle: names)
         req.strategy = .fail                                      // (now or not at all: it is about this moment)
-        do { try BGTaskScheduler.shared.submit(req) } catch {}
+        do { try BGTaskScheduler.shared.submit(req) } catch { log("submit failed: \(error)") }
     }
 
     /// Back on screen: the Live Activity is no longer needed.
-    func back() { finish(success: true) }
+    func back() {
+        if task != nil { log("back on screen after \(Int(Date().timeIntervalSince(started))) s, last tick \(Int(Date().timeIntervalSince(lastTick))) s ago") }
+        finish(success: true)
+    }
+
+    /// Documents/keeprunning.log (Files › Pocket Distro): when iOS starts, keeps and ends the
+    /// background task, and whether the command still printed meanwhile, to see where a long
+    /// install stops in the background.
+    private static let logFile = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("keeprunning.log")
+    private var lastTick = Date()
+    func log(_ line: String) {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let text = f.string(from: Date()) + "  " + line + "\n"
+        let url = KeepRunning.logFile
+        if let h = try? FileHandle(forWritingTo: url) {
+            defer { try? h.close() }
+            if let size = try? h.seekToEnd(), size > 256 * 1024 { try? h.truncate(atOffset: 0) }
+            try? h.write(contentsOf: Data(text.utf8))
+        } else {
+            try? Data(text.utf8).write(to: url)
+        }
+    }
 
     @available(iOS 26.0, *)
     private func run(_ t: BGContinuedProcessingTask) {
         if UIApplication.shared.applicationState == .active { t.setTaskCompleted(success: true); return }   // (already back)
         task = t
         started = Date()
+        lastTick = Date()
+        log("background task started (thermal \(ProcessInfo.processInfo.thermalState.rawValue), low power \(ProcessInfo.processInfo.isLowPowerModeEnabled))")
         t.progress.totalUnitCount = 10_000
         t.progress.completedUnitCount = 0
-        t.expirationHandler = { Task { @MainActor in KeepRunning.shared.finish(success: false) } }
+        t.expirationHandler = { Task { @MainActor in
+            KeepRunning.shared.log("iOS ended the task after \(Int(Date().timeIntervalSince(KeepRunning.shared.started))) s (thermal \(ProcessInfo.processInfo.thermalState.rawValue))")
+            KeepRunning.shared.finish(success: false)
+        } }
         ticks = 0
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
@@ -79,13 +111,21 @@ final class KeepRunning {
     private func tick() {
         guard #available(iOS 26.0, *), let t = task as? BGContinuedProcessingTask else { return }
         let left = store?.sessions.filter { ids.contains($0.id) && $0.runningProgram } ?? []
-        if left.isEmpty { finish(success: true); return }
+        let now = Date()
+        let gap = now.timeIntervalSince(lastTick)
+        lastTick = now
+        if gap > 6 { log("no tick for \(Int(gap)) s: the app was paused") }
+        if left.isEmpty { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
         // How far a shell command is, nobody knows: the bar creeps on (a unit at least every
         // tick), because iOS ends first the tasks that show no progress.
         let p = t.progress
         if p.completedUnitCount >= p.totalUnitCount - 1 { p.totalUnitCount += 10_000 }
         p.completedUnitCount += max(1, (p.totalUnitCount - 1 - p.completedUnitCount) / 200)
         ticks += 1
+        if ticks % 15 == 0 {
+            let quiet = left.map { "\($0.program) quiet \(Int($0.secondsSinceOutput)) s" }.joined(separator: ", ")
+            log("\(Int(now.timeIntervalSince(started))) s: \(quiet), bar \(p.completedUnitCount * 100 / max(1, p.totalUnitCount))%, thermal \(ProcessInfo.processInfo.thermalState.rawValue)")
+        }
         if ticks % 5 == 1 {
             let s = Int(Date().timeIntervalSince(started))
             t.updateTitle(String(localized: "Running in Pocket Distro"),
