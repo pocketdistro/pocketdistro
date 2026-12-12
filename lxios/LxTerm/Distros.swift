@@ -230,6 +230,9 @@ struct Distro: Identifiable, Hashable {
         Binary::apt::APT::Keep-Downloaded-Packages "false";
         Acquire::GzipIndexes "false";
         Acquire::CompressionTypes::Order { "gz"; };
+        // An interactive apt update pauses on "Reading package lists" while apt rebuilds its cache;
+        // it looked stuck to people trying it, so apt says so first (apt-get, which scripts use, stays quiet).
+        Binary::apt::APT::Update::Pre-Invoke { "echo 'Pocket Distro: apt update takes about half a minute here. After the download it rests on Reading package lists for a while; it is working.'"; };
 
         """
 
