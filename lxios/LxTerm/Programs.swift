@@ -18,6 +18,30 @@ struct Program: Decodable, Identifiable {
         let upstreamChecksum: Bool
         let bins: [String: String]                                 // command -> path in the archive
         let treeTop: String
+        let deps: Deps?
+    }
+    /// Libraries the program needs from the distribution (Node.js: libatomic), with each package
+    /// manager's package for them; installed in a tab of their own when missing.
+    struct Deps: Decodable {
+        let libs: [String]
+        let apt: String?, dnf: String?, zypper: String?, pacman: String?, apk: String?
+
+        func missing(in d: Distro) -> Bool {
+            let dirs = ["usr/lib", "usr/lib64", "lib", "lib64", "usr/lib/aarch64-linux-gnu", "lib/aarch64-linux-gnu"]
+            return libs.contains { l in !dirs.contains { FileManager.default.fileExists(atPath: d.root.appendingPathComponent("\($0)/\(l)").path) } }
+        }
+
+        /// The command that installs them in d, or nil when its package manager has none.
+        func command(for d: Distro) -> String? {
+            switch d.id {
+            case "debian", "ubuntu": return apt.map { "apt-get install -y \($0) || { apt-get update && apt-get install -y \($0); }" }
+            case "fedora", "almalinux", "rocky": return dnf.map { "dnf install -y \($0)" }
+            case "opensuse": return zypper.map { "zypper -n install \($0)" }
+            case "arch": return pacman.map { "pacman -S --noconfirm --needed \($0)" }
+            case "alpine": return apk.map { "apk add \($0)" }
+            default: return nil
+            }
+        }
     }
     let id: String
     let name: String
@@ -165,6 +189,7 @@ final class ProgramManager: ObservableObject {
     static let shared = ProgramManager()
     @Published private(set) var progress: [String: Double] = [:]  // "distro/program"
     @Published var failure: String?
+    @Published var notice: String?                                 // (libraries installed in a tab)
     @Published private(set) var revision = 0                       // (installed records changed)
     private var tasks: [String: Task<Void, Never>] = [:]
 
@@ -179,7 +204,7 @@ final class ProgramManager: ObservableObject {
                 try await ProgramInstaller.install(p, v, into: d) { f in
                     Task { @MainActor in if ProgramManager.shared.progress[k] != nil { ProgramManager.shared.progress[k] = f } }
                 }
-                await MainActor.run { ProgramManager.shared.done(k, nil, p) }
+                await MainActor.run { ProgramManager.shared.done(k, nil, p); ProgramManager.shared.deps(p, v, d) }
             } catch {
                 await MainActor.run { ProgramManager.shared.done(k, error, p) }
             }
@@ -194,6 +219,13 @@ final class ProgramManager: ObservableObject {
     func remove(_ p: Program, from d: Distro) {
         do { try ProgramInstaller.remove(p, from: d) } catch { failure = "\(p.name): \(error.localizedDescription)" }
         revision += 1
+    }
+
+    /// Libraries the program needs that the distribution lacks: installed in a new tab.
+    private func deps(_ p: Program, _ v: Program.Variant, _ d: Distro) {
+        guard let deps = v.deps, deps.missing(in: d), let cmd = deps.command(for: d) else { return }
+        Store.shared?.run(cmd, in: d)
+        notice = String(localized: "\(p.name) needs libraries from \(d.name): they are being installed in a new tab.")
     }
 
     private func done(_ k: String, _ e: Error?, _ p: Program) {
@@ -245,6 +277,9 @@ struct ProgramsView: View {
         .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(m.failure ?? "") }
+        .alert(m.notice ?? "", isPresented: Binding(get: { m.notice != nil }, set: { if !$0 { m.notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     @ViewBuilder private func row(_ p: Program, _ d: Distro) -> some View {

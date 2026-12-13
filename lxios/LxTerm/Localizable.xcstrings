@@ -5303,6 +5303,28 @@
           }
         }
       }
+    },
+    "%1$@ needs libraries from %2$@: they are being installed in a new tab.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ için %2$@ kütüphaneleri gerekiyor; yeni bir sekmede kuruluyorlar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 需要 %2$@ 的库，正在新标签页中安装。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 需要 %2$@ 的函式庫，正在新分頁中安裝。"
+          }
+        }
+      }
     }
   }
 }
