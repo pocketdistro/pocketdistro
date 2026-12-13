@@ -1,5 +1,6 @@
 import BackgroundTasks
 import UIKit
+import UserNotifications
 
 /// iOS 26: a command still working when Pocket Distro leaves the screen (an install, a
 /// download, a build, Claude Code at work) keeps running in the background as a continued
@@ -58,15 +59,33 @@ final class KeepRunning {
         }
         log("leaving: \(names) (\(busy.map(\.program).joined(separator: ", "))), registered \(ok)")
         guard ok else { return }
+        // (asked once; the answer only decides whether "paused" below is shown)
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         let req = BGContinuedProcessingTaskRequest(identifier: id, title: String(localized: "Running in Pocket Distro"), subtitle: names)
         req.strategy = .fail                                      // (now or not at all: it is about this moment)
         do { try BGTaskScheduler.shared.submit(req) } catch { log("submit failed: \(error)") }
     }
 
-    /// Back on screen: the Live Activity is no longer needed.
+    /// Back on screen. While the command still runs, the task (and its one Live Activity)
+    /// stays: leaving again keeps it instead of ending it and starting a second one, which
+    /// left a finished Live Activity above the new one each time.
     func back() {
-        if task != nil { log("back on screen after \(Int(Date().timeIntervalSince(started))) s, last tick \(Int(Date().timeIntervalSince(lastTick))) s ago") }
-        finish(success: true)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [KeepRunning.pausedNote])
+        guard task != nil else { return }
+        let running = store?.sessions.contains { ids.contains($0.id) && $0.runningProgram } ?? false
+        log("back on screen after \(Int(Date().timeIntervalSince(started))) s, last tick \(Int(Date().timeIntervalSince(lastTick))) s ago\(running ? ", task kept" : "")")
+        if !running { finish(success: true) }
+    }
+
+    /// iOS ended the task (it allows about an hour): the command waits until the app is opened
+    /// again, so the person is told.
+    private static let pausedNote = "com.heyobi.lxterm.paused"
+    private func notifyPaused() {
+        let c = UNMutableNotificationContent()
+        c.title = String(localized: "Paused in the background")
+        c.body = String(localized: "\(names) waits until you open Pocket Distro again.")
+        c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: KeepRunning.pausedNote, content: c, trigger: nil))
     }
 
     /// Documents/keeprunning.log (Files › Pocket Distro): when iOS starts, keeps and ends the
@@ -95,10 +114,12 @@ final class KeepRunning {
         started = Date()
         lastTick = Date()
         log("background task started (thermal \(ProcessInfo.processInfo.thermalState.rawValue), low power \(ProcessInfo.processInfo.isLowPowerModeEnabled))")
-        t.progress.totalUnitCount = 10_000
+        t.progress.totalUnitCount = KeepRunning.units
         t.progress.completedUnitCount = 0
         t.expirationHandler = { Task { @MainActor in
             KeepRunning.shared.log("iOS ended the task after \(Int(Date().timeIntervalSince(KeepRunning.shared.started))) s (thermal \(ProcessInfo.processInfo.thermalState.rawValue))")
+            let stillRunning = KeepRunning.shared.store?.sessions.contains { KeepRunning.shared.ids.contains($0.id) && $0.runningProgram } ?? false
+            if stillRunning && UIApplication.shared.applicationState != .active { KeepRunning.shared.notifyPaused() }
             KeepRunning.shared.finish(success: false)
         } }
         ticks = 0
@@ -116,11 +137,13 @@ final class KeepRunning {
         lastTick = now
         if gap > 6 { log("no tick for \(Int(gap)) s: the app was paused") }
         if left.isEmpty { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
-        // How far a shell command is, nobody knows: the bar creeps on (a unit at least every
-        // tick), because iOS ends first the tasks that show no progress.
+        // How far a shell command is, nobody knows: the bar creeps towards the end and never
+        // reaches it or goes back (it once jumped from 99 to 50%), and still moves by some
+        // units every tick, because iOS ends first the tasks that show no progress.
         let p = t.progress
-        if p.completedUnitCount >= p.totalUnitCount - 1 { p.totalUnitCount += 10_000 }
-        p.completedUnitCount += max(1, (p.totalUnitCount - 1 - p.completedUnitCount) / 200)
+        let elapsed = now.timeIntervalSince(started)
+        let target = Int64(Double(KeepRunning.units) * (1 - exp(-elapsed / 900)))
+        p.completedUnitCount = min(KeepRunning.units - 1, max(p.completedUnitCount + 1, target))
         ticks += 1
         if ticks % 15 == 0 {
             let quiet = left.map { "\($0.program) quiet \(Int($0.secondsSinceOutput)) s" }.joined(separator: ", ")
@@ -132,6 +155,8 @@ final class KeepRunning {
                           subtitle: left.map(\.title).joined(separator: ", ") + String(format: " · %d:%02d", s / 60, s % 60))
         }
     }
+
+    private static let units: Int64 = 1_000_000_000
 
     private func finish(success: Bool) {
         timer?.invalidate()

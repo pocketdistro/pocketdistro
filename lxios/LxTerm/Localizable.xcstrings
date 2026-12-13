@@ -4775,6 +4775,50 @@
           }
         }
       }
+    },
+    "Paused in the background": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arka planda duraklatıldı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在后台暂停"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在背景暫停"
+          }
+        }
+      }
+    },
+    "%@ waits until you open Pocket Distro again.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, Pocket Distro'yu yeniden açana kadar bekliyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 将等待你再次打开 Pocket Distro。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 將等待你再次打開 Pocket Distro。"
+          }
+        }
+      }
     }
   }
 }
