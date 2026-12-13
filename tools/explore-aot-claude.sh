@@ -20,9 +20,9 @@ export HOME=/root DISABLE_AUTOUPDATER=1
 echo "== training"
 rm -rf build/prof build/ranges build/aot; mkdir -p build/prof build/ranges build/aot
 k=0
-for cmd in 'claude --version' 'claude --help' 'claude -p hi < /dev/null' 'claude doctor < /dev/null' 'claude -p hi < /dev/null'; do
-    k=$((k + 1))
-    LXRUN_PROF=build/prof/$k.prof LXRUN_QUIET=1 timeout 900 build/lxrun "$R" /bin/bash -c "$cmd" > /dev/null 2>&1
+for args in '--version' '--help' '-p hi' 'doctor' '-p hi'; do
+    k=$((k + 1)); cmd="claude $args"
+    LXRUN_PROF=build/prof/$k.prof LXRUN_QUIET=1 timeout 900 build/lxrun "$R" /usr/local/bin/claude $args < /dev/null > /dev/null 2>&1
     echo "   $cmd: $(head -1 build/prof/$k.prof)"
 done
 for c in 0.90 0.97 0.99; do
@@ -32,7 +32,7 @@ for c in 0.90 0.97 0.99; do
     [ -s "$f" ] || { echo "   no ranges for claude ($c)"; ls build/ranges | head; continue; }
     bytes=$(awk '{ s += strtonum("0x" $2) - strtonum("0x" $1) } END { print s }' "$f")
     n=claude_$(echo $c | tr . _)
-    build/aotgen "$R/usr/local/bin/claude" $n build/aot/aot_claude.c "$f" > /dev/null 2>&1 || { echo "   aotgen failed ($c)"; continue; }
+    build/aotgen "$R/usr/local/bin/claude" $n build/aot/aot_claude.c "$f" > /tmp/aotgen.log 2>&1 || { echo "   aotgen failed ($c)"; tail -5 /tmp/aotgen.log; head -3 "$f"; continue; }
     cc -O1 -g0 -w -std=gnu11 -Icore -DAOI_AOT -c build/aot/aot_claude.c -o build/aot_claude.o || { echo "   cc failed ($c)"; continue; }
     printf '#ifdef AOI_AOT\n#include "aot.h"\nextern const struct aoi_aot_lib aot_%s;\nconst struct aoi_aot_lib *const aoi_aot_libs[] = { &aot_%s, 0 };\n#endif\n' $n $n > build/aot/aot_table.c
     cc -O2 -g -std=c11 -Icore -DAOI_AOT -o build/lxrun-aot tools/lxrun.c $CORE build/aot_claude.o build/aot/aot_table.c -lm -lpthread || { echo "   link failed"; continue; }
