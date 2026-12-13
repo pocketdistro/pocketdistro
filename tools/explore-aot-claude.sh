@@ -4,7 +4,7 @@
 # hottest pages (no symbols: 512-byte windows around samples) through tools/aotgen.c, then
 # start-up times with and without the table, the same output, and the table's size.
 # usage: sudo sh tools/explore-aot-claude.sh ROOT
-R=$(cd "$1" && pwd)
+R=$(cd "$1" && pwd); HEADERS_ONLY=1
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR" || exit 1
 CORE=$(sed -n 's/^CORE *:= //p' Makefile)
@@ -16,6 +16,9 @@ url=$(python3 -c "import json; print(next(p for p in json.load(open('lxios/LxTer
 echo "== $url"
 curl -fsSL -o "$R/usr/local/bin/claude" "$url" && chmod +x "$R/usr/local/bin/claude" || exit 1
 ls -l "$R/usr/local/bin/claude"
+readelf -lW "$R/usr/local/bin/claude" | sed -n '/Program Headers/,/Section to Segment/p'
+readelf -SW "$R/usr/local/bin/claude" | grep -E "\.text|\.plt|Nr\]|AX"
+[ -n "${HEADERS_ONLY:-}" ] && exit 0
 export HOME=/root DISABLE_AUTOUPDATER=1
 echo "== training"
 rm -rf build/prof build/ranges build/aot; mkdir -p build/prof build/ranges build/aot
