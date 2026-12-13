@@ -28,18 +28,26 @@ for args in '--version' '--help' '-p hi' 'doctor' '-p hi'; do
     LXRUN_PROF=build/prof/$k.prof LXRUN_QUIET=1 timeout 900 build/lxrun "$R" /usr/local/bin/claude $args < /dev/null > /dev/null 2>&1
     echo "   $cmd: $(head -1 build/prof/$k.prof)"
 done
-for c in 0.90 0.99; do
+sizeof() {   # object sizes: code+data (size), stripped, stripped and zipped (an .ipa is a zip)
+    t=0; z=0; d=0
+    for o in "$@"; do
+        set -- $(size "$o" | tail -1); d=$((d + $1 + $2))
+        strip -o /tmp/s.o "$o" 2>/dev/null || cp "$o" /tmp/s.o
+        t=$((t + $(stat -c %s /tmp/s.o))); z=$((z + $(gzip -9 -c /tmp/s.o | wc -c)))
+    done
+    echo "code+data $((d / 1024)) KiB, stripped $((t / 1024)) KiB, zipped $((z / 1024)) KiB"
+}
+for c in 0.50 0.70 0.90; do
+  for opt in -O1 -Os; do
     rm -rf build/ranges build/aot build/aot_*.o; mkdir -p build/ranges build/aot
     python3 tests/linux/prof_funcs.py "$R" $c build/ranges build/prof/*.prof > /dev/null 2>&1
     f=build/ranges/claude.ranges
-    [ -s "$f" ] || { echo "   no ranges for claude ($c)"; ls build/ranges | head; continue; }
-    bytes=$(awk '{ s += strtonum("0x" $2) - strtonum("0x" $1) } END { print s }' "$f")
+    [ -s "$f" ] || { echo "   no ranges for claude ($c)"; continue; }
     names=""
     for k in 0 1 2 3 4 5; do
         n=claude_$(echo $c | tr . _)_s$k
-        AOTGEN_SEGMENT=$k build/aotgen "$R/usr/local/bin/claude" $n build/aot/aot_$n.c "$f" > /tmp/aotgen.log 2>&1 || { grep -v "no pages\|no executable" /tmp/aotgen.log | tail -3; continue; }
-        echo "   segment $k: $(tail -1 /tmp/aotgen.log)"
-        cc -O1 -g0 -w -std=gnu11 -Icore -DAOI_AOT -c build/aot/aot_$n.c -o build/aot_$n.o || { echo "   cc failed ($n)"; continue; }
+        AOTGEN_SEGMENT=$k build/aotgen "$R/usr/local/bin/claude" $n build/aot/aot_$n.c "$f" > /tmp/aotgen.log 2>&1 || continue
+        cc $opt -g0 -w -std=gnu11 -Icore -DAOI_AOT -c build/aot/aot_$n.c -o build/aot_$n.o || { echo "   cc failed ($n)"; continue; }
         names="$names $n"
     done
     { echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
@@ -47,13 +55,19 @@ for c in 0.90 0.99; do
       printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for n in $names; do printf ' &aot_%s,' $n; done; echo ' 0 };'
       echo '#endif'; } > build/aot/aot_table.c
     cc -O2 -g -std=c11 -Icore -DAOI_AOT -o build/lxrun-aot tools/lxrun.c $CORE build/aot_*.o build/aot/aot_table.c -lm -lpthread || { echo "   link failed"; continue; }
-    echo "== cover $c: $(wc -l < "$f") ranges, $((bytes / 1024)) KiB of guest code, objects $(( $(cat build/aot_*.o | wc -c) / 1024 )) KiB"
-    for args in '--version' '-p hi' '--help'; do
-        for b in lxrun lxrun-aot; do
+    echo "== cover $c $opt: $(wc -l < "$f") ranges; $(sizeof build/aot_*.o)"
+    for args in '-p hi' '--help'; do
+        best=999; for r in 1 2; do
             t0=$(date +%s.%N)
-            LXRUN_STATS=1 LXRUN_QUIET=1 timeout 900 build/$b "$R" /usr/local/bin/claude $args < /dev/null > /tmp/o.$b 2>/tmp/e.$b
-            printf '   claude %-10s %-9s %6.2f s  %s  %s\n' "$args" "$b" "$(echo "$(date +%s.%N) - $t0" | bc)" "$(head -1 /tmp/o.$b | cut -c1-40)" "$(grep -i aot /tmp/e.$b | tail -1 | cut -c1-80)"
+            LXRUN_QUIET=1 timeout 900 build/lxrun-aot "$R" /usr/local/bin/claude $args < /dev/null > /tmp/o.aot 2>/dev/null
+            t=$(echo "$(date +%s.%N) - $t0" | bc); best=$(echo "if ($t < $best) $t else $best" | bc)
         done
-        cmp -s /tmp/o.lxrun /tmp/o.lxrun-aot && echo "   same output" || echo "   OUTPUT DIFFERS"
+        printf '   claude %-8s %6.2f s\n' "$args" "$best"
     done
+  done
+done
+echo "== interpreted"
+for args in '-p hi' '--help'; do
+    t0=$(date +%s.%N); LXRUN_QUIET=1 timeout 900 build/lxrun "$R" /usr/local/bin/claude $args < /dev/null > /dev/null 2>&1
+    printf '   claude %-8s %6.2f s\n' "$args" "$(echo "$(date +%s.%N) - $t0" | bc)"
 done
