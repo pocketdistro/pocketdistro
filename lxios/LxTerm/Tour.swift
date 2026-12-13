@@ -143,9 +143,10 @@ enum Tour {
             await sleep(1)
 
             // 6. Programs: a few installed in Debian (official releases), the list, then using them
+            // (not gh or uv: they crash in the simulator only, they run on iPhones — checked 13.12)
             store.select(0)
             await sleep(1)
-            for id in ["go", "ripgrep", "gh", "uv"] {
+            for id in ["go", "ripgrep", "jq"] {
                 if let p = Program.all.first(where: { $0.id == id }) { ProgramManager.shared.install(p, into: Distro.named("debian")) }
             }
             var pw = 0
@@ -156,7 +157,7 @@ enum Tour {
             show("close")
             await sleep(1)
             hideKeyboard(deb)
-            await type(deb, "clear; go version; gh --version | head -n 1; uv --version; rg --version | head -n 1; rg -c 'def ' /usr/lib/python3*/json/\r", max: 300)
+            await type(deb, "clear; go version; rg --version | head -n 1; jq --version; rg -c 'def ' /usr/lib/python3*/json/\r", max: 300)
             hideKeyboard(deb)
             await shot("tools")
 
