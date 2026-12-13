@@ -60,14 +60,14 @@ def gh_sums(rel):
 R = [
     # AI coding assistants
     dict(id="claude", name="Claude Code", cat="ai", desc="Anthropic's coding agent", home="https://claude.com/claude-code", kind="claude", bins=["claude"]),
-    dict(id="codex", name="Codex CLI", cat="ai", desc="OpenAI's coding agent", home="https://github.com/openai/codex", kind="gh", repo="openai/codex", assets={"any": r"codex-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["codex"]),
+    dict(id="codex", name="Codex CLI", cat="ai", desc="OpenAI's coding agent", home="https://github.com/openai/codex", kind="gh", repo="openai/codex", assets={"any": r"codex-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["codex:codex-aarch64-unknown-linux-musl"]),
     dict(id="opencode", name="opencode", cat="ai", desc="Open source coding agent", home="https://opencode.ai", kind="gh", repo="sst/opencode", assets={"glibc": r"opencode-linux-arm64\.(tar\.gz|zip)", "musl": r"opencode-linux-arm64-musl\.(tar\.gz|zip)"}, bins=["opencode"]),
     # languages and runtimes
     dict(id="node", name="Node.js", cat="lang", desc="JavaScript runtime, LTS", home="https://nodejs.org", kind="node", tree=True, bins=["node", "npm", "npx", "corepack"]),
     dict(id="bun", name="Bun", cat="lang", desc="JavaScript runtime and toolkit", home="https://bun.sh", kind="gh", repo="oven-sh/bun", assets={"glibc": r"bun-linux-aarch64\.zip", "musl": r"bun-linux-aarch64-musl\.zip"}, bins=["bun"]),
     dict(id="deno", name="Deno", cat="lang", desc="JavaScript and TypeScript runtime", home="https://deno.com", kind="gh", repo="denoland/deno", assets={"glibc": r"deno-aarch64-unknown-linux-gnu\.zip"}, bins=["deno"]),
-    dict(id="go", name="Go", cat="lang", desc="The Go toolchain", home="https://go.dev", kind="go", tree=True, bins=["go", "gofmt"]),
-    dict(id="rustup", name="rustup", cat="lang", desc="Installs Rust (rustc, cargo)", home="https://rustup.rs", kind="rustup", bins=["rustup-init"]),
+    dict(id="go", name="Go", cat="lang", desc="The Go toolchain", home="https://go.dev", kind="go", tree=True, bins=["go", "gofmt"], check=["version"]),
+    dict(id="rustup", name="rustup", cat="lang", desc="Installs Rust (rustc, cargo)", home="https://rustup.rs", kind="rustup", bins=["rustup-init"], check=["--version"]),
     dict(id="uv", name="uv", cat="lang", desc="Python packages and versions, fast", home="https://docs.astral.sh/uv", kind="gh", repo="astral-sh/uv", assets={"any": r"uv-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["uv", "uvx"]),
     dict(id="pnpm", name="pnpm", cat="lang", desc="JavaScript package manager", home="https://pnpm.io", kind="gh", repo="pnpm/pnpm", assets={"glibc": r"pnpm-linux-arm64", "musl": r"pnpm-linuxstatic-arm64"}, bins=["pnpm"]),
     # developer tools
@@ -75,11 +75,11 @@ R = [
     dict(id="lazygit", name="lazygit", cat="dev", desc="Git in a terminal UI", home="https://github.com/jesseduffield/lazygit", kind="gh", repo="jesseduffield/lazygit", assets={"any": r"lazygit_[\d.]+_[Ll]inux_arm64\.tar\.gz"}, bins=["lazygit"]),
     dict(id="ruff", name="Ruff", cat="dev", desc="Python linter and formatter", home="https://docs.astral.sh/ruff", kind="gh", repo="astral-sh/ruff", assets={"any": r"ruff-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["ruff"]),
     dict(id="shellcheck", name="ShellCheck", cat="dev", desc="Finds bugs in shell scripts", home="https://www.shellcheck.net", kind="gh", repo="koalaman/shellcheck", assets={"any": r"shellcheck-v[\d.]+\.linux\.aarch64\.tar\.gz"}, bins=["shellcheck"]),
-    dict(id="hugo", name="Hugo", cat="dev", desc="Static site generator", home="https://gohugo.io", kind="gh", repo="gohugoio/hugo", assets={"any": r"hugo_[\d.]+_linux-arm64\.tar\.gz"}, bins=["hugo"]),
-    dict(id="caddy", name="Caddy", cat="dev", desc="Web server with automatic HTTPS", home="https://caddyserver.com", kind="gh", repo="caddyserver/caddy", assets={"any": r"caddy_[\d.]+_linux_arm64\.tar\.gz"}, bins=["caddy"]),
+    dict(id="hugo", name="Hugo", cat="dev", desc="Static site generator", home="https://gohugo.io", kind="gh", repo="gohugoio/hugo", assets={"any": r"hugo_[\d.]+_linux-arm64\.tar\.gz"}, bins=["hugo"], check=["version"]),
+    dict(id="caddy", name="Caddy", cat="dev", desc="Web server with automatic HTTPS", home="https://caddyserver.com", kind="gh", repo="caddyserver/caddy", assets={"any": r"caddy_[\d.]+_linux_arm64\.tar\.gz"}, bins=["caddy"], check=["version"]),
     dict(id="duckdb", name="DuckDB", cat="dev", desc="SQL database for analytics", home="https://duckdb.org", kind="gh", repo="duckdb/duckdb", assets={"glibc": r"duckdb_cli-linux-arm64\.zip"}, bins=["duckdb"]),
     dict(id="sqlite3", name="SQLite", cat="dev", desc="SQL database in a file", home="https://sqlite.org", kind="gh", repo="sqlite/sqlite", assets={}, bins=["sqlite3"], skip=True),
-    dict(id="kubectl", name="kubectl", cat="dev", desc="Kubernetes from the terminal", home="https://kubernetes.io", kind="kubectl", bins=["kubectl"]),
+    dict(id="kubectl", name="kubectl", cat="dev", desc="Kubernetes from the terminal", home="https://kubernetes.io", kind="kubectl", bins=["kubectl"], check=["version", "--client"]),
     dict(id="terraform", name="Terraform", cat="dev", desc="Infrastructure as code", home="https://www.terraform.io", kind="hashicorp", product="terraform", bins=["terraform"]),
     dict(id="just", name="just", cat="dev", desc="Command runner", home="https://just.systems", kind="gh", repo="casey/just", assets={"any": r"just-[\d.]+-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["just"]),
     dict(id="hyperfine", name="hyperfine", cat="dev", desc="Command benchmarks", home="https://github.com/sharkdp/hyperfine", kind="gh", repo="sharkdp/hyperfine", assets={"any": r"hyperfine-v[\d.]+-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["hyperfine"]),
@@ -179,22 +179,25 @@ def find(dest, prog):
     return None
 
 
-def runs(root, binpath, prog):
-    """--version under lxrun with the file copied into the root; its first line, or None."""
+def runs(root, binpath, prog, check=None):
+    """--version (or check) under lxrun with the file copied into the root: (ok, first line or why)."""
     tmp = os.path.join(root, "tmp", "catalog-" + prog)
     shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     src = os.path.dirname(binpath)
     shutil.copytree(src, tmp, dirs_exist_ok=True, symlinks=True)
     exe = "/tmp/catalog-" + prog + "/" + os.path.basename(binpath)
     os.chmod(os.path.join(root, exe.lstrip("/")), 0o755)
-    arg = "--help" if prog == "rustup-init" else "--version"
+    import time
+    t0 = time.time()
     try:
-        p = subprocess.run([LXRUN, root, exe, arg], capture_output=True, timeout=300,
+        p = subprocess.run([LXRUN, root, exe] + (check or ["--version"]), capture_output=True, timeout=300,
                            env=dict(os.environ, LXRUN_QUIET="1", HOME="/root"))
         out = (p.stdout + p.stderr).decode("utf-8", "replace").strip()
-        return out.splitlines()[0][:120] if p.returncode == 0 and out else None
+        if p.returncode == 0 and out: return True, out.splitlines()[0][:110]
+        tail = " | ".join(out.splitlines()[-3:])[:300]
+        return False, f"rc {p.returncode} after {time.time() - t0:.0f} s ({os.path.basename(root)}): {tail}"
     except subprocess.TimeoutExpired:
-        return None
+        return False, f"timeout ({os.path.basename(root)})"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -220,18 +223,21 @@ def main():
                 x = os.path.join(work, "x"); os.makedirs(x)
                 fmt = unpack(f, name, x)
                 if fmt == "bin":
-                    os.rename(os.path.join(x, "bin.raw"), os.path.join(x, r["bins"][0]))
+                    os.rename(os.path.join(x, "bin.raw"), os.path.join(x, r["bins"][0].split(":")[-1]))
                 bins = {}
-                for prog in r["bins"]:
-                    rel = find(x, prog)
+                for spec in r["bins"]:
+                    prog, _, fname = spec.partition(":")
+                    rel = find(x, fname or prog)
                     if rel: bins[prog] = rel
-                if r["bins"][0] not in bins:
-                    report.append(f"{r['id']:12} {libc:5} {r['bins'][0]} not in {name}"); continue
-                main_bin = os.path.join(x, bins[r["bins"][0]])
+                first = r["bins"][0].split(":")[0]
+                if first not in bins:
+                    report.append(f"{r['id']:12} {libc:5} {first} not in {name}"); continue
+                main_bin = os.path.join(x, bins[first])
                 roots = [deb] if libc == "glibc" else [alp] if libc == "musl" else [deb, alp]
-                seen = [runs(rt, main_bin, r["bins"][0]) for rt in roots]
-                ok = all(seen)
-                report.append(f"{r['id']:12} {libc:5} {ver:12} {'ok' if ok else 'FAILS TO RUN'}  {'checked' if upstream else 'no upstream sum'}  {seen[0] or ''}")
+                seen = [runs(rt, main_bin, first, r.get("check")) for rt in roots]
+                ok = all(s[0] for s in seen)
+                why = next((s[1] for s in seen if not s[0]), "")
+                report.append(f"{r['id']:12} {libc:5} {ver:12} {'ok' if ok else 'FAILS TO RUN'}  {'checked' if upstream else 'no upstream sum'}  {seen[0][1] if ok else why}")
                 if not ok: continue
                 top = os.path.commonpath(list(bins.values())).split(os.sep)[0] if r.get("tree") else ""
                 entry["variants"][libc] = dict(version=ver, url=url, sha256=sha, size=os.path.getsize(f), format=fmt,
