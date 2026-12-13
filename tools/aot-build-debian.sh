@@ -26,10 +26,17 @@ for cmd in 'apt-cache policy tree' 'apt-get install -s tree' 'apt-get install -s
            'apt-get install -y tree; apt-get remove -y tree' 'apt list --installed' 'apt-cache search json' \
            'apt-cache show python3' 'apt-get update' 'apt-get upgrade -s' 'dpkg -l' \
            'apt-get install -y --no-install-recommends htop; apt-get purge -y htop' \
-           'python3 -c "import json, re; d=[{\"k\": i} for i in range(30000)]; print(len(re.findall(r\"[0-9]+\", json.dumps(d))))"'; do
+           'for ((i=0;i<30000;i++)); do ((s+=i)); done; echo "$s"'; do
     k=$((k + 1))
     LXRUN_PROF=build/prof/$k.prof LXRUN_QUIET=1 timeout 1800 build/lxrun "$R" /bin/bash -c "$cmd" > /dev/null 2>&1
 done
+# LXRUN_PROF samples the main process only. Include the interpreter loop itself.
+LXRUN_PROF=build/prof/python.prof LXRUN_QUIET=1 timeout 1800 build/lxrun "$R" /usr/bin/python3 -B -c '
+import json, re
+s=0
+for i in range(300000): s+=i
+d=[{"k": i} for i in range(30000)]
+print(s, len(re.findall(r"[0-9]+", json.dumps(d))))' >/dev/null || exit 1
 echo "== debug symbols (function bounds), natively"
 mount -t proc proc "$R/proc"; mount --rbind /dev "$R/dev"
 chmod 1777 "$R/tmp"                                         # (apt's _apt user writes its temporary files there)
