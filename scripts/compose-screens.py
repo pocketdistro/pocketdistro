@@ -9,6 +9,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ORDER = [
     ('arch', 'Real Linux on iPhone', 'Arch, Ubuntu, Fedora, Debian and more'),
+    ('programs', 'Programs in one tap', 'Node.js, Go, Rust and 30+ developer tools'),
+    ('tools', 'Official builds, unchanged', 'Checked with SHA-256 before install'),
     ('distros', 'Eight distributions', 'One tap: official images, checked before use'),
     ('ubuntu', 'Real package managers', 'apt, dnf, zypper, pacman, apk'),
     ('ports', 'Run servers', 'Python, Jupyter, Flask: listed under Ports'),
@@ -113,7 +115,7 @@ def main():
         if not src.exists():
             print('missing', name)
             continue
-        dark = name in ('arch', 'ubuntu', 'ports', 'keys')
+        dark = name in ('arch', 'ubuntu', 'ports', 'keys', 'tools')
         compose(src, title, sub, out / f'{i}-{name}.png', dark, fold if use_fold else None)
         print('saved', i, name, '(fold)' if use_fold else '')
 
