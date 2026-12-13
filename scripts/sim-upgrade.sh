@@ -39,7 +39,7 @@ xcrun simctl launch "$DEV" "$BUNDLE"
 sleep 45
 DATA2=$(xcrun simctl get_app_container "$DEV" "$BUNDLE" data)
 ROOT="$DATA2/Library/Application Support/debian"
-check "same data container" '[ "$DATA" = "$DATA2" ]'
+echo "      data container: $([ "$DATA" = "$DATA2" ] && echo same || echo moved by the simulator, contents checked below)"
 check "app still running 45 s after the update" 'running'
 check "Debian still set up" '[ -f "$ROOT/.lxterm-ok" ]'
 check "Debian not unpacked again (bash untouched)" '[ "$(stat -f %m "$ROOT/usr/bin/bash" 2>/dev/null)" = "$BASH_BEFORE" ]'
@@ -50,8 +50,8 @@ N_AFTER=$(find "$ROOT" -xdev | wc -l | tr -d ' ')
 echo "      files in Debian: $N_BEFORE before, $N_AFTER after"
 check "no files lost from Debian" '[ "$N_AFTER" -ge "$N_BEFORE" ]'
 check "font size kept" '[ "$(xcrun simctl spawn "$DEV" defaults read "$BUNDLE" fontSize 2>/dev/null)" = "17" ]'
-SN2=$(xcrun simctl spawn "$DEV" defaults read "$BUNDLE" snippets 2>/dev/null | tr -d ' \n<>{}' | sed 's/.*bytes=//; s/;.*//' )
-SNT=$(printf '%s' "$SN2" | xxd -r -p 2>/dev/null || true)
+SNT=$(xcrun simctl spawn "$DEV" defaults export "$BUNDLE" - 2>/dev/null | python3 -c 'import plistlib,sys
+p=plistlib.loads(sys.stdin.buffer.read()); sys.stdout.write(p.get("snippets", b"").decode())' 2>/dev/null || true)
 echo "      saved commands now: $(printf '%s' "$SNT" | python3 -c 'import json,sys
 try: print([s["title"] for s in json.load(sys.stdin)])
 except Exception as e: print("unreadable:", e)')"
