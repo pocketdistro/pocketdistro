@@ -28,7 +28,7 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null && sh scripts/make-roots.sh
       - uses: actions/upload-artifact@v4
-        with: { name: rootfs-${{ matrix.which }}, path: rootfs-debian.tar.gz, retention-days: 2 }
+        with: { name: 'rootfs-${{ matrix.which }}', path: rootfs-debian.tar.gz, retention-days: 2 }
 
   upgrade:
     needs: roots
