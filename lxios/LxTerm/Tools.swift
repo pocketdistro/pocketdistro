@@ -72,19 +72,49 @@ struct Snippet: Codable, Identifiable, Equatable {
 
 enum Snippets {
     private static let key = "snippets"
+
+    /// Updates with the distribution's own package manager (the first list had apt's only).
+    static let updateAll = "if command -v apt-get >/dev/null; then apt update && apt upgrade -y; elif command -v dnf >/dev/null; then dnf upgrade -y; "
+        + "elif command -v apk >/dev/null; then apk upgrade; elif command -v pacman >/dev/null; then pacman -Syu --noconfirm; "
+        + "elif command -v zypper >/dev/null; then zypper -n update; fi"
+
+    /// Added in 1.0.5 (Programs), for new lists and, once, at the end of existing ones.
+    static var added: [Snippet] { [
+        Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000008")!, title: String(localized: "Claude Code"),
+                command: "command -v claude >/dev/null && claude || echo 'Install Claude Code first: the box button above, Programs.'"),
+        Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000009")!, title: String(localized: "Disk usage"),
+                command: "df -h / && du -sh /root /usr/local /opt 2>/dev/null"),
+        Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-00000000000A")!, title: String(localized: "My IP address"),
+                command: "curl -s https://ifconfig.me; echo"),
+    ] }
+
+    /// A list from before: "Update packages" learns the other package managers (unless the
+    /// person changed it) and the new commands are added once. Their own commands stay.
+    private static func migrated(_ s: [Snippet]) -> [Snippet] {
+        let flag = "snippetsAdded105"
+        guard !UserDefaults.standard.bool(forKey: flag) else { return s }
+        var list = s
+        if let i = list.firstIndex(where: { $0.id.uuidString == "6C5A1E00-0000-4000-8000-000000000005" && $0.command == "apt update && apt upgrade -y" }) {
+            list[i].command = updateAll
+        }
+        for n in added where !list.contains(where: { $0.id == n.id || $0.command == n.command }) { list.append(n) }
+        UserDefaults.standard.set(true, forKey: flag)
+        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: key)
+        return list
+    }
     static var all: [Snippet] {
         get {
             guard let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode([Snippet].self, from: d) else {
                 // the first list, stored at once: Shortcuts keep a command by its id
                 // fixed ids: a shortcut shared on the web finds the same example on every iPhone
                 let first = [Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000001")!, title: String(localized: "Weather"), command: "curl -s 'wttr.in/?format=3'")] + Examples.snippets + [
-                        Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000005")!, title: String(localized: "Update packages"), command: "apt update && apt upgrade -y"),
+                        Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000005")!, title: String(localized: "Update packages"), command: Snippets.updateAll),
                         Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000006")!, title: String(localized: "System info"), command: "fastfetch"),
-                        Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000007")!, title: String(localized: "Web server in /root/Files"), command: "cd /root/Files && python3 -m http.server 8000")]
+                        Snippet(id: UUID(uuidString: "6C5A1E00-0000-4000-8000-000000000007")!, title: String(localized: "Web server in /root/Files"), command: "cd /root/Files && python3 -m http.server 8000")] + added
                 UserDefaults.standard.set(try? JSONEncoder().encode(first), forKey: key)
                 return first
             }
-            return s
+            return migrated(s)
         }
         set {
             UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key)
