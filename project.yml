@@ -36,6 +36,10 @@ targets:
         includes: ["*.c"]
         optional: true
         compilerFlags: ["-O1", "-w"]
+      - path: aot-programs         # Programs' pinned builds (Claude Code), tools/aot-build-programs.sh: -Os for size (100 MB budget)
+        includes: ["*.c"]
+        optional: true
+        compilerFlags: ["-Os", "-w"]
       - path: rootfs-debian.tar.gz
         buildPhase: resources
         optional: true

@@ -61,6 +61,10 @@ struct Program: Decodable, Identifiable {
     let description: String
     let homepage: String
     let tree: Bool
+    /// Set for it by a wrapper in /usr/local/bin (the program itself stays unchanged in
+    /// /opt/pocketdistro/ID): Claude Code's DISABLE_AUTOUPDATER, so the build stays the one
+    /// whose AOT table the app carries; its updates come with Pocket Distro's.
+    let env: [String: String]?
     let variants: [String: Variant]
 
     /// Alpine is built on musl; the others on glibc. Static builds ("any") run on both.
@@ -90,6 +94,13 @@ struct Program: Decodable, Identifiable {
 struct InstalledProgram: Codable {
     let version: String
     let files: [String]                                            // guest paths, removed by Remove
+    var wrapped: Bool? = nil                                       // installed with its env wrapper
+
+    /// The same build, installed the way the catalog asks now (an install from before the
+    /// wrapper shows Update, so Claude Code stops updating itself away from its table).
+    func current(_ p: Program, _ v: Program.Variant) -> Bool {
+        version == v.version && (p.env == nil || wrapped == true)
+    }
 }
 
 enum ProgramInstaller {
@@ -211,6 +222,27 @@ enum ProgramInstaller {
                 try fm.createSymbolicLink(atPath: link.path, withDestinationPath: "/opt/pocketdistro/\(p.id)/\(inside)")
                 files.append("/usr/local/bin/\(cmd)")
             }
+        } else if let env = p.env, !env.isEmpty {
+            let dir = root.appendingPathComponent("opt/pocketdistro/\(p.id)", isDirectory: true)
+            try? fm.removeItem(at: dir)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            files.append("/opt/pocketdistro/\(p.id)")
+            for (cmd, rel) in v.bins.sorted(by: { $0.key < $1.key }) {
+                let src = x.appendingPathComponent(rel)
+                guard fm.fileExists(atPath: src.path) else { throw Failure.missing(cmd) }
+                let real = dir.appendingPathComponent(cmd)
+                try fm.moveItem(at: src, to: real)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: real.path)
+                let exports = env.sorted { $0.key < $1.key }.map { "export \($0.key)=\($0.value)" }.joined(separator: "\n")
+                let script = "#!/bin/sh\n# Pocket Distro, Programs: \(p.name) as its project ships it, in /opt/pocketdistro/\(p.id).\n"
+                    + "# This only sets what follows (updates come with Pocket Distro, which keeps its speed-up matching).\n"
+                    + exports + "\nexec /opt/pocketdistro/\(p.id)/\(cmd) \"$@\"\n"
+                let dst = bin.appendingPathComponent(cmd)
+                try? fm.removeItem(at: dst)
+                try Data(script.utf8).write(to: dst)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dst.path)
+                files.append("/usr/local/bin/\(cmd)")
+            }
         } else {
             for (cmd, rel) in v.bins.sorted(by: { $0.key < $1.key }) {
                 let src = x.appendingPathComponent(rel)
@@ -224,7 +256,7 @@ enum ProgramInstaller {
         }
         let rec = recordURL(root, p.id)
         try fm.createDirectory(at: rec.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(InstalledProgram(version: v.version, files: files)).write(to: rec)
+        try JSONEncoder().encode(InstalledProgram(version: v.version, files: files, wrapped: p.env?.isEmpty == false ? true : nil)).write(to: rec)
         progress(1)
     }
 
@@ -374,7 +406,7 @@ struct ProgramsView: View {
                 }.buttonStyle(.borderless).accessibilityLabel(Text("Stop"))
             } else if v == nil {
                 Text("Not for \(d.name)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-            } else if let have, have.version == v?.version {
+            } else if let have, let v, have.current(p, v) {
                 Label("Installed", systemImage: "checkmark").labelStyle(.iconOnly).foregroundStyle(.green)
             } else if have != nil {
                 Button("Update") { m.install(p, into: d) }.buttonStyle(.bordered).controlSize(.small)

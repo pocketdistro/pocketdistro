@@ -89,6 +89,28 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: aot-debian, path: aot-debian, retention-days: 7 }
 
+  aot-programs:                   # Programs' pinned builds (Claude Code) translated ahead of time, -Os
+    needs: [roots]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    continue-on-error: true       # (without tables they run interpreted, as before)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: aot-programs
+          key: aot-programs-${{ hashFiles('lxios/LxTerm/programs.json', 'rootfs-debian.tar.gz', 'tools/aot-build-programs.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bc > /dev/null
+          mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          sudo sh tools/aot-build-programs.sh "$RUNNER_TEMP/deb" aot-programs
+      - uses: actions/upload-artifact@v4
+        with: { name: aot-programs, path: aot-programs, retention-days: 7 }
+
   aot-arch:                       # Arch Linux ARM's pacman libraries translated ahead of time (today's builds)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -122,7 +144,7 @@ jobs:
         run: node scripts/asc.cjs next-build-number "${{ steps.app.outputs.app_id }}" "${{ github.run_number }}"
 
   build:
-    needs: [roots, prepare, web, aot, aot-debian, aot-arch]
+    needs: [roots, prepare, web, aot, aot-debian, aot-arch, aot-programs]
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -147,14 +169,17 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with: { name: aot-arch, path: aot-arch }
-      - name: AOT tables together (AlmaLinux's, Debian's and Arch's)
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: aot-programs, path: aot-programs }
+      - name: AOT tables together (AlmaLinux's, Debian's, Arch's and Programs')
         run: |
           mkdir -p aot
           cp aot-debian/aot_*.c aot/ 2>/dev/null || true
           cp aot-arch/aot_*.c aot/ 2>/dev/null || true
-          ls aot/aot_*.c > /dev/null 2>&1 || exit 0
-          names=$(for f in aot/aot_*.c; do n=$(basename "$f" .c); [ "$n" = aot_table ] || echo "$n"; done)
-          { echo '/* Generated: every AOT table (tools/aot-build.sh, tools/aot-build-debian.sh, tools/aot-build-arch.sh). */'
+          ls aot/aot_*.c aot-programs/aot_*.c 2>/dev/null | grep -q . || exit 0
+          names=$(for f in aot/aot_*.c aot-programs/aot_*.c; do [ -f "$f" ] || continue; n=$(basename "$f" .c); [ "$n" = aot_table ] || echo "$n"; done)
+          { echo '/* Generated: every AOT table (tools/aot-build.sh, -debian.sh, -arch.sh, -programs.sh). */'
             echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
             for n in $names; do echo "extern const struct aoi_aot_lib $n;"; done
             printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for n in $names; do printf ' &%s,' "$n"; done; echo ' 0 };'

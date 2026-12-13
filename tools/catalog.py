@@ -59,7 +59,7 @@ def gh_sums(rel):
 # tree: the archive is a directory kept whole in /opt/<id>, its bin/ linked.
 R = [
     # AI coding assistants
-    dict(id="claude", name="Claude Code", cat="ai", desc="Anthropic's coding agent", home="https://claude.com/claude-code", kind="claude", bins=["claude"]),
+    dict(id="claude", name="Claude Code", cat="ai", desc="Anthropic's coding agent", home="https://claude.com/claude-code", kind="claude", bins=["claude"], env={"DISABLE_AUTOUPDATER": "1"}),
     dict(id="codex", name="Codex CLI", cat="ai", desc="OpenAI's coding agent", home="https://github.com/openai/codex", kind="gh", repo="openai/codex", assets={"any": r"codex-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["codex:codex-aarch64-unknown-linux-musl"]),
     dict(id="opencode", name="opencode", cat="ai", desc="Open source coding agent", home="https://opencode.ai", kind="gh", repo="sst/opencode", assets={"glibc": r"opencode-linux-arm64\.(tar\.gz|zip)", "musl": r"opencode-linux-arm64-musl\.(tar\.gz|zip)"}, bins=["opencode"], deps={"musl": dict(libs=["libstdc++.so.6", "libgcc_s.so.1"], apk="libstdc++ libgcc")}),
     # languages and runtimes
@@ -213,7 +213,7 @@ def main():
         except Exception as e:
             report.append(f"{r['id']:12} RESOLVE FAILED {e}"); continue
         entry = dict(id=r["id"], name=r["name"], category=r["cat"], description=r["desc"], homepage=r["home"],
-                     tree=bool(r.get("tree")), variants={})
+                     tree=bool(r.get("tree")), variants={}, **({"env": r["env"]} if r.get("env") else {}))
         for libc, ver, url, name, upstream in variants:
             work = tempfile.mkdtemp()
             try:
