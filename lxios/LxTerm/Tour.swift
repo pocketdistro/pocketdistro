@@ -3,7 +3,7 @@ import UIKit
 
 /// App Store screenshots (launch argument -shots, scripts/sim-shots.sh): downloads Arch Linux ARM,
 /// Ubuntu and Fedora, then plays scenes (tabs in several distributions, the Distributions list,
-/// Ports and the browser, saved commands), typing as a user would and waiting for each prompt.
+/// Ports and the browser, saved commands, Programs), typing as a user would and waiting for each prompt.
 /// For each scene it writes the scene's name to Documents/shots/ready and waits for the script to
 /// answer in Documents/shots/next. Needs the network (downloads, pacman, apt).
 @MainActor
@@ -142,7 +142,25 @@ enum Tour {
             show("close")
             await sleep(1)
 
-            // 6. Fedora with the key row: tabs in four distributions
+            // 6. Programs: a few installed in Debian (official releases), the list, then using them
+            store.select(0)
+            await sleep(1)
+            for id in ["go", "ripgrep", "gh", "uv"] {
+                if let p = Program.all.first(where: { $0.id == id }) { ProgramManager.shared.install(p, into: Distro.named("debian")) }
+            }
+            var pw = 0
+            while !ProgramManager.shared.progress.isEmpty && pw < 600 { await sleep(1); pw += 1 }
+            log("programs installed after \(pw)s")
+            show("programs")
+            await shot("programs")
+            show("close")
+            await sleep(1)
+            hideKeyboard(deb)
+            await type(deb, "clear; go version; gh --version | head -n 1; uv --version; rg --version | head -n 1; rg -c 'def ' /usr/lib/python3*/json/\r", max: 300)
+            hideKeyboard(deb)
+            await shot("tools")
+
+            // 7. Fedora with the key row: tabs in four distributions
             if let fe = await open(store, Distro.named("fedora")) {
                 await type(fe, "head -n 2 /etc/os-release; dnf --version | head -n 1; rpm -q bash\r")
                 _ = fe.view.becomeFirstResponder()

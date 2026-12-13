@@ -1,0 +1,62 @@
+name: Upgrade from the App Store version
+
+# The live App Store build, then this commit installed over it (scripts/sim-upgrade.sh): a person's
+# files, settings and saved commands must survive the update, and Debian must not be set up again.
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: 'Commit of the App Store version (1.0.4, build 90)'
+        default: '5d91882'
+
+jobs:
+  roots:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        which: [old, new]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.which == 'old' && inputs.old || github.sha }}
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null && sh scripts/make-roots.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: rootfs-${{ matrix.which }}, path: rootfs-debian.tar.gz, retention-days: 2 }
+
+  upgrade:
+    needs: roots
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.old }}', path: old }
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs-new }
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs-old, path: old }
+      - name: Build both for the simulator
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          for d in old .; do
+            ( cd $d && mkdir -p licenses && cp LICENSE NOTICE.md licenses/ && xcodegen generate > /dev/null &&
+              xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Release -sdk iphonesimulator \
+                -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation \
+                CODE_SIGNING_ALLOWED=NO > build.log 2>&1 ) || { grep -E "error:" $d/build.log | head -n 40; tail -n 30 $d/build.log; exit 1; }
+          done
+      - name: Install the old one, add data, update to the new one
+        run: |
+          OLD=$(cd old && find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
+          NEW=$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
+          bash scripts/sim-upgrade.sh "iPhone 17 Pro" "old/$OLD" "$NEW"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: upgrade-screenshot, path: upgrade-after.png, if-no-files-found: ignore }

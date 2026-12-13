@@ -167,7 +167,8 @@ struct MainView: View {
             case "distros": showDistros = true
             case "ports": showPorts = true
             case "snippets": showSnippets = true
-            default: showDistros = false; showPorts = false; showSnippets = false; showSettings = false; browser = nil
+            case "programs": showPrograms = true
+            default: showDistros = false; showPorts = false; showSnippets = false; showSettings = false; showPrograms = false; browser = nil
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .lxCannotStart)) { n in

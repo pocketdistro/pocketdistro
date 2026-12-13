@@ -1,15 +1,17 @@
 1. Screen recording: a recording of the app on a physical iPhone is attached (Review Information).
 
-2. Purpose and audience: LxTerm is a terminal app for developers, students and anyone learning Linux. It contains a Debian 13 arm64 user space (Debian's own unmodified programs) and runs it with an AArch64 interpreter and a Linux system-call layer written for this app (open source: https://github.com/heyobi/lxterm). There is no JIT and no native code generation: every Linux program is interpreted instruction by instruction inside the app's sandbox. The app's own executable code is fixed at build time.
+2. Purpose and audience: Pocket Distro (formerly LxTerm) is a terminal app for developers, students and anyone learning Linux. It contains a Debian 13 arm64 user space (Debian's own unmodified programs) and runs it with an AArch64 interpreter and a Linux system-call layer written for this app (open source: https://github.com/pocketdistro/pocketdistro). There is no JIT and no native code generation at run time: every Linux program is interpreted inside the app's sandbox. The app's own executable code is fixed at build time (this includes ahead-of-time translations of common Linux libraries and programs, compiled into the app binary).
 
 3. How to use it (no account, no login):
    - Open the app. The first launch unpacks the bundled system (a few seconds).
    - Type: fastfetch     then: python3     (Ctrl-D, or the ^D key, leaves Python)
    - Optional, uses the network: apt update && apt install -y htop && htop   (q quits)
-   - The key row above the keyboard has Esc, Ctrl, Tab and arrows; its keyboard key hides the keyboard. The + button opens another shell; the gear opens Settings (themes, font size, licenses).
+   - The key row above the keyboard has Esc, Ctrl, Tab and arrows. The + button opens another shell; the gear opens Settings.
 
-4. External services: none of our own. Programs run only when the user types a command. If the user runs apt, pip, curl or ssh, those programs connect to the servers the user chooses (Debian's package mirrors, PyPI, the user's own servers), as in other terminal apps on the App Store (iSH, a-Shell). No data is collected.
+4. Programs (new in 1.0.5, the box button in the toolbar): a list of well-known command-line tools (for example Node.js, Go, ripgrep, Neovim, Claude Code). Tapping Install downloads the tool's Linux arm64 build, unchanged, from its project's own official site or GitHub release, checks its SHA-256 and puts it into the user's Linux system, like apt or pip do. These are Linux programs the user runs by typing commands in the terminal; they are interpreted inside the sandbox like every other Linux program and do not add features to the iOS app or change its code. Nothing is sold, there are no accounts, and the list is not a store: it is a shortcut for the same downloads a user can make with curl in the terminal. Some tools (for example Claude Code) need the user's own account with that tool's provider; Pocket Distro does not handle those accounts.
 
-5. Regional differences: none. The app works the same in every region and needs no network for its core function.
+5. External services: none of our own. Programs run only when the user types a command or taps Install. If the user runs apt, pip, curl or ssh, or installs a program, the app connects to the servers involved (Debian's mirrors, PyPI, the tool's official download site, the user's own servers), as in other terminal apps on the App Store (iSH, a-Shell). No data is collected.
 
-6. Regulated content: none. No user accounts, no social features, no payments, no ads.
+6. Regional differences: none. The app works the same in every region and needs no network for its core function.
+
+7. Regulated content: none. No user accounts, no social features, no payments, no ads.
