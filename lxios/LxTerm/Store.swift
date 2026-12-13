@@ -93,6 +93,7 @@ final class Store: ObservableObject {
             lx_engine_trace(docs.appendingPathComponent("lxterm.trace").path)
         }
         _ = Store.prepareEngine(again: true)
+        DistroManager.shared.refresh()                             // (Debian unpacked again: Programs, "+")
         fixDefault()
         FilesDomain.register()
         Examples.install(in: SharedFiles.shared.root)

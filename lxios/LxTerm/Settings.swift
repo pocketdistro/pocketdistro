@@ -161,6 +161,7 @@ struct SettingsView: View {
                     NavigationLink { DistrosView() } label: {
                         LabeledContent("Distributions", value: distros.installed.map(\.name).joined(separator: ", "))
                     }
+                    NavigationLink { ProgramsView() } label: { Label("Programs", systemImage: "shippingbox") }
                     if !distros.installed.isEmpty {
                         Picker("Default distribution", selection: $store.defaultDistro) {
                             ForEach(distros.installed) { d in Text(d.name).tag(d.id) }

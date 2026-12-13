@@ -102,13 +102,56 @@ enum ProgramInstaller {
         return try? JSONDecoder().decode(InstalledProgram.self, from: data)
     }
 
-    final class Progress: NSObject, URLSessionDownloadDelegate {
-        let report: @Sendable (Double) -> Void
-        init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
-        func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten w: Int64, totalBytesExpectedToWrite t: Int64) {
-            if t > 0 { report(Double(w) / Double(t)) }
+    /// Downloads in iOS's background session: they go on while the app is in the background
+    /// (the files are big: Claude Code is ~70 MB) and report their progress (the async
+    /// URLSession API reports none).
+    final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+        static let shared = Downloader()
+        private struct Job { let done: CheckedContinuation<URL, Error>; let progress: @Sendable (Double) -> Void; let size: Int64 }
+        private var jobs: [Int: Job] = [:]
+        private let lock = NSLock()
+        private lazy var session: URLSession = {
+            let c = URLSessionConfiguration.background(withIdentifier: "com.heyobi.lxterm.programs")
+            c.isDiscretionary = false
+            c.sessionSendsLaunchEvents = false
+            return URLSession(configuration: c, delegate: self, delegateQueue: nil)
+        }()
+
+        func get(_ url: URL, size: Int64, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+            let task = session.downloadTask(with: url)
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { c in
+                    lock.lock(); jobs[task.taskIdentifier] = Job(done: c, progress: progress, size: size); lock.unlock()
+                    task.resume()
+                }
+            } onCancel: { task.cancel() }
         }
-        func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+
+        private func take(_ t: URLSessionTask) -> Job? {
+            lock.lock(); defer { lock.unlock() }
+            return jobs.removeValue(forKey: t.taskIdentifier)
+        }
+
+        func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten w: Int64, totalBytesExpectedToWrite e: Int64) {
+            lock.lock(); let j = jobs[t.taskIdentifier]; lock.unlock()
+            guard let j else { return }
+            let total = e > 0 ? e : j.size
+            if total > 0 { j.progress(min(1, Double(w) / Double(total))) }
+        }
+
+        func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+            guard let j = take(t) else { return }
+            let code = (t.response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else { j.done.resume(throwing: Failure.http(code)); return }
+            let keep = FileManager.default.temporaryDirectory.appendingPathComponent("program-dl-" + UUID().uuidString)
+            do { try FileManager.default.moveItem(at: location, to: keep); j.done.resume(returning: keep) }
+            catch { j.done.resume(throwing: error) }
+        }
+
+        func urlSession(_ s: URLSession, task t: URLSessionTask, didCompleteWithError error: Error?) {
+            guard let error, let j = take(t) else { return }
+            j.done.resume(throwing: error)
+        }
     }
 
     static func install(_ p: Program, _ v: Program.Variant, into d: Distro, progress: @escaping @Sendable (Double) -> Void) async throws {
@@ -118,9 +161,10 @@ enum ProgramInstaller {
         defer { try? fm.removeItem(at: work) }
 
         guard let url = URL(string: v.url) else { throw Failure.http(0) }
-        let (tmp, resp) = try await URLSession.shared.download(for: URLRequest(url: url), delegate: Progress { progress(0.9 * $0) })
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else { throw Failure.http(code) }
+        let tmp = try await Downloader.shared.get(url, size: v.size) { progress(0.9 * $0) }
+        let app = await UIApplication.shared                       // (unpacking: a little time in the background)
+        let bg = await app.beginBackgroundTask(withName: "program", expirationHandler: nil)
+        defer { Task { @MainActor in app.endBackgroundTask(bg) } }
         let file = work.appendingPathComponent("download")
         try fm.moveItem(at: tmp, to: file)
         guard try Distro.sha256(file) == "sha256:" + v.sha256 else { throw Failure.checksum }
@@ -245,7 +289,8 @@ struct ProgramsView: View {
     @Environment(\.openURL) private var openURL
 
     private var distro: Distro? {
-        distros.installed.first { $0.id == distroID } ?? distros.installed.first
+        let list = distros.installed
+        return list.first { $0.id == distroID } ?? list.first
     }
 
     private func shown(_ cat: String) -> [Program] {
@@ -273,6 +318,7 @@ struct ProgramsView: View {
             }
         }
         .searchable(text: $query, prompt: Text("Search programs"))
+        .onAppear { distros.refresh() }                            // (Debian may have been reset or unpacked since)
         .navigationTitle("Programs")
         .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -292,7 +338,9 @@ struct ProgramsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.name).font(.body.weight(.medium))
                 Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                if let v {
+                if let busy {
+                    ProgressView(value: busy).padding(.top, 4)
+                } else if let v {
                     Text("\(v.version) · \(ByteCountFormatter.string(fromByteCount: v.size, countStyle: .file)) · \(p.host)")
                         .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
                 }
@@ -300,7 +348,8 @@ struct ProgramsView: View {
             Spacer(minLength: 8)
             if let busy {
                 Button { m.cancel(p, d) } label: {
-                    ProgressView(value: busy).progressViewStyle(.circular).frame(width: 28, height: 28)
+                    Text("\(Int(busy * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }.buttonStyle(.borderless).accessibilityLabel(Text("Stop"))
             } else if v == nil {
                 Text("Not for \(d.name)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)

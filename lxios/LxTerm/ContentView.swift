@@ -282,9 +282,10 @@ struct TabStrip: View {
                 Button { split.toggle() } label: { Image(systemName: split ? "rectangle" : "rectangle.split.2x1") }
                     .accessibilityLabel(Text("Split View"))
             }
+            Button { showPrograms = true } label: { Image(systemName: "shippingbox") }
+                .accessibilityLabel(Text("Programs"))
             NewTabButton()
             Menu {
-                Button("Programs", systemImage: "square.and.arrow.down.on.square") { showPrograms = true }
                 Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
                 Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
             } label: { Image(systemName: "ellipsis.circle") }
