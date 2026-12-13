@@ -61,10 +61,11 @@ R = [
     # AI coding assistants
     dict(id="claude", name="Claude Code", cat="ai", desc="Anthropic's coding agent", home="https://claude.com/claude-code", kind="claude", bins=["claude"]),
     dict(id="codex", name="Codex CLI", cat="ai", desc="OpenAI's coding agent", home="https://github.com/openai/codex", kind="gh", repo="openai/codex", assets={"any": r"codex-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["codex:codex-aarch64-unknown-linux-musl"]),
-    dict(id="opencode", name="opencode", cat="ai", desc="Open source coding agent", home="https://opencode.ai", kind="gh", repo="sst/opencode", assets={"glibc": r"opencode-linux-arm64\.(tar\.gz|zip)", "musl": r"opencode-linux-arm64-musl\.(tar\.gz|zip)"}, bins=["opencode"]),
+    dict(id="opencode", name="opencode", cat="ai", desc="Open source coding agent", home="https://opencode.ai", kind="gh", repo="sst/opencode", assets={"glibc": r"opencode-linux-arm64\.(tar\.gz|zip)", "musl": r"opencode-linux-arm64-musl\.(tar\.gz|zip)"}, bins=["opencode"], deps={"musl": dict(libs=["libstdc++.so.6", "libgcc_s.so.1"], apk="libstdc++ libgcc")}),
     # languages and runtimes
-    dict(id="node", name="Node.js", cat="lang", desc="JavaScript runtime, LTS", home="https://nodejs.org", kind="node", tree=True, bins=["node", "npm", "npx", "corepack"]),
-    dict(id="bun", name="Bun", cat="lang", desc="JavaScript runtime and toolkit", home="https://bun.sh", kind="gh", repo="oven-sh/bun", assets={"glibc": r"bun-linux-aarch64\.zip", "musl": r"bun-linux-aarch64-musl\.zip"}, bins=["bun"]),
+    dict(id="node", name="Node.js", cat="lang", desc="JavaScript runtime, LTS", home="https://nodejs.org", kind="node", tree=True, bins=["node", "npm", "npx", "corepack"],
+         deps={"glibc": dict(libs=["libatomic.so.1"], apt="libatomic1", dnf="libatomic", zypper="libatomic1", pacman="gcc-libs")}),
+    dict(id="bun", name="Bun", cat="lang", desc="JavaScript runtime and toolkit", home="https://bun.sh", kind="gh", repo="oven-sh/bun", assets={"glibc": r"bun-linux-aarch64\.zip", "musl": r"bun-linux-aarch64-musl\.zip"}, bins=["bun"], deps={"musl": dict(libs=["libstdc++.so.6", "libgcc_s.so.1"], apk="libstdc++ libgcc")}),
     dict(id="deno", name="Deno", cat="lang", desc="JavaScript and TypeScript runtime", home="https://deno.com", kind="gh", repo="denoland/deno", assets={"glibc": r"deno-aarch64-unknown-linux-gnu\.zip"}, bins=["deno"]),
     dict(id="go", name="Go", cat="lang", desc="The Go toolchain", home="https://go.dev", kind="go", tree=True, bins=["go", "gofmt"], check=["version"]),
     dict(id="rustup", name="rustup", cat="lang", desc="Installs Rust (rustc, cargo)", home="https://rustup.rs", kind="rustup", bins=["rustup-init"], check=["--version"]),
@@ -179,13 +180,14 @@ def find(dest, prog):
     return None
 
 
-def runs(root, binpath, prog, check=None):
-    """--version (or check) under lxrun with the file copied into the root: (ok, first line or why)."""
+def runs(root, binpath, prog, check=None, tree=None):
+    """--version (or check) under lxrun with the file (or the whole tree it is in) copied into
+    the root: (ok, first line or why)."""
     tmp = os.path.join(root, "tmp", "catalog-" + prog)
     shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
-    src = os.path.dirname(binpath)
+    src = tree or os.path.dirname(binpath)
     shutil.copytree(src, tmp, dirs_exist_ok=True, symlinks=True)
-    exe = "/tmp/catalog-" + prog + "/" + os.path.basename(binpath)
+    exe = "/tmp/catalog-" + prog + "/" + os.path.relpath(binpath, src).replace(os.sep, "/")
     os.chmod(os.path.join(root, exe.lstrip("/")), 0o755)
     import time
     t0 = time.time()
@@ -234,14 +236,15 @@ def main():
                     report.append(f"{r['id']:12} {libc:5} {first} not in {name}"); continue
                 main_bin = os.path.join(x, bins[first])
                 roots = [deb] if libc == "glibc" else [alp] if libc == "musl" else [deb, alp]
-                seen = [runs(rt, main_bin, first, r.get("check")) for rt in roots]
+                seen = [runs(rt, main_bin, first, r.get("check"), x if r.get("tree") else None) for rt in roots]
                 ok = all(s[0] for s in seen)
                 why = next((s[1] for s in seen if not s[0]), "")
                 report.append(f"{r['id']:12} {libc:5} {ver:12} {'ok' if ok else 'FAILS TO RUN'}  {'checked' if upstream else 'no upstream sum'}  {seen[0][1] if ok else why}")
                 if not ok: continue
                 top = os.path.commonpath(list(bins.values())).split(os.sep)[0] if r.get("tree") else ""
                 entry["variants"][libc] = dict(version=ver, url=url, sha256=sha, size=os.path.getsize(f), format=fmt,
-                                               upstreamChecksum=bool(upstream), bins=bins, treeTop=top)
+                                               upstreamChecksum=bool(upstream), bins=bins, treeTop=top,
+                                               **({"deps": r["deps"][libc]} if libc in r.get("deps", {}) else {}))
             except Exception as e:
                 report.append(f"{r['id']:12} {libc:5} ERROR {e}")
             finally:
