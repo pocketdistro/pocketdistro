@@ -79,12 +79,13 @@ struct MainView: View {
     @State private var showSearch = false
     @State private var showDistros = false
     @State private var showSnippets = false
+    @State private var showPrograms = false
     @Environment(\.requestReview) private var requestReview
 
     var body: some View {
         let theme = Theme.of(store.current?.distro ?? .debian)
         VStack(spacing: 0) {
-            TabStrip(showSettings: $showSettings, showPorts: $showPorts, showSearch: $showSearch, showSnippets: $showSnippets)
+            TabStrip(showSettings: $showSettings, showPorts: $showPorts, showSearch: $showSearch, showSnippets: $showSnippets, showPrograms: $showPrograms)
             GeometryReader { proxy in
                 let fold = foldFrame(proxy)
                 if let fold, fold.width > fold.height {                // laptop: above the fold
@@ -145,6 +146,11 @@ struct MainView: View {
                 DistrosView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showDistros = false } } }
             }
             .environmentObject(store)
+        }
+        .sheet(isPresented: $showPrograms) {
+            NavigationStack {
+                ProgramsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showPrograms = false } } }
+            }
         }
         .sheet(isPresented: $showSearch) { if let s = store.current { SearchView(session: s) } }
         .sheet(isPresented: $showSnippets) { SnippetsView().environmentObject(store).presentationDetents([.medium, .large]) }
@@ -241,6 +247,7 @@ struct TabStrip: View {
     @Binding var showPorts: Bool
     @Binding var showSearch: Bool
     @Binding var showSnippets: Bool
+    @Binding var showPrograms: Bool
     @ObservedObject private var ports = Ports.shared
     @Environment(\.horizontalSizeClass) private var hsize
     @Environment(\.verticalSizeClass) private var vsize
@@ -277,6 +284,7 @@ struct TabStrip: View {
             }
             NewTabButton()
             Menu {
+                Button("Programs", systemImage: "square.and.arrow.down.on.square") { showPrograms = true }
                 Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
                 Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
             } label: { Image(systemName: "ellipsis.circle") }

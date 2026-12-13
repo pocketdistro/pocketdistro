@@ -1,0 +1,305 @@
+import CryptoKit
+import SwiftUI
+
+/// Programs: official Linux arm64 builds of popular programs (programs.json, made and checked
+/// by tools/catalog.py), downloaded by iOS itself instead of a package manager running in the
+/// interpreter (npm took over an hour for Claude Code on a phone), checked against the SHA-256
+/// pinned in the catalog and put unchanged into a distribution: single programs into
+/// /usr/local/bin, programs that come as a folder (Node.js, Go) into /opt/pocketdistro/ID with
+/// their commands linked into /usr/local/bin. What was put where is recorded in
+/// /opt/pocketdistro/installed/ID.json, so Remove takes exactly that away.
+struct Program: Decodable, Identifiable {
+    struct Variant: Decodable {
+        let version: String
+        let url: String
+        let sha256: String
+        let size: Int64
+        let format: String                                         // tar.gz, zip, bin
+        let upstreamChecksum: Bool
+        let bins: [String: String]                                 // command -> path in the archive
+        let treeTop: String
+    }
+    let id: String
+    let name: String
+    let category: String
+    let description: String
+    let homepage: String
+    let tree: Bool
+    let variants: [String: Variant]
+
+    /// Alpine is built on musl; the others on glibc. Static builds ("any") run on both.
+    func variant(for d: Distro) -> Variant? {
+        d.id == "alpine" ? (variants["musl"] ?? variants["any"]) : (variants["glibc"] ?? variants["any"])
+    }
+
+    var host: String {
+        guard let v = variants.values.first, let h = URL(string: v.url)?.host else { return "" }
+        return h.replacingOccurrences(of: "www.", with: "")
+    }
+
+    static let all: [Program] = {
+        struct Catalog: Decodable { let programs: [Program] }
+        guard let u = Bundle.main.url(forResource: "programs", withExtension: "json"),
+              let d = try? Data(contentsOf: u), let c = try? JSONDecoder().decode(Catalog.self, from: d) else { return [] }
+        return c.programs
+    }()
+
+    static let categories: [(String, LocalizedStringKey)] = [
+        ("ai", "AI coding"), ("lang", "Languages and runtimes"), ("dev", "Developer tools"),
+        ("cli", "Terminal tools"), ("edit", "Editors and terminal"),
+    ]
+}
+
+/// What Programs put into a distribution (ROOT/opt/pocketdistro/installed/ID.json).
+struct InstalledProgram: Codable {
+    let version: String
+    let files: [String]                                            // guest paths, removed by Remove
+}
+
+enum ProgramInstaller {
+    enum Failure: LocalizedError {
+        case http(Int), checksum, unpack(String), missing(String)
+        var errorDescription: String? {
+            switch self {
+            case .http(let c): return String(localized: "The download failed (HTTP \(c)).")
+            case .checksum: return String(localized: "The checksum of the download does not match: it was not used.")
+            case .unpack(let e): return String(localized: "Could not unpack the download: \(e)")
+            case .missing(let b): return String(localized: "\(b) is not in the download.")
+            }
+        }
+    }
+
+    static func recordURL(_ root: URL, _ id: String) -> URL {
+        root.appendingPathComponent("opt/pocketdistro/installed/\(id).json")
+    }
+
+    static func installed(_ p: Program, in d: Distro) -> InstalledProgram? {
+        guard let data = try? Data(contentsOf: recordURL(d.root, p.id)) else { return nil }
+        return try? JSONDecoder().decode(InstalledProgram.self, from: data)
+    }
+
+    final class Progress: NSObject, URLSessionDownloadDelegate {
+        let report: @Sendable (Double) -> Void
+        init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+        func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten w: Int64, totalBytesExpectedToWrite t: Int64) {
+            if t > 0 { report(Double(w) / Double(t)) }
+        }
+        func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+    }
+
+    static func install(_ p: Program, _ v: Program.Variant, into d: Distro, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("program-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+
+        guard let url = URL(string: v.url) else { throw Failure.http(0) }
+        let (tmp, resp) = try await URLSession.shared.download(for: URLRequest(url: url), delegate: Progress { progress(0.9 * $0) })
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw Failure.http(code) }
+        let file = work.appendingPathComponent("download")
+        try fm.moveItem(at: tmp, to: file)
+        guard try Distro.sha256(file) == "sha256:" + v.sha256 else { throw Failure.checksum }
+
+        let x = work.appendingPathComponent("x", isDirectory: true)
+        try fm.createDirectory(at: x, withIntermediateDirectories: true)
+        var n: UInt = 0
+        switch v.format {
+        case "tar.gz": if let e = lx_unpack(file.path, x.path, &n, nil, nil) { throw Failure.unpack(String(cString: e)) }
+        case "zip": if let e = lx_unzip(file.path, x.path, &n) { throw Failure.unpack(String(cString: e)) }
+        default: try fm.moveItem(at: file, to: x.appendingPathComponent(v.bins.values.first ?? p.id))
+        }
+        progress(0.95)
+
+        let root = d.root
+        try? remove(p, from: d)                                    // (an update replaces the old files)
+        let bin = root.appendingPathComponent("usr/local/bin", isDirectory: true)
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        var files: [String] = []
+        if p.tree {
+            let opt = root.appendingPathComponent("opt/pocketdistro", isDirectory: true)
+            try fm.createDirectory(at: opt, withIntermediateDirectories: true)
+            let dest = opt.appendingPathComponent(p.id, isDirectory: true)
+            try? fm.removeItem(at: dest)
+            try fm.moveItem(at: v.treeTop.isEmpty ? x : x.appendingPathComponent(v.treeTop), to: dest)
+            files.append("/opt/pocketdistro/\(p.id)")
+            for (cmd, rel) in v.bins.sorted(by: { $0.key < $1.key }) {
+                let inside = v.treeTop.isEmpty ? rel : String(rel.dropFirst(v.treeTop.count + 1))
+                guard fm.fileExists(atPath: dest.appendingPathComponent(inside).path) else { continue }
+                let link = bin.appendingPathComponent(cmd)
+                try? fm.removeItem(at: link)
+                try fm.createSymbolicLink(atPath: link.path, withDestinationPath: "/opt/pocketdistro/\(p.id)/\(inside)")
+                files.append("/usr/local/bin/\(cmd)")
+            }
+        } else {
+            for (cmd, rel) in v.bins.sorted(by: { $0.key < $1.key }) {
+                let src = x.appendingPathComponent(rel)
+                guard fm.fileExists(atPath: src.path) else { throw Failure.missing(cmd) }
+                let dst = bin.appendingPathComponent(cmd)
+                try? fm.removeItem(at: dst)
+                try fm.moveItem(at: src, to: dst)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dst.path)
+                files.append("/usr/local/bin/\(cmd)")
+            }
+        }
+        let rec = recordURL(root, p.id)
+        try fm.createDirectory(at: rec.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(InstalledProgram(version: v.version, files: files)).write(to: rec)
+        progress(1)
+    }
+
+    /// Takes away what install put there (only under /usr/local/bin and /opt/pocketdistro).
+    static func remove(_ p: Program, from d: Distro) throws {
+        guard let rec = installed(p, in: d) else { return }
+        let fm = FileManager.default
+        for f in rec.files where (f.hasPrefix("/usr/local/bin/") || f.hasPrefix("/opt/pocketdistro/")) && !f.contains("..") {
+            try? fm.removeItem(atPath: d.root.path + f)
+        }
+        try fm.removeItem(at: recordURL(d.root, p.id))
+    }
+}
+
+/// Downloads in progress, for the Programs screen.
+@MainActor
+final class ProgramManager: ObservableObject {
+    static let shared = ProgramManager()
+    @Published private(set) var progress: [String: Double] = [:]  // "distro/program"
+    @Published var failure: String?
+    @Published private(set) var revision = 0                       // (installed records changed)
+    private var tasks: [String: Task<Void, Never>] = [:]
+
+    func key(_ p: Program, _ d: Distro) -> String { d.id + "/" + p.id }
+
+    func install(_ p: Program, into d: Distro) {
+        guard let v = p.variant(for: d), progress[key(p, d)] == nil else { return }
+        let k = key(p, d)
+        progress[k] = 0
+        tasks[k] = Task.detached(priority: .userInitiated) {
+            do {
+                try await ProgramInstaller.install(p, v, into: d) { f in
+                    Task { @MainActor in if ProgramManager.shared.progress[k] != nil { ProgramManager.shared.progress[k] = f } }
+                }
+                await MainActor.run { ProgramManager.shared.done(k, nil, p) }
+            } catch {
+                await MainActor.run { ProgramManager.shared.done(k, error, p) }
+            }
+        }
+    }
+
+    func cancel(_ p: Program, _ d: Distro) {
+        let k = key(p, d)
+        tasks[k]?.cancel(); tasks[k] = nil; progress[k] = nil
+    }
+
+    func remove(_ p: Program, from d: Distro) {
+        do { try ProgramInstaller.remove(p, from: d) } catch { failure = "\(p.name): \(error.localizedDescription)" }
+        revision += 1
+    }
+
+    private func done(_ k: String, _ e: Error?, _ p: Program) {
+        let cancelled = tasks[k] == nil || e is CancellationError || (e as? URLError)?.code == .cancelled
+        tasks[k] = nil
+        progress[k] = nil
+        if let e, !cancelled { failure = "\(p.name): \(e.localizedDescription)" }
+        revision += 1
+    }
+}
+
+struct ProgramsView: View {
+    @ObservedObject private var m = ProgramManager.shared
+    @ObservedObject private var distros = DistroManager.shared
+    @State private var distroID = UserDefaults.standard.string(forKey: "programsDistro") ?? "debian"
+    @State private var query = ""
+    @Environment(\.openURL) private var openURL
+
+    private var distro: Distro? {
+        distros.installed.first { $0.id == distroID } ?? distros.installed.first
+    }
+
+    private func shown(_ cat: String) -> [Program] {
+        Program.all.filter { $0.category == cat && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.description.localizedCaseInsensitiveContains(query)) }
+    }
+
+    var body: some View {
+        List {
+            if let d = distro {
+                Section {
+                    Picker("Install into", selection: Binding(get: { d.id }, set: { distroID = $0; UserDefaults.standard.set($0, forKey: "programsDistro") })) {
+                        ForEach(distros.installed) { Text($0.name).tag($0.id) }
+                    }
+                } footer: {
+                    Text("Each program comes unchanged from its project's official site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.")
+                }
+                ForEach(Program.categories, id: \.0) { cat, title in
+                    let list = shown(cat)
+                    if !list.isEmpty {
+                        Section(title) { ForEach(list) { row($0, d) } }
+                    }
+                }
+            } else {
+                Text("Download a distribution first: Settings › Distributions.").foregroundStyle(.secondary)
+            }
+        }
+        .searchable(text: $query, prompt: Text("Search programs"))
+        .navigationTitle("Programs")
+        .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(m.failure ?? "") }
+    }
+
+    @ViewBuilder private func row(_ p: Program, _ d: Distro) -> some View {
+        let _ = m.revision
+        let v = p.variant(for: d)
+        let have = ProgramInstaller.installed(p, in: d)
+        let busy = m.progress[m.key(p, d)]
+        HStack(spacing: 12) {
+            Monogram(id: p.id, name: p.name)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.name).font(.body.weight(.medium))
+                Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                if let v {
+                    Text("\(v.version) · \(ByteCountFormatter.string(fromByteCount: v.size, countStyle: .file)) · \(p.host)")
+                        .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if let busy {
+                Button { m.cancel(p, d) } label: {
+                    ProgressView(value: busy).progressViewStyle(.circular).frame(width: 28, height: 28)
+                }.buttonStyle(.borderless).accessibilityLabel(Text("Stop"))
+            } else if v == nil {
+                Text("Not for \(d.name)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            } else if let have, have.version == v?.version {
+                Label("Installed", systemImage: "checkmark").labelStyle(.iconOnly).foregroundStyle(.green)
+            } else if have != nil {
+                Button("Update") { m.install(p, into: d) }.buttonStyle(.bordered).controlSize(.small)
+            } else {
+                Button("Install") { m.install(p, into: d) }.buttonStyle(.bordered).controlSize(.small)
+            }
+        }
+        .contextMenu {
+            if let u = URL(string: p.homepage) { Button("Website", systemImage: "safari") { openURL(u) } }
+            if let v, let u = URL(string: v.url) { Button("Download source", systemImage: "link") { openURL(u.deletingLastPathComponent()) } }
+            if have != nil { Button("Remove", systemImage: "trash", role: .destructive) { m.remove(p, from: d) } }
+        }
+        .swipeActions {
+            if have != nil { Button("Remove", role: .destructive) { m.remove(p, from: d) } }
+        }
+    }
+}
+
+/// A letter on a colour of its own, in place of projects' logos (their trademarks).
+struct Monogram: View {
+    let id: String
+    let name: String
+    private static let colors: [Color] = [.orange, .teal, .blue, .purple, .pink, .indigo, .green, .brown, .cyan, .mint]
+    var body: some View {
+        let c = Monogram.colors[abs(id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) }) % Monogram.colors.count]
+        Text(String(name.prefix(2)).trimmingCharacters(in: .whitespaces))
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+            .foregroundStyle(c)
+            .frame(width: 38, height: 38)
+            .background(c.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
