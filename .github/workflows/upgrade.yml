@@ -7,7 +7,7 @@ on:
     inputs:
       old:
         description: 'Commit of the App Store version (1.0.4, build 90)'
-        default: '5d91882'
+        default: '5d9188271eaf654caedf29ae44d016bbd7d04990'
 
 jobs:
   roots:
