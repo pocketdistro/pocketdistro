@@ -251,6 +251,12 @@ final class ProgramManager: ObservableObject {
 
     func key(_ p: Program, _ d: Distro) -> String { d.id + "/" + p.id }
 
+    /// "Claude Code" for "debian/claude" (KeepRunning's Live Activity).
+    nonisolated static func name(_ key: String) -> String {
+        let id = key.split(separator: "/").last.map(String.init) ?? key
+        return Program.all.first { $0.id == id }?.name ?? id
+    }
+
     func install(_ p: Program, into d: Distro) {
         guard let v = p.variant(for: d), progress[key(p, d)] == nil else { return }
         let k = key(p, d)

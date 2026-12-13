@@ -3,6 +3,7 @@ import UIKit
 import UserNotifications
 
 /// iOS 26: a command still working when Pocket Distro leaves the screen (an install, a
+/// download of Programs (with its real progress),
 /// download, a build, Claude Code at work) keeps running in the background as a continued
 /// processing task, with its progress in the system's Live Activity, until it ends or the
 /// person stops it there. Earlier iOS versions pause the app as before (Awake keeps the
@@ -24,6 +25,7 @@ final class KeepRunning {
     private var task: AnyObject?                                  // the running BGContinuedProcessingTask
     private var timer: Timer?
     private var ids: [String] = []
+    private var downloads: [String] = []                          // Programs downloading ("distro/program")
     private var names = ""
     private var started = Date()
     private var ticks = 0
@@ -42,14 +44,16 @@ final class KeepRunning {
     func leaving(_ s: Store) {
         guard #available(iOS 26.0, *), enabled, task == nil else { return }
         let busy = working(s)
-        guard !busy.isEmpty else {
+        let dl = Array(ProgramManager.shared.progress.keys)
+        guard !busy.isEmpty || !dl.isEmpty else {
             let progs = s.sessions.filter(\.runningProgram).map { "\($0.program) quiet \(Int($0.secondsSinceOutput)) s" }
             if !progs.isEmpty { log("leaving, nothing counted as working: \(progs.joined(separator: ", "))") }
             return
         }
         store = s
         ids = busy.map(\.id)
-        names = busy.map(\.title).joined(separator: ", ")
+        downloads = dl
+        names = (busy.map(\.title) + dl.map(ProgramManager.name)).joined(separator: ", ")
         let id = KeepRunning.prefix + UUID().uuidString
         // One handler per identifier, registered right before the request: iOS blocks a single
         // handler for the wildcard (Apple's developer forums, 2025).
@@ -72,7 +76,7 @@ final class KeepRunning {
     func back() {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [KeepRunning.pausedNote])
         guard task != nil else { return }
-        let running = store?.sessions.contains { ids.contains($0.id) && $0.runningProgram } ?? false
+        let running = stillWorking
         log("back on screen after \(Int(Date().timeIntervalSince(started))) s, last tick \(Int(Date().timeIntervalSince(lastTick))) s ago\(running ? ", task kept" : "")")
         if !running { finish(success: true) }
     }
@@ -118,7 +122,7 @@ final class KeepRunning {
         t.progress.completedUnitCount = 0
         t.expirationHandler = { Task { @MainActor in
             KeepRunning.shared.log("iOS ended the task after \(Int(Date().timeIntervalSince(KeepRunning.shared.started))) s (thermal \(ProcessInfo.processInfo.thermalState.rawValue))")
-            let stillRunning = KeepRunning.shared.store?.sessions.contains { KeepRunning.shared.ids.contains($0.id) && $0.runningProgram } ?? false
+            let stillRunning = KeepRunning.shared.stillWorking
             if stillRunning && UIApplication.shared.applicationState != .active { KeepRunning.shared.notifyPaused() }
             KeepRunning.shared.finish(success: false)
         } }
@@ -129,20 +133,32 @@ final class KeepRunning {
         }
     }
 
+    /// A command of the tabs it started for still runs, or a download of Programs.
+    private var stillWorking: Bool {
+        (store?.sessions.contains { ids.contains($0.id) && $0.runningProgram } ?? false)
+            || downloads.contains { ProgramManager.shared.progress[$0] != nil }
+    }
+
     private func tick() {
         guard #available(iOS 26.0, *), let t = task as? BGContinuedProcessingTask else { return }
         let left = store?.sessions.filter { ids.contains($0.id) && $0.runningProgram } ?? []
+        let dl = downloads.filter { ProgramManager.shared.progress[$0] != nil }
         let now = Date()
         let gap = now.timeIntervalSince(lastTick)
         lastTick = now
         if gap > 6 { log("no tick for \(Int(gap)) s: the app was paused") }
-        if left.isEmpty { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
+        if left.isEmpty && dl.isEmpty { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
         // How far a shell command is, nobody knows: the bar creeps towards the end and never
         // reaches it or goes back (it once jumped from 99 to 50%), and still moves by some
         // units every tick, because iOS ends first the tasks that show no progress.
+        // Downloads alone know how far they are: their own fraction.
         let p = t.progress
         let elapsed = now.timeIntervalSince(started)
-        let target = Int64(Double(KeepRunning.units) * (1 - exp(-elapsed / 900)))
+        var target = Int64(Double(KeepRunning.units) * (1 - exp(-elapsed / 900)))
+        if left.isEmpty {
+            let f = dl.map { ProgramManager.shared.progress[$0] ?? 0 }.reduce(0, +) / Double(dl.count)
+            target = Int64(Double(KeepRunning.units) * f)
+        }
         p.completedUnitCount = min(KeepRunning.units - 1, max(p.completedUnitCount + 1, target))
         ticks += 1
         if ticks % 15 == 0 {
@@ -152,7 +168,7 @@ final class KeepRunning {
         if ticks % 5 == 1 {
             let s = Int(Date().timeIntervalSince(started))
             t.updateTitle(String(localized: "Running in Pocket Distro"),
-                          subtitle: left.map(\.title).joined(separator: ", ") + String(format: " · %d:%02d", s / 60, s % 60))
+                          subtitle: (left.map(\.title) + dl.map(ProgramManager.name)).joined(separator: ", ") + String(format: " · %d:%02d", s / 60, s % 60))
         }
     }
 
