@@ -31,10 +31,22 @@ struct Program: Decodable, Identifiable {
             return libs.contains { l in !dirs.contains { FileManager.default.fileExists(atPath: d.root.appendingPathComponent("\($0)/\(l)").path) } }
         }
 
+        /// Its package manager's package names for them, or nil.
+        func packages(for d: Distro) -> String? {
+            switch d.id {
+            case "debian", "ubuntu": return apt
+            case "fedora", "almalinux", "rocky": return dnf
+            case "opensuse": return zypper
+            case "arch": return pacman
+            case "alpine": return apk
+            default: return nil
+            }
+        }
+
         /// The command that installs them in d, or nil when its package manager has none.
         func command(for d: Distro) -> String? {
             switch d.id {
-            case "debian", "ubuntu": return apt.map { "apt-get install -y \($0) || { apt-get update && apt-get install -y \($0); }" }
+            case "debian", "ubuntu": return apt.map { "{ ls /var/lib/apt/lists/*_Packages >/dev/null 2>&1 || apt-get update; } && apt-get install -y \($0)" }
             case "fedora", "almalinux", "rocky": return dnf.map { "dnf install -y \($0)" }
             case "opensuse": return zypper.map { "zypper -n install \($0)" }
             case "arch": return pacman.map { "pacman -S --noconfirm --needed \($0)" }
@@ -268,7 +280,10 @@ final class ProgramManager: ObservableObject {
     /// Libraries the program needs that the distribution lacks: installed in a new tab.
     private func deps(_ p: Program, _ v: Program.Variant, _ d: Distro) {
         guard let deps = v.deps, deps.missing(in: d), let cmd = deps.command(for: d) else { return }
-        Store.shared?.run(cmd, in: d)
+        let pkgs = deps.packages(for: d) ?? deps.libs.joined(separator: " ")
+        let intro = "echo '== Pocket Distro: \(p.name) needs \(pkgs) from \(d.name), installing it now. The last step can be quiet for a few minutes.'"
+        let outro = "echo '== \(p.name) is ready.'"
+        Store.shared?.run("\(intro); \(cmd) && \(outro)", in: d)
         notice = String(localized: "\(p.name) needs libraries from \(d.name): they are being installed in a new tab.")
     }
 
