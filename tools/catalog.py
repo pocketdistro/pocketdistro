@@ -116,7 +116,7 @@ def resolve(r):
         out = []
         for libc, pat in r["assets"].items():
             a = gh_asset(rel, pat)
-            if a: out.append((libc, rel["tag_name"].lstrip("v"), a[1], a[0], sums.get(a[0])))
+            if a: out.append((libc, re.sub(r"^[^\d]*", "", rel["tag_name"]) or rel["tag_name"], a[1], a[0], sums.get(a[0])))
         return out
     if k == "claude":
         base = "https://downloads.claude.ai/claude-code-releases"

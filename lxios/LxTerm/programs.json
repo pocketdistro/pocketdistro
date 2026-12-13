@@ -1,0 +1,816 @@
+{
+ "version": 1,
+ "programs": [
+  {
+   "id": "claude",
+   "name": "Claude Code",
+   "category": "ai",
+   "description": "Anthropic's coding agent",
+   "homepage": "https://claude.com/claude-code",
+   "tree": false,
+   "variants": {
+    "glibc": {
+     "version": "2.1.346",
+     "url": "https://downloads.claude.ai/claude-code-releases/2.1.346/linux-arm64/claude",
+     "sha256": "da5e5a2b886c5d1322ceaeb7f187007f7fb43bed5420e570d8de7f136d2f9efb",
+     "size": 327739136,
+     "format": "bin",
+     "upstreamChecksum": true,
+     "bins": {
+      "claude": "claude"
+     },
+     "treeTop": ""
+    },
+    "musl": {
+     "version": "2.1.346",
+     "url": "https://downloads.claude.ai/claude-code-releases/2.1.346/linux-arm64-musl/claude",
+     "sha256": "316c7820a6f841eb7cffb2613ac39fe37d921d8e440a47d4b8f9c003c67ccbb5",
+     "size": 323383592,
+     "format": "bin",
+     "upstreamChecksum": true,
+     "bins": {
+      "claude": "claude"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "codex",
+   "name": "Codex CLI",
+   "category": "ai",
+   "description": "OpenAI's coding agent",
+   "homepage": "https://github.com/openai/codex",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.177.4",
+     "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "191243322a421a9d6004051abae7258438566b726ac748d91a10c6aaf01bfeff",
+     "size": 121832776,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "codex": "codex-aarch64-unknown-linux-musl"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "opencode",
+   "name": "opencode",
+   "category": "ai",
+   "description": "Open source coding agent",
+   "homepage": "https://opencode.ai",
+   "tree": false,
+   "variants": {
+    "glibc": {
+     "version": "2.5.1",
+     "url": "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-arm64.tar.gz",
+     "sha256": "6afc1b953127381518082622e338aec53d4f11f4840d99c3123e3b8845f23372",
+     "size": 132082464,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "opencode": "opencode"
+     },
+     "treeTop": ""
+    },
+    "musl": {
+     "version": "2.5.1",
+     "url": "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-arm64-musl.tar.gz",
+     "sha256": "befa94dd732dbb13cfc10c01bb5c84cba25885ee82b4fa8edf656d6958ff96d7",
+     "size": 130989675,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "opencode": "opencode"
+     },
+     "treeTop": "",
+     "deps": {
+      "libs": [
+       "libstdc++.so.6",
+       "libgcc_s.so.1"
+      ],
+      "apk": "libstdc++ libgcc"
+     }
+    }
+   }
+  },
+  {
+   "id": "node",
+   "name": "Node.js",
+   "category": "lang",
+   "description": "JavaScript runtime, LTS",
+   "homepage": "https://nodejs.org",
+   "tree": true,
+   "variants": {
+    "glibc": {
+     "version": "26.15.0",
+     "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz",
+     "sha256": "7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67",
+     "size": 63135532,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "node": "node-v26.15.0-linux-arm64/bin/node",
+      "npm": "node-v26.15.0-linux-arm64/lib/node_modules/npm/bin/npm",
+      "npx": "node-v26.15.0-linux-arm64/lib/node_modules/npm/bin/npx"
+     },
+     "treeTop": "node-v26.15.0-linux-arm64",
+     "deps": {
+      "libs": [
+       "libatomic.so.1"
+      ],
+      "apt": "libatomic1",
+      "dnf": "libatomic",
+      "zypper": "libatomic1",
+      "pacman": "gcc-libs"
+     }
+    }
+   }
+  },
+  {
+   "id": "bun",
+   "name": "Bun",
+   "category": "lang",
+   "description": "JavaScript runtime and toolkit",
+   "homepage": "https://bun.sh",
+   "tree": false,
+   "variants": {
+    "glibc": {
+     "version": "1.4.5",
+     "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip",
+     "sha256": "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84",
+     "size": 51133631,
+     "format": "zip",
+     "upstreamChecksum": true,
+     "bins": {
+      "bun": "bun-linux-aarch64/bun"
+     },
+     "treeTop": ""
+    },
+    "musl": {
+     "version": "1.4.5",
+     "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64-musl.zip",
+     "sha256": "d655765d3a0c0fdf707e27c7aa1a4f2c84f1bbc1f759db7e6e3d3c5be414396c",
+     "size": 47901555,
+     "format": "zip",
+     "upstreamChecksum": true,
+     "bins": {
+      "bun": "bun-linux-aarch64-musl/bun"
+     },
+     "treeTop": "",
+     "deps": {
+      "libs": [
+       "libstdc++.so.6",
+       "libgcc_s.so.1"
+      ],
+      "apk": "libstdc++ libgcc"
+     }
+    }
+   }
+  },
+  {
+   "id": "deno",
+   "name": "Deno",
+   "category": "lang",
+   "description": "JavaScript and TypeScript runtime",
+   "homepage": "https://deno.com",
+   "tree": false,
+   "variants": {
+    "glibc": {
+     "version": "2.9.9",
+     "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-unknown-linux-gnu.zip",
+     "sha256": "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1",
+     "size": 40977444,
+     "format": "zip",
+     "upstreamChecksum": true,
+     "bins": {
+      "deno": "deno"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "go",
+   "name": "Go",
+   "category": "lang",
+   "description": "The Go toolchain",
+   "homepage": "https://go.dev",
+   "tree": true,
+   "variants": {
+    "any": {
+     "version": "1.27.5",
+     "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+     "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+     "size": 67208130,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "go": "go/bin/go",
+      "gofmt": "go/bin/gofmt"
+     },
+     "treeTop": "go"
+    }
+   }
+  },
+  {
+   "id": "rustup",
+   "name": "rustup",
+   "category": "lang",
+   "description": "Installs Rust (rustc, cargo)",
+   "homepage": "https://rustup.rs",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "latest",
+     "url": "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-musl/rustup-init",
+     "sha256": "956deacdc27ab82ae7ac821d5d3e9e95e4795d476d17efe99743bb8531ca1031",
+     "size": 19008208,
+     "format": "bin",
+     "upstreamChecksum": true,
+     "bins": {
+      "rustup-init": "rustup-init"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "uv",
+   "name": "uv",
+   "category": "lang",
+   "description": "Python packages and versions, fast",
+   "homepage": "https://docs.astral.sh/uv",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.13.15",
+     "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "eab6756903bfbaf27015064efa62cf673666824af90cae099f5ba309005fd133",
+     "size": 17731596,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "uv": "uv-aarch64-unknown-linux-musl/uv",
+      "uvx": "uv-aarch64-unknown-linux-musl/uvx"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "gh",
+   "name": "GitHub CLI",
+   "category": "dev",
+   "description": "GitHub from the terminal",
+   "homepage": "https://cli.github.com",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "2.107.0",
+     "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_linux_arm64.tar.gz",
+     "sha256": "2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f",
+     "size": 13842874,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "gh": "gh_2.107.0_linux_arm64/bin/gh"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "lazygit",
+   "name": "lazygit",
+   "category": "dev",
+   "description": "Git in a terminal UI",
+   "homepage": "https://github.com/jesseduffield/lazygit",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.68.0",
+     "url": "https://github.com/jesseduffield/lazygit/releases/download/v0.68.0/lazygit_0.68.0_linux_arm64.tar.gz",
+     "sha256": "13b33efd07da18bb72728c794aafbcd5a5f6dd21ad427a235e4edf161660ccce",
+     "size": 7155634,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "lazygit": "lazygit"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "ruff",
+   "name": "Ruff",
+   "category": "dev",
+   "description": "Python linter and formatter",
+   "homepage": "https://docs.astral.sh/ruff",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.17.7",
+     "url": "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "884bfa9e9b31a667ae92354a9ed8726db026202dd7e4acc8796c705c288793e9",
+     "size": 9681017,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "ruff": "ruff-aarch64-unknown-linux-musl/ruff"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "shellcheck",
+   "name": "ShellCheck",
+   "category": "dev",
+   "description": "Finds bugs in shell scripts",
+   "homepage": "https://www.shellcheck.net",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.12.0",
+     "url": "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz",
+     "sha256": "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed",
+     "size": 2262890,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "shellcheck": "shellcheck-v0.12.0/shellcheck"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "hugo",
+   "name": "Hugo",
+   "category": "dev",
+   "description": "Static site generator",
+   "homepage": "https://gohugo.io",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.172.2",
+     "url": "https://github.com/gohugoio/hugo/releases/download/v0.172.2/hugo_0.172.2_linux-arm64.tar.gz",
+     "sha256": "78f45e72941b75b9ebf301bd397758ff66a9f63c95b42ff2feb7113c0838bc66",
+     "size": 20094414,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "hugo": "hugo"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "caddy",
+   "name": "Caddy",
+   "category": "dev",
+   "description": "Web server with automatic HTTPS",
+   "homepage": "https://caddyserver.com",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "2.11.9",
+     "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_arm64.tar.gz",
+     "sha256": "5e377cff994fc9362a6fcf695c53f226cfca3a3ef85bd3a3687cf252d6310165",
+     "size": 16342262,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "caddy": "caddy"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "kubectl",
+   "name": "kubectl",
+   "category": "dev",
+   "description": "Kubernetes from the terminal",
+   "homepage": "https://kubernetes.io",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "1.37.4",
+     "url": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl",
+     "sha256": "266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
+     "size": 57999522,
+     "format": "bin",
+     "upstreamChecksum": true,
+     "bins": {
+      "kubectl": "kubectl"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "terraform",
+   "name": "Terraform",
+   "category": "dev",
+   "description": "Infrastructure as code",
+   "homepage": "https://www.terraform.io",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "1.17.3",
+     "url": "https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_arm64.zip",
+     "sha256": "f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db",
+     "size": 34350376,
+     "format": "zip",
+     "upstreamChecksum": true,
+     "bins": {
+      "terraform": "terraform"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "just",
+   "name": "just",
+   "category": "dev",
+   "description": "Command runner",
+   "homepage": "https://just.systems",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "1.59.0",
+     "url": "https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d",
+     "size": 2343258,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "just": "just"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "hyperfine",
+   "name": "hyperfine",
+   "category": "dev",
+   "description": "Command benchmarks",
+   "homepage": "https://github.com/sharkdp/hyperfine",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "2.0.0",
+     "url": "https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine-v2.0.0-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "f0591c2cb8f66f2d2624d23979cf96dc99a67cb935f9925c82b9a4e3ffe5b2e1",
+     "size": 679032,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "hyperfine": "hyperfine-v2.0.0-aarch64-unknown-linux-musl/hyperfine"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "ripgrep",
+   "name": "ripgrep",
+   "category": "cli",
+   "description": "Fast search in files (rg)",
+   "homepage": "https://github.com/BurntSushi/ripgrep",
+   "tree": false,
+   "variants": {
+    "glibc": {
+     "version": "16.0.0",
+     "url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-unknown-linux-gnu.tar.gz",
+     "sha256": "0b0bddcfaf42be1f3c56bf929d70defd1a2d96f2577aecbd7029a3734ddb4740",
+     "size": 1857628,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "rg": "ripgrep-16.0.0-aarch64-unknown-linux-gnu/rg"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "fd",
+   "name": "fd",
+   "category": "cli",
+   "description": "Fast, friendly find",
+   "homepage": "https://github.com/sharkdp/fd",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "10.5.2",
+     "url": "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "63ea52cb31586e6d98efa2f06d73d542f16c7d0c4af0f07b579aaf9714cf907a",
+     "size": 1643779,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "fd": "fd-v10.5.2-aarch64-unknown-linux-musl/fd"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "bat",
+   "name": "bat",
+   "category": "cli",
+   "description": "cat with colours",
+   "homepage": "https://github.com/sharkdp/bat",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.27.0",
+     "url": "https://github.com/sharkdp/bat/releases/download/v0.27.0/bat-v0.27.0-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "4a071fc6bcf3cd6eca70981b172cf0f0e25ba8caa286daddaf4303576172f9bd",
+     "size": 3826547,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "bat": "bat-v0.27.0-aarch64-unknown-linux-musl/bat"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "fzf",
+   "name": "fzf",
+   "category": "cli",
+   "description": "Fuzzy finder",
+   "homepage": "https://github.com/junegunn/fzf",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.75.0",
+     "url": "https://github.com/junegunn/fzf/releases/download/v0.75.0/fzf-0.75.0-linux_arm64.tar.gz",
+     "sha256": "bd0717badb6a5620387e014bb94209aac4d9eab6ab77b5348eabb0833aeb4d59",
+     "size": 2080077,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "fzf": "fzf"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "jq",
+   "name": "jq",
+   "category": "cli",
+   "description": "JSON processor",
+   "homepage": "https://jqlang.org",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "1.8.2",
+     "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64",
+     "sha256": "8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309",
+     "size": 1797688,
+     "format": "bin",
+     "upstreamChecksum": true,
+     "bins": {
+      "jq": "jq"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "yq",
+   "name": "yq",
+   "category": "cli",
+   "description": "YAML processor",
+   "homepage": "https://github.com/mikefarah/yq",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "4.55.1",
+     "url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_arm64",
+     "sha256": "69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9",
+     "size": 14352544,
+     "format": "bin",
+     "upstreamChecksum": false,
+     "bins": {
+      "yq": "yq"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "eza",
+   "name": "eza",
+   "category": "cli",
+   "description": "A modern ls",
+   "homepage": "https://eza.rocks",
+   "tree": false,
+   "variants": {
+    "glibc": {
+     "version": "0.23.5",
+     "url": "https://github.com/eza-community/eza/releases/download/v0.23.5/eza_aarch64-unknown-linux-gnu.tar.gz",
+     "sha256": "40b87ae8628aa2ff0f0d2dc24ab52f689631366385c3da630bae745671fd71ec",
+     "size": 1137855,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "eza": "eza"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "zoxide",
+   "name": "zoxide",
+   "category": "cli",
+   "description": "Smarter cd",
+   "homepage": "https://github.com/ajeetdsouza/zoxide",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.11.0",
+     "url": "https://github.com/ajeetdsouza/zoxide/releases/download/v0.11.0/zoxide-0.11.0-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "e45793bd38b9ef8aedfda080180a8e34a34ff09a66b0c01f4c610d7ef0ee1bf5",
+     "size": 565550,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "zoxide": "zoxide"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "starship",
+   "name": "Starship",
+   "category": "cli",
+   "description": "Shell prompt",
+   "homepage": "https://starship.rs",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "1.28.0",
+     "url": "https://github.com/starship/starship/releases/download/v1.28.0/starship-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "d29296faadd11db877086492dca0a3e8bb042ddaf9c3501323102a35ea20a499",
+     "size": 4532874,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "starship": "starship"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "glow",
+   "name": "Glow",
+   "category": "cli",
+   "description": "Markdown in the terminal",
+   "homepage": "https://github.com/charmbracelet/glow",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "3.1.0",
+     "url": "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Linux_arm64.tar.gz",
+     "sha256": "909b02376eafd60480e19b2549aded0ee7e5533c438aa0bdabafcb144bc16991",
+     "size": 7288478,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "glow": "glow_3.1.0_Linux_arm64/glow"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "yt-dlp",
+   "name": "yt-dlp",
+   "category": "cli",
+   "description": "Video and audio downloader",
+   "homepage": "https://github.com/yt-dlp/yt-dlp",
+   "tree": false,
+   "variants": {
+    "glibc": {
+     "version": "2026.12.12",
+     "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux_aarch64",
+     "sha256": "13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a",
+     "size": 40853744,
+     "format": "bin",
+     "upstreamChecksum": false,
+     "bins": {
+      "yt-dlp": "yt-dlp"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "rclone",
+   "name": "rclone",
+   "category": "cli",
+   "description": "Files to and from cloud storage",
+   "homepage": "https://rclone.org",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "1.76.1",
+     "url": "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-arm64.zip",
+     "sha256": "3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698",
+     "size": 28776577,
+     "format": "zip",
+     "upstreamChecksum": true,
+     "bins": {
+      "rclone": "rclone-v1.76.1-linux-arm64/rclone"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "nvim",
+   "name": "Neovim",
+   "category": "edit",
+   "description": "Vim-based editor",
+   "homepage": "https://neovim.io",
+   "tree": true,
+   "variants": {
+    "glibc": {
+     "version": "0.13.0",
+     "url": "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-arm64.tar.gz",
+     "sha256": "2b7008f7f7dbf794b5d9e9a21422d629b4e46df98954b67eca1e0700c21f98b8",
+     "size": 11865065,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "nvim": "nvim-linux-arm64/bin/nvim"
+     },
+     "treeTop": "nvim-linux-arm64"
+    }
+   }
+  },
+  {
+   "id": "micro",
+   "name": "micro",
+   "category": "edit",
+   "description": "Easy terminal editor",
+   "homepage": "https://micro-editor.github.io",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "2.0.15",
+     "url": "https://github.com/micro-editor/micro/releases/download/v2.0.15/micro-2.0.15-linux-arm64.tar.gz",
+     "sha256": "5ca127857bf5500be3879f1a70b27556e737a49da04a1be5334de9e8e8781ad9",
+     "size": 4680364,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "micro": "micro-2.0.15/micro"
+     },
+     "treeTop": ""
+    }
+   }
+  },
+  {
+   "id": "zellij",
+   "name": "Zellij",
+   "category": "edit",
+   "description": "Terminal workspace",
+   "homepage": "https://zellij.dev",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "0.46.1",
+     "url": "https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "5371af1eae34a22da0fdc0a2d4c4bff648e3e75345adb341f14d93d678487c5c",
+     "size": 35760072,
+     "format": "tar.gz",
+     "upstreamChecksum": false,
+     "bins": {
+      "zellij": "zellij"
+     },
+     "treeTop": ""
+    }
+   }
+  }
+ ]
+}
