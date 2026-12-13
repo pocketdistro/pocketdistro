@@ -31,11 +31,10 @@ for c in 0.90 0.97 0.99; do
     f=build/ranges/claude.ranges
     [ -s "$f" ] || { echo "   no ranges for claude ($c)"; ls build/ranges | head; continue; }
     bytes=$(awk '{ s += strtonum("0x" $2) - strtonum("0x" $1) } END { print s }' "$f")
-    build/aotgen "$R/usr/local/bin/claude" claude_$c build/aot/aot_claude.c "$f" > /dev/null 2>&1 || { echo "   aotgen failed ($c)"; continue; }
+    n=claude_$(echo $c | tr . _)
+    build/aotgen "$R/usr/local/bin/claude" $n build/aot/aot_claude.c "$f" > /dev/null 2>&1 || { echo "   aotgen failed ($c)"; continue; }
     cc -O1 -g0 -w -std=gnu11 -Icore -DAOI_AOT -c build/aot/aot_claude.c -o build/aot_claude.o || { echo "   cc failed ($c)"; continue; }
-    printf '/* t */\n#ifdef AOI_AOT\n#include "aot.h"\nextern const struct aoi_aot_lib aot_claude_%s;\nconst struct aoi_aot_lib *const aoi_aot_libs[] = { &aot_claude_%s, 0 };\n#endif\n' $(echo $c | tr . _) $(echo $c | tr . _) > build/aot/aot_table.c
-    sed -i "s/aot_claude_$c\b/aot_claude_$(echo $c | tr . _)/g" build/aot/aot_claude.c
-    cc -O1 -g0 -w -std=gnu11 -Icore -DAOI_AOT -c build/aot/aot_claude.c -o build/aot_claude.o
+    printf '#ifdef AOI_AOT\n#include "aot.h"\nextern const struct aoi_aot_lib aot_%s;\nconst struct aoi_aot_lib *const aoi_aot_libs[] = { &aot_%s, 0 };\n#endif\n' $n $n > build/aot/aot_table.c
     cc -O2 -g -std=c11 -Icore -DAOI_AOT -o build/lxrun-aot tools/lxrun.c $CORE build/aot_claude.o build/aot/aot_table.c -lm -lpthread || { echo "   link failed"; continue; }
     echo "== cover $c: $(wc -l < "$f") ranges, $((bytes / 1024)) KiB of guest code, object $(( $(stat -c %s build/aot_claude.o) / 1024 )) KiB"
     for cmd in 'claude --version' 'claude -p hi < /dev/null' 'claude --help | head -3'; do
