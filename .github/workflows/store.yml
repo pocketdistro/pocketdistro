@@ -1,0 +1,28 @@
+name: App Store texts and screenshots
+
+# Fills the version being prepared in App Store Connect from store/ (scripts/asc-store.cjs).
+# It never submits for review: that stays a person's decision in App Store Connect.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version string (must be in Prepare for Submission)'
+        required: true
+      screens:
+        description: 'Replace the en-US screenshots too'
+        type: boolean
+        default: true
+
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: node scripts/asc-store.cjs 6838355342 "${{ inputs.version }}" ${{ inputs.screens && '--screens' || '' }}
