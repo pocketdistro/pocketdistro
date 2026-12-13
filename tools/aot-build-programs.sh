@@ -33,7 +33,7 @@ for spec in "claude|claude|--version|--help|-p hi|doctor|-p hi"; do
         LXRUN_PROF=build/aotp/prof/$id/$k.prof LXRUN_QUIET=1 timeout 900 build/lxrun "$R" "/usr/local/bin/$cmd" $args < /dev/null > /dev/null 2>&1
         IFS='|'
     done
-    IFS=' '
+    unset IFS
     python3 tests/linux/prof_funcs.py "$R" $COVER build/aotp/ranges/$id build/aotp/prof/$id/*.prof > /dev/null 2>&1
     f=build/aotp/ranges/$id/$cmd.ranges
     [ -s "$f" ] || { echo "   no samples"; continue; }
