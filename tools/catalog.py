@@ -43,7 +43,7 @@ def gh_sums(rel):
     sums = {}
     for a in rel["assets"]:
         n = a["name"].lower()
-        if n.endswith((".sha256", ".sha256sum")) or re.search(r"(checksums|sha256sums|sha2-256sums|shasums).*\.txt$|^sha256sums$|sha256sum\.txt$", n):
+        if n.endswith((".sha256", ".sha256sum")) or re.search(r"(checksums|sha256sums|sha2-256sums|shasums).*\.txt$|^sha256sums$|sha256sum\.txt$|_sha256sums$", n):
             try: text = get(a["browser_download_url"]).decode("utf-8", "replace")
             except Exception: continue
             for line in text.splitlines():
@@ -54,21 +54,27 @@ def gh_sums(rel):
     return sums
 
 
+# rustup-init only installs Rust: Programs runs it once after the download, in a tab (Program.Setup),
+# with the C compiler cargo links with from the distribution.
+RUSTUP_SETUP = {"command": "rustup-init -y --profile minimal && . \"$HOME/.cargo/env\" && { command -v cc >/dev/null || { command -v apt-get >/dev/null && { ls /var/lib/apt/lists/*_Packages >/dev/null 2>&1 || apt-get update; } && apt-get install -y gcc libc6-dev; } || { command -v dnf >/dev/null && dnf install -y gcc; } || { command -v apk >/dev/null && apk add gcc musl-dev; } || { command -v pacman >/dev/null && pacman -S --noconfirm --needed gcc; } || { command -v zypper >/dev/null && zypper -n install gcc; }; } && cargo --version", "creates": "/root/.cargo/bin/cargo"}
+
 # kind "gh": GitHub release; assets: {"musl"|"glibc"|"any": regex}; bins: program names
 # to find in the archive (or the file itself when it is a bare binary, named bins[0]);
 # tree: the archive is a directory kept whole in /opt/<id>, its bin/ linked.
 R = [
     # AI coding assistants
     dict(id="claude", name="Claude Code", cat="ai", desc="Anthropic's coding agent", home="https://claude.com/claude-code", kind="claude", bins=["claude"], env={"DISABLE_AUTOUPDATER": "1"}),
-    dict(id="codex", name="Codex CLI", cat="ai", desc="OpenAI's coding agent", home="https://github.com/openai/codex", kind="gh", repo="openai/codex", assets={"any": r"codex-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["codex:codex-aarch64-unknown-linux-musl"]),
+    dict(id="codex", name="Codex CLI", cat="ai", desc="OpenAI's coding agent", home="https://github.com/openai/codex", kind="gh", repo="openai/codex", assets={"any": r"codex-package-aarch64-unknown-linux-musl\.tar\.gz"}, tree=True, top="", bins=["codex"], rev=1),  # (the full package: the bare binary quits with "no complete local package" when its background server starts)
     dict(id="opencode", name="opencode", cat="ai", desc="Open source coding agent", home="https://opencode.ai", kind="gh", repo="sst/opencode", assets={"glibc": r"opencode-linux-arm64\.(tar\.gz|zip)", "musl": r"opencode-linux-arm64-musl\.(tar\.gz|zip)"}, bins=["opencode"], deps={"musl": dict(libs=["libstdc++.so.6", "libgcc_s.so.1"], apk="libstdc++ libgcc")}),
     # languages and runtimes
     dict(id="node", name="Node.js", cat="lang", desc="JavaScript runtime, LTS", home="https://nodejs.org", kind="node", tree=True, bins=["node", "npm", "npx", "corepack"],
-         deps={"glibc": dict(libs=["libatomic.so.1"], apt="libatomic1", dnf="libatomic", zypper="libatomic1", pacman="gcc-libs")}),
+         deps={"glibc": dict(libs=["libatomic.so.1"], apt="libatomic1", dnf="libatomic", zypper="libatomic1", pacman="gcc-libs")},
+         rev=1),  # (rev 1: npm and npx from bin/, installs before it get Update)
     dict(id="bun", name="Bun", cat="lang", desc="JavaScript runtime and toolkit", home="https://bun.sh", kind="gh", repo="oven-sh/bun", assets={"glibc": r"bun-linux-aarch64\.zip", "musl": r"bun-linux-aarch64-musl\.zip"}, bins=["bun"], deps={"musl": dict(libs=["libstdc++.so.6", "libgcc_s.so.1"], apk="libstdc++ libgcc")}),
     dict(id="deno", name="Deno", cat="lang", desc="JavaScript and TypeScript runtime", home="https://deno.com", kind="gh", repo="denoland/deno", assets={"glibc": r"deno-aarch64-unknown-linux-gnu\.zip"}, bins=["deno"]),
     dict(id="go", name="Go", cat="lang", desc="The Go toolchain", home="https://go.dev", kind="go", tree=True, bins=["go", "gofmt"], check=["version"]),
-    dict(id="rustup", name="rustup", cat="lang", desc="Installs Rust (rustc, cargo)", home="https://rustup.rs", kind="rustup", bins=["rustup-init"], check=["--version"]),
+    dict(id="rustup", name="rustup", cat="lang", desc="Installs Rust (rustc, cargo)", home="https://rustup.rs", kind="rustup", bins=["rustup-init"], check=["--version"],
+         setup=RUSTUP_SETUP, rev=1),  # (rev 1: installs from before the setup step get Update)
     dict(id="uv", name="uv", cat="lang", desc="Python packages and versions, fast", home="https://docs.astral.sh/uv", kind="gh", repo="astral-sh/uv", assets={"any": r"uv-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["uv", "uvx"]),
     dict(id="pnpm", name="pnpm", cat="lang", desc="JavaScript package manager", home="https://pnpm.io", kind="gh", repo="pnpm/pnpm", assets={"glibc": r"pnpm-linux-arm64", "musl": r"pnpm-linuxstatic-arm64"}, bins=["pnpm"]),
     # developer tools
@@ -174,9 +180,14 @@ def unpack(path, name, dest):
 
 
 def find(dest, prog):
+    """The program's file: one in a bin/ directory first, then the shallowest (Node.js has
+    lib/node_modules/npm/bin/npm too, a shim that fails when started from bin/; npm is bin/npm)."""
+    hits = []
     for d, _, fs in os.walk(dest):
-        if prog in fs and os.access(os.path.join(d, prog), os.X_OK) or prog in fs and os.path.isfile(os.path.join(d, prog)):
-            return os.path.relpath(os.path.join(d, prog), dest)
+        if prog in fs and (os.access(os.path.join(d, prog), os.X_OK) or os.path.isfile(os.path.join(d, prog))):
+            hits.append(os.path.relpath(os.path.join(d, prog), dest))
+    hits.sort(key=lambda h: (os.path.basename(os.path.dirname(h)) != "bin", h.count(os.sep), h))
+    return hits[0] if hits else None
     return None
 
 
@@ -213,7 +224,7 @@ def main():
         except Exception as e:
             report.append(f"{r['id']:12} RESOLVE FAILED {e}"); continue
         entry = dict(id=r["id"], name=r["name"], category=r["cat"], description=r["desc"], homepage=r["home"],
-                     tree=bool(r.get("tree")), variants={}, **({"env": r["env"]} if r.get("env") else {}))
+                     tree=bool(r.get("tree")), variants={}, **({"env": r["env"]} if r.get("env") else {}), **({"setup": r["setup"]} if r.get("setup") else {}), **({"rev": r["rev"]} if r.get("rev") else {}))
         for libc, ver, url, name, upstream in variants:
             work = tempfile.mkdtemp()
             try:
@@ -241,7 +252,7 @@ def main():
                 why = next((s[1] for s in seen if not s[0]), "")
                 report.append(f"{r['id']:12} {libc:5} {ver:12} {'ok' if ok else 'FAILS TO RUN'}  {'checked' if upstream else 'no upstream sum'}  {seen[0][1] if ok else why}")
                 if not ok: continue
-                top = os.path.commonpath(list(bins.values())).split(os.sep)[0] if r.get("tree") else ""
+                top = r["top"] if "top" in r else os.path.commonpath(list(bins.values())).split(os.sep)[0] if r.get("tree") else ""
                 entry["variants"][libc] = dict(version=ver, url=url, sha256=sha, size=os.path.getsize(f), format=fmt,
                                                upstreamChecksum=bool(upstream), bins=bins, treeTop=top,
                                                **({"deps": r["deps"][libc]} if libc in r.get("deps", {}) else {}))

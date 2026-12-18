@@ -44,21 +44,22 @@
    "category": "ai",
    "description": "OpenAI's coding agent",
    "homepage": "https://github.com/openai/codex",
-   "tree": false,
+   "tree": true,
    "variants": {
     "any": {
      "version": "0.177.4",
-     "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-aarch64-unknown-linux-musl.tar.gz",
-     "sha256": "191243322a421a9d6004051abae7258438566b726ac748d91a10c6aaf01bfeff",
-     "size": 121832776,
+     "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "708fa553af00bb0ced3695b4d461517a27274aa95bb0d4431061e71f962c0f94",
+     "size": 193796687,
      "format": "tar.gz",
-     "upstreamChecksum": false,
+     "upstreamChecksum": true,
      "bins": {
-      "codex": "codex-aarch64-unknown-linux-musl"
+      "codex": "bin/codex"
      },
      "treeTop": ""
     }
-   }
+   },
+   "rev": 1
   },
   {
    "id": "opencode",
@@ -118,8 +119,8 @@
      "upstreamChecksum": true,
      "bins": {
       "node": "node-v26.15.0-linux-arm64/bin/node",
-      "npm": "node-v26.15.0-linux-arm64/lib/node_modules/npm/bin/npm",
-      "npx": "node-v26.15.0-linux-arm64/lib/node_modules/npm/bin/npx"
+      "npm": "node-v26.15.0-linux-arm64/bin/npm",
+      "npx": "node-v26.15.0-linux-arm64/bin/npx"
      },
      "treeTop": "node-v26.15.0-linux-arm64",
      "deps": {
@@ -132,7 +133,8 @@
       "pacman": "gcc-libs"
      }
     }
-   }
+   },
+   "rev": 1
   },
   {
    "id": "bun",
@@ -227,6 +229,10 @@
    "description": "Installs Rust (rustc, cargo)",
    "homepage": "https://rustup.rs",
    "tree": false,
+   "setup": {
+    "command": "rustup-init -y --profile minimal && . \"$HOME/.cargo/env\" && { command -v cc >/dev/null || { command -v apt-get >/dev/null && { ls /var/lib/apt/lists/*_Packages >/dev/null 2>&1 || apt-get update; } && apt-get install -y gcc libc6-dev; } || { command -v dnf >/dev/null && dnf install -y gcc; } || { command -v apk >/dev/null && apk add gcc musl-dev; } || { command -v pacman >/dev/null && pacman -S --noconfirm --needed gcc; } || { command -v zypper >/dev/null && zypper -n install gcc; }; } && cargo --version",
+    "creates": "/root/.cargo/bin/cargo"
+   },
    "variants": {
     "any": {
      "version": "latest",
@@ -240,7 +246,8 @@
      },
      "treeTop": ""
     }
-   }
+   },
+   "rev": 1
   },
   {
    "id": "uv",

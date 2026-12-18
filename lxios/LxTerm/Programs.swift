@@ -65,6 +65,16 @@ struct Program: Decodable, Identifiable {
     /// /opt/pocketdistro/ID): Claude Code's DISABLE_AUTOUPDATER, so the build stays the one
     /// whose AOT table the app carries; its updates come with Pocket Distro's.
     let env: [String: String]?
+    /// A step the program needs after it is put in place, run once in a tab of its own:
+    /// rustup's installer, which then downloads Rust itself (cargo, rustc).
+    struct Setup: Decodable {
+        let command: String
+        let creates: String                                        // guest path; there = done
+    }
+    let setup: Setup?
+    /// Raised when the same version is installed differently (Node.js: npm from bin/; Codex:
+    /// its full package): installs from before show Update.
+    let rev: Int?
     let variants: [String: Variant]
 
     /// Alpine is built on musl; the others on glibc. Static builds ("any") run on both.
@@ -95,11 +105,12 @@ struct InstalledProgram: Codable {
     let version: String
     let files: [String]                                            // guest paths, removed by Remove
     var wrapped: Bool? = nil                                       // installed with its env wrapper
+    var rev: Int? = nil                                            // Program.rev it was installed with
 
     /// The same build, installed the way the catalog asks now (an install from before the
     /// wrapper shows Update, so Claude Code stops updating itself away from its table).
     func current(_ p: Program, _ v: Program.Variant) -> Bool {
-        version == v.version && (p.env == nil || wrapped == true)
+        version == v.version && (p.env == nil || wrapped == true) && (rev ?? 0) == (p.rev ?? 0)
     }
 }
 
@@ -256,7 +267,7 @@ enum ProgramInstaller {
         }
         let rec = recordURL(root, p.id)
         try fm.createDirectory(at: rec.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(InstalledProgram(version: v.version, files: files, wrapped: p.env?.isEmpty == false ? true : nil)).write(to: rec)
+        try JSONEncoder().encode(InstalledProgram(version: v.version, files: files, wrapped: p.env?.isEmpty == false ? true : nil, rev: p.rev)).write(to: rec)
         progress(1)
     }
 
@@ -298,7 +309,7 @@ final class ProgramManager: ObservableObject {
                 try await ProgramInstaller.install(p, v, into: d) { f in
                     Task { @MainActor in if ProgramManager.shared.progress[k] != nil { ProgramManager.shared.progress[k] = f } }
                 }
-                await MainActor.run { ProgramManager.shared.done(k, nil, p); ProgramManager.shared.deps(p, v, d) }
+                await MainActor.run { ProgramManager.shared.done(k, nil, p); ProgramManager.shared.deps(p, v, d); ProgramManager.shared.setup(p, d) }
             } catch {
                 await MainActor.run { ProgramManager.shared.done(k, error, p) }
             }
@@ -323,6 +334,15 @@ final class ProgramManager: ObservableObject {
         let outro = "echo '== \(p.name) is ready.'"
         Store.shared?.run("\(intro); \(cmd) && \(outro)", in: d)
         notice = String(localized: "\(p.name) needs libraries from \(d.name): they are being installed in a new tab.")
+    }
+
+    /// Its setup step (Program.Setup), in a new tab, unless it was done before.
+    private func setup(_ p: Program, _ d: Distro) {
+        guard let s = p.setup, !FileManager.default.fileExists(atPath: d.root.path + s.creates) else { return }
+        let intro = "echo '== Pocket Distro: setting up \(p.name). This downloads it and can take a few minutes.'"
+        let outro = "echo '== \(p.name) is ready. New tabs have it on their PATH.'"
+        Store.shared?.run("\(intro); \(s.command) && \(outro)", in: d)
+        notice = String(localized: "\(p.name) is being set up in a new tab.")
     }
 
     private func done(_ k: String, _ e: Error?, _ p: Program) {

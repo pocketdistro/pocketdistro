@@ -192,11 +192,11 @@ T = {
                   ui=dict(argv=["/usr/local/bin/codex"], ready=300)),
     "opencode": dict(task=("opencode --version", r"\d+\.\d+", 300), ui=dict(argv=["/usr/local/bin/opencode"], ready=300)),
     "node": dict(task=("node -e 'console.log([1,2,3].map(x=>x*2).join())' && mkdir -p /tmp/np && cd /tmp/np && npm init -y >/dev/null && echo npm-ok", r"2,4,6[\s\S]*npm-ok", 600),
-                 ui=dict(argv=["/usr/local/bin/node"], ready=120, repl=("1+2\r", r"\b3\b"))),
+                 ui=dict(argv=["/usr/local/bin/node"], ready=120, keys=list("1+2"), repl=("\r", r"\b3\b"))),
     "bun": dict(task=("bun -e 'console.log(6*7)'", r"\b42\b", 300)),
-    "deno": dict(task=("deno eval 'console.log(6*7)'", r"\b42\b", 300), ui=dict(argv=["/usr/local/bin/deno"], ready=180, repl=("1+2\r", r"\b3\b"))),
+    "deno": dict(task=("deno eval 'console.log(6*7)'", r"\b42\b", 300), ui=dict(argv=["/usr/local/bin/deno"], ready=180, keys=list("1+2"), repl=("\r", r"\b3\b"))),
     "go": dict(task=("mkdir -p /tmp/g && cd /tmp/g && printf 'package main\\nimport \"fmt\"\\nfunc main(){fmt.Println(\"hello-go\")}\\n' > m.go && go run m.go", r"hello-go", 1800)),
-    "rustup": dict(task=("rustup-init -y --profile minimal --no-modify-path >/dev/null 2>&1; . /root/.cargo/env && rustc --version && cd /tmp && rm -rf hr && cargo new -q hr && cd hr && cargo run -q", r"Hello, world!", 3600)),
+    "rustup": dict(task=("__SETUP__ && cd /tmp && rm -rf hr && cargo new -q hr && cd hr && cargo run -q", r"Hello, world!", 3600)),
     "uv": dict(task=(f"uv venv -q /tmp/v --python {PY} && uv pip install -q --python /tmp/v/bin/python six && /tmp/v/bin/python -c 'import six;print(\"six\",six.__version__)'", r"six \d", 900)),
     "gh": dict(task=("gh auth status; gh --version", r"gh version", 300), ui=dict(argv=["/usr/local/bin/gh", "auth", "login"], ready=120, keys=["\x1b[B", "\x1b[A"])),
     "lazygit": dict(setup="rm -rf /tmp/repo && mkdir /tmp/repo && cd /tmp/repo && git init -q && echo a > a && git add a && git -c user.email=a@b -c user.name=t commit -qm one",
@@ -207,7 +207,7 @@ T = {
     "caddy": dict(task=("printf ':8080 {\\n respond \"hi\"\\n}\\n' > /tmp/Caddyfile && caddy adapt --config /tmp/Caddyfile", r"\"body\":\"hi\"", 300)),
     "kubectl": dict(task=("kubectl create deployment web --image=nginx --dry-run=client -o yaml", r"kind: Deployment", 300)),
     "terraform": dict(task=("rm -rf /tmp/tf && mkdir /tmp/tf && cd /tmp/tf && printf 'output \"x\" {\\n value = 1+2\\n}\\n' > main.tf && terraform init -input=false >/dev/null && terraform apply -auto-approve -input=false", r"x = 3", 900),
-                      ui=dict(argv=["/usr/local/bin/terraform", "console"], cwd="/tmp", ready=180, repl=("1+2\r", r"\b3\b"))),
+                      ui=dict(argv=["/usr/local/bin/terraform", "console"], cwd="/tmp", ready=180, keys=list("1+2"), repl=("\r", r"\b3\b"))),
     "just": dict(task=("cd /tmp && printf 'hi:\\n\\techo hello-just\\n' > justfile && just hi", r"hello-just", 120)),
     "hyperfine": dict(task=("hyperfine -N -r 3 true", r"Time \(mean", 300)),
     "ripgrep": dict(task=("rg -c 'def ' /usr/lib/python3*/json/", r":\d+", 120)),
@@ -228,7 +228,6 @@ T = {
                   after=("cat /tmp/m.txt", r"hey", 60)),
     "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",))),
 }
-T["codex-pkg"] = T["codex"]
 
 
 def ui_test(spec):
@@ -296,6 +295,7 @@ def main():
             if t.get("setup"): shell(t["setup"], 600)
             if t.get("task"):
                 cmd, rx, lim = t["task"]
+                if p.get("setup"): cmd = cmd.replace("__SETUP__", p["setup"]["command"])
                 rc, dt, txt = shell(cmd, lim)
                 ok = rc is not None and bool(re.search(rx, txt)) and not CRASH.search(txt)
                 why = None if ok else ("timeout" if rc is None else f"rc {rc}: " + " | ".join([l for l in txt.splitlines() if l.strip()][-3:])[:300])

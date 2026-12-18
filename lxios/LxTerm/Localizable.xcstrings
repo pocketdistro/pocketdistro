@@ -5326,6 +5326,28 @@
         }
       }
     },
+    "%@ is being set up in a new tab.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ yeni bir sekmede hazırlanıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在新标签页中设置 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在新分頁中設定 %@。"
+          }
+        }
+      }
+    },
     "Disk usage": {
       "localizations": {
         "tr": {
