@@ -230,7 +230,7 @@
    "homepage": "https://rustup.rs",
    "tree": false,
    "setup": {
-    "command": "rustup-init -y --profile minimal && . \"$HOME/.cargo/env\" && { command -v cc >/dev/null || { command -v apt-get >/dev/null && { ls /var/lib/apt/lists/*_Packages >/dev/null 2>&1 || apt-get update; } && apt-get install -y gcc libc6-dev; } || { command -v dnf >/dev/null && dnf install -y gcc; } || { command -v apk >/dev/null && apk add gcc musl-dev; } || { command -v pacman >/dev/null && pacman -S --noconfirm --needed gcc; } || { command -v zypper >/dev/null && zypper -n install gcc; }; } && cargo --version",
+    "command": "H=aarch64-unknown-linux-gnu; [ -e /etc/alpine-release ] && H=aarch64-unknown-linux-musl; rustup-init -y --profile minimal --default-host $H && . \"$HOME/.cargo/env\" && { command -v cc >/dev/null || { command -v apt-get >/dev/null && { ls /var/lib/apt/lists/*_Packages >/dev/null 2>&1 || apt-get update; } && apt-get install -y gcc libc6-dev; } || { command -v dnf >/dev/null && dnf install -y gcc; } || { command -v apk >/dev/null && apk add gcc musl-dev; } || { command -v pacman >/dev/null && pacman -S --noconfirm --needed gcc; } || { command -v zypper >/dev/null && zypper -n install gcc; }; } && cargo --version",
     "creates": "/root/.cargo/bin/cargo"
    },
    "variants": {
@@ -807,6 +807,7 @@
    "description": "Terminal workspace",
    "homepage": "https://zellij.dev",
    "tree": false,
+   "experimental": true,
    "variants": {
     "any": {
      "version": "0.46.1",

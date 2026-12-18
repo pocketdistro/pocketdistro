@@ -56,7 +56,7 @@ def gh_sums(rel):
 
 # rustup-init only installs Rust: Programs runs it once after the download, in a tab (Program.Setup),
 # with the C compiler cargo links with from the distribution.
-RUSTUP_SETUP = {"command": "rustup-init -y --profile minimal && . \"$HOME/.cargo/env\" && { command -v cc >/dev/null || { command -v apt-get >/dev/null && { ls /var/lib/apt/lists/*_Packages >/dev/null 2>&1 || apt-get update; } && apt-get install -y gcc libc6-dev; } || { command -v dnf >/dev/null && dnf install -y gcc; } || { command -v apk >/dev/null && apk add gcc musl-dev; } || { command -v pacman >/dev/null && pacman -S --noconfirm --needed gcc; } || { command -v zypper >/dev/null && zypper -n install gcc; }; } && cargo --version", "creates": "/root/.cargo/bin/cargo"}
+RUSTUP_SETUP = {"command": "H=aarch64-unknown-linux-gnu; [ -e /etc/alpine-release ] && H=aarch64-unknown-linux-musl; rustup-init -y --profile minimal --default-host $H && . \"$HOME/.cargo/env\" && { command -v cc >/dev/null || { command -v apt-get >/dev/null && { ls /var/lib/apt/lists/*_Packages >/dev/null 2>&1 || apt-get update; } && apt-get install -y gcc libc6-dev; } || { command -v dnf >/dev/null && dnf install -y gcc; } || { command -v apk >/dev/null && apk add gcc musl-dev; } || { command -v pacman >/dev/null && pacman -S --noconfirm --needed gcc; } || { command -v zypper >/dev/null && zypper -n install gcc; }; } && cargo --version", "creates": "/root/.cargo/bin/cargo"}
 
 # kind "gh": GitHub release; assets: {"musl"|"glibc"|"any": regex}; bins: program names
 # to find in the archive (or the file itself when it is a bare binary, named bins[0]);
@@ -109,7 +109,7 @@ R = [
     dict(id="nvim", name="Neovim", cat="edit", desc="Vim-based editor", home="https://neovim.io", kind="gh", repo="neovim/neovim", assets={"glibc": r"nvim-linux-arm64\.tar\.gz"}, tree=True, bins=["nvim"]),
     dict(id="helix", name="Helix", cat="edit", desc="Modal editor", home="https://helix-editor.com", kind="gh", repo="helix-editor/helix", assets={"glibc": r"helix-[\d.]+-aarch64-linux\.tar\.xz"}, bins=["hx"], skip=True),
     dict(id="micro", name="micro", cat="edit", desc="Easy terminal editor", home="https://micro-editor.github.io", kind="gh", repo="zyedidia/micro", assets={"any": r"micro-[\d.]+-linux-arm64\.tar\.gz"}, bins=["micro"]),
-    dict(id="zellij", name="Zellij", cat="edit", desc="Terminal workspace", home="https://zellij.dev", kind="gh", repo="zellij-org/zellij", assets={"any": r"zellij-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["zellij"]),
+    dict(experimental=True, id="zellij", name="Zellij", cat="edit", desc="Terminal workspace", home="https://zellij.dev", kind="gh", repo="zellij-org/zellij", assets={"any": r"zellij-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["zellij"]),
 ]
 
 
@@ -226,7 +226,7 @@ def main():
         except Exception as e:
             report.append(f"{r['id']:12} RESOLVE FAILED {e}"); continue
         entry = dict(id=r["id"], name=r["name"], category=r["cat"], description=r["desc"], homepage=r["home"],
-                     tree=bool(r.get("tree")), variants={}, **({"env": r["env"]} if r.get("env") else {}), **({"setup": r["setup"]} if r.get("setup") else {}), **({"rev": r["rev"]} if r.get("rev") else {}))
+                     tree=bool(r.get("tree")), variants={}, **({"env": r["env"]} if r.get("env") else {}), **({"setup": r["setup"]} if r.get("setup") else {}), **({"rev": r["rev"]} if r.get("rev") else {}), **({"experimental": True} if r.get("experimental") else {}))
         for libc, ver, url, name, upstream in variants:
             work = tempfile.mkdtemp()
             try:

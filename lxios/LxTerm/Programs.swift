@@ -75,6 +75,8 @@ struct Program: Decodable, Identifiable {
     /// Raised when the same version is installed differently (Node.js: npm from bin/; Codex:
     /// its full package): installs from before show Update.
     let rev: Int?
+    /// It runs but not well enough yet in the interpreter (the programs test): shown as such.
+    let experimental: Bool?
     let variants: [String: Variant]
 
     /// Alpine is built on musl; the others on glibc. Static builds ("any") run on both.
@@ -409,7 +411,14 @@ struct ProgramsView: View {
         HStack(spacing: 12) {
             Monogram(id: p.id, name: p.name)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.name).font(.body.weight(.medium))
+                HStack(spacing: 6) {
+                    Text(p.name).font(.body.weight(.medium))
+                    if p.experimental == true {
+                        Text("Experimental").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(.orange.opacity(0.15), in: Capsule())
+                    }
+                }
                 Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 if let busy {
                     ProgressView(value: busy).padding(.top, 4)
