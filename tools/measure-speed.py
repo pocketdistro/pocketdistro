@@ -33,7 +33,14 @@ JOBS = [
     ("apt-cache", "apt-cache search python3 | wc -l"),
     ("node start", "node -e 0"),
     ("claude --version", "claude --version"),
+    ("apt install git", "apt-get install -y -qq --reinstall /tmp/debs/git_*.deb >/dev/null 2>&1; echo $?"),
+    ("git add+commit", "cd /tmp && rm -rf gr && mkdir gr && cp -r /usr/lib/python3.*/[a-h]* gr/ && cd gr && git init -q && git add -A && git -c user.name=t -c user.email=a@b commit -qm x && git ls-files | wc -l"),
+    ("git status+log", "cd /tmp/gr && git status --short | wc -l && git log --stat | wc -l"),
 ]
+SETUP = ("apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libatomic1 git >/dev/null 2>&1; "
+         "mkdir -p /tmp/debs && cd /tmp/debs && apt-get download git >/dev/null 2>&1; "
+         "mkdir -p /root/work && printf '{\"hasCompletedOnboarding\":true,\"theme\":\"dark\"}' > /root/.claude.json; ls /tmp/debs")
+TYPED = "hello can you explain this folder"
 RUNS = 3
 
 
@@ -44,11 +51,38 @@ def run(lx, cmd):
     return time.time() - t0, p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
 
 
+def claude_ui(lx):
+    """Claude Code on the app's terminal: start until the screen settles, then each typed key:
+    seconds to the first byte back (echo) and to the screen going quiet for 0.3 s (redraw done)."""
+    tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
+    t = tp.Term(["/usr/local/bin/claude"], (), "/root/work")
+    r = {"ready_s": t.settle(3.0, 300)}
+    echo, done = [], []
+    for c in TYPED:
+        n = t.size(); t0 = time.time(); t.send(c)
+        while time.time() - t0 < 20 and t.size() == n: time.sleep(0.005)
+        if t.size() == n: echo.append(None); done.append(None); continue
+        echo.append(time.time() - t0)
+        while time.time() - t.last < 0.3: time.sleep(0.01)
+        done.append(t.last - t0)
+    e = [x for x in echo if x is not None]; d = [x for x in done if x is not None]
+    r["first"] = round(e[0], 3) if e else None
+    r["echo_med"] = round(statistics.median(e[1:]), 3) if len(e) > 1 else None
+    r["done_med"] = round(statistics.median(d[1:]), 3) if len(d) > 1 else None
+    r["tail"] = t.text()[-300:]
+    t.close()
+    return r
+
+
 def main():
     for pid in ("ripgrep", "node", "claude"):
         p = next(x for x in tp.PROGRAMS if x["id"] == pid)
         print(f"installed {pid} {tp.install(p)}", flush=True)
+    print("setup:", run("lxrun-aot", SETUP)[2].strip(), flush=True)
     results = []
+    for lx in ("nodc", "interp", "aot"):
+        r = claude_ui(lx); r["job"] = "claude typing " + lx; results.append(r)
+        print(f"claude UI {lx:7} ready {r['ready_s']} s | per key: echo {r['echo_med']} s, redraw done {r['done_med']} s (median of {len(TYPED)}) | first key {r['first']}", flush=True)
     for name, cmd in JOBS:
         r = {"job": name}
         dt, rc, out, err = run("lxrun-aot", cmd)                   # warm the file cache, check it works
@@ -68,7 +102,7 @@ def main():
         r["aot_gain_pct"] = round(100 * (r["interp"] - r["aot"]) / r["interp"], 1) if r["interp"] else None
         print(f"{name:17} nodc {r['nodc']:7.2f}  interp {r['interp']:7.2f}  aot {r['aot']:7.2f} s | "
               f"insns {n:>12,}  misses {s['misses']:>8,} | pre-decoded best {r['predecoded_best_s']} s "
-              f"({r['predecoded_best_pct']} %) | AOT -{r['aot_gain_pct']} % | rc {rc}", flush=True)
+              f"({r['predecoded_best_pct']} %) | AOT -{r['aot_gain_pct']} % | rc {rc} {r['check']['out'][-40:]!r} {r['check']['err'][-80:]!r}", flush=True)
         results.append(r)
     json.dump(results, open("measure-speed.json", "w"), indent=1)
 
