@@ -235,10 +235,10 @@
    },
    "variants": {
     "any": {
-     "version": "latest",
-     "url": "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-musl/rustup-init",
-     "sha256": "956deacdc27ab82ae7ac821d5d3e9e95e4795d476d17efe99743bb8531ca1031",
-     "size": 19008208,
+     "version": "1.29.4",
+     "url": "https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-unknown-linux-musl/rustup-init",
+     "sha256": "d1a89ace81f633bc00a712e34a95fb4131609ac7f1f1719657742709b18116c7",
+     "size": 19009184,
      "format": "bin",
      "upstreamChecksum": true,
      "bins": {

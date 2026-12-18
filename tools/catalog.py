@@ -145,9 +145,11 @@ def resolve(r):
         f = next(x for x in rel["files"] if x["os"] == "linux" and x["arch"] == "arm64" and x["kind"] == "archive")
         return [("any", rel["version"].lstrip("go"), "https://go.dev/dl/" + f["filename"], f["filename"], f["sha256"])]
     if k == "rustup":
-        u = "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-musl/rustup-init"
+        # a versioned URL: dist/ always serves the newest, so a pinned checksum breaks at its next release
+        v = re.search(r"version = '([^']+)'", get("https://static.rust-lang.org/rustup/release-stable.toml").decode()).group(1)
+        u = f"https://static.rust-lang.org/rustup/archive/{v}/aarch64-unknown-linux-musl/rustup-init"
         sha = get(u + ".sha256").decode().split()[0]
-        return [("any", "latest", u, "rustup-init", sha)]
+        return [("any", v, u, "rustup-init", sha)]
     if k == "kubectl":
         v = get("https://dl.k8s.io/release/stable.txt").decode().strip()
         u = f"https://dl.k8s.io/release/{v}/bin/linux/arm64/kubectl"

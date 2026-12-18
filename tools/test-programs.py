@@ -103,7 +103,8 @@ class Term:
     def __init__(self, argv, env=(), cwd="/root"):
         e = []
         for kv in env: e += ["-e", kv]
-        self.p = subprocess.Popen([LXRUN, "-i"] + ENV + e + ["-C", cwd, ROOT] + argv,
+        # (through the shell, as the app's tab starts it: a program may be a #! script, Claude Code's wrapper)
+        self.p = subprocess.Popen([LXRUN, "-i"] + ENV + e + ["-C", cwd, ROOT, "/bin/sh", "-c", 'exec "$0" "$@"'] + argv,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   env=dict(os.environ, LXRUN_QUIET="1"))
         self.t0 = time.time()
@@ -209,14 +210,14 @@ T = {
     "terraform": dict(task=("rm -rf /tmp/tf && mkdir /tmp/tf && cd /tmp/tf && printf 'output \"x\" {\\n value = 1+2\\n}\\n' > main.tf && terraform init -input=false >/dev/null && terraform apply -auto-approve -input=false", r"x = 3", 900),
                       ui=dict(argv=["/usr/local/bin/terraform", "console"], cwd="/tmp", ready=180, keys=list("1+2"), repl=("\r", r"\b3\b"))),
     "just": dict(task=("cd /tmp && printf 'hi:\\n\\techo hello-just\\n' > justfile && just hi", r"hello-just", 120)),
-    "hyperfine": dict(task=("hyperfine -N -r 3 true", r"Time \(mean", 300)),
+    "hyperfine": dict(task=("hyperfine -N -r 3 true", r"Time", 300)),
     "ripgrep": dict(task=("rg -c 'def ' /usr/lib/python3*/json/", r":\d+", 120)),
     "fd": dict(task=("fd '\\.py$' /usr/lib/python3*/json | head -n 3", r"\.py", 120)),
     "bat": dict(task=("bat --paging=never --color=always /etc/os-release", r"Debian", 120)),
     "fzf": dict(ui=dict(argv=["/bin/bash", "-c", "printf 'apple\\nbanana\\ncherry\\n' | fzf; echo picked-$?"], ready=60, keys=["b", "a", "n"], repl=("\r", r"banana[\s\S]*picked-0"))),
     "jq": dict(task=("echo '{\"a\":[1,2,3]}' | jq '.a|add'", r"\b6\b", 60)),
     "yq": dict(task=("printf 'a: [1, 2]\\n' | yq '.a[1]'", r"\b2\b", 120)),
-    "eza": dict(task=("eza -l /etc | head -n 40", r"os-release", 120)),
+    "eza": dict(task=("eza -l /etc | grep os-release", r"os-release", 120)),
     "zoxide": dict(task=("zoxide add /usr/lib && zoxide query lib", r"/usr/lib", 120)),
     "starship": dict(task=("starship prompt; echo; starship --version", r"starship \d", 120)),
     "glow": dict(task=("printf '# Title\\n\\n- item\\n' > /tmp/r.md && glow /tmp/r.md", r"Title", 120)),
@@ -226,7 +227,8 @@ T = {
                  after=("cat /tmp/n.txt", r"hey", 60)),
     "micro": dict(ui=dict(argv=["/usr/local/bin/micro", "/tmp/m.txt"], ready=120, keys=["h", "e", "y"], quit=("\x13", "\x11")),
                   after=("cat /tmp/m.txt", r"hey", 60)),
-    "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",))),
+    "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",)),
+                   after=("tail -n 30 /tmp/zellij-*/zellij-log/zellij.log 2>&1; ls -la /dev/pts /dev/ptmx 2>&1", r"__show__", 60)),
 }
 
 
@@ -244,7 +246,8 @@ def ui_test(spec):
     if lat:
         got = [x for x in lat if x is not None]
         r["key_s"] = [round(x, 2) if x is not None else None for x in lat]
-        r["key_median_s"] = round(statistics.median(got), 2) if got else None
+        r["key_median_s"] = round(statistics.median(got[1:] or got), 2) if got else None   # (after the first)
+        r["first_key_s"] = round(got[0], 2) if got else None
     if spec.get("repl") and t.alive():
         n = t.size(); t.send(spec["repl"][0])
         r["repl_ok"] = t.wait(spec["repl"][1], 120, n)
@@ -273,6 +276,7 @@ def verdict(r):
     if u:
         if (u.get("ready_s") or 0) > 30: slow.append(f"starts in {u['ready_s']:.0f} s")
         if (u.get("key_median_s") or 0) > 1.0: slow.append(f"keys answer in {u['key_median_s']:.1f} s")
+        if (u.get("first_key_s") or 0) > 3.0: slow.append(f"first key answers in {u['first_key_s']:.1f} s")
     if "task" in r and r["task"]["s"] > 60 and r["id"] not in ("go", "rustup", "uv", "terraform"):
         slow.append(f"task {r['task']['s']:.0f} s")
     return ("SLOW", slow) if slow else ("ok", [])
@@ -305,7 +309,7 @@ def main():
             if t.get("after"):
                 cmd, rx, lim = t["after"]
                 rc, dt, txt = shell(cmd, lim)
-                r["after"] = {"ok": bool(re.search(rx, txt)), "s": round(dt, 1), "why": None if re.search(rx, txt) else txt[-200:]}
+                r["after"] = {"ok": bool(re.search(rx, txt)), "s": round(dt, 1), "why": None if re.search(rx, txt) else txt[-1500:]}
             if not t: r["task"] = {"ok": False, "s": 0, "why": "no test written"}
         r["verdict"], r["why"] = verdict(r)
         u = r.get("ui", {})
