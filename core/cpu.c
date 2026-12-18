@@ -182,6 +182,17 @@ static void aoi_ophist(uint32_t insn)
 static uint64_t dcache[1u << DCACHE_BITS];
 #define DCACHE_SLOT(w) (((w) * 0x9e3779b1u) >> (32 - DCACHE_BITS))
 #define BODY(k) L##k: if (learn) dcache[DCACHE_SLOT(insn)] = (uint64_t)insn << 32 | ((k) + 1);
+#ifdef AOI_DCSTAT                                                  /* measurement builds: hits and misses at exit */
+#include <stdio.h>
+static uint64_t dc_n[2];
+#define DCSTAT(m) __atomic_fetch_add(&dc_n[m], 1, __ATOMIC_RELAXED)
+__attribute__((destructor)) static void dc_report(void)
+{
+    if (dc_n[0] + dc_n[1]) fprintf(stderr, "[dcstat] hits %llu misses %llu\n", (unsigned long long)dc_n[0], (unsigned long long)dc_n[1]);
+}
+#else
+#define DCSTAT(m) ((void)0)
+#endif
 
 enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
 {
@@ -303,9 +314,11 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             continue;
         }
         {
+#ifndef AOI_NO_DCACHE                                              /* (measurement builds: every word decoded) */
             uint64_t e = dcache[DCACHE_SLOT(insn)];
-            if ((uint32_t)(e >> 32) == insn && (uint32_t)e) { learn = 0; goto *body[(uint32_t)e - 1]; }
-            learn = 1;
+            if ((uint32_t)(e >> 32) == insn && (uint32_t)e) { DCSTAT(0); learn = 0; goto *body[(uint32_t)e - 1]; }
+#endif
+            DCSTAT(1); learn = 1;
         }
         /* ---- the rest: start the chain at the instruction's group (op0, bits 28-25), so
          * a load or a register op is not first compared with every branch and system
