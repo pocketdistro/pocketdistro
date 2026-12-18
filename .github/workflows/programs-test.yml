@@ -1,0 +1,62 @@
+# Programs quality gate (tools/test-programs.py): every program of the Programs screen
+# installed into the Debian root the app bundles, as the app installs it, then used on the
+# app's terminal with keys typed in, on the interpreter with the AOT tables the app carries
+# (testflight.yml's caches). Started by hand; the report is the job's log and an artifact.
+name: Programs test
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "program ids, space separated (empty: all)"
+        default: ""
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: root
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+      - if: steps.root.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null && sh scripts/make-roots.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: aot-debian
+          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: aot-programs
+          key: aot-programs-${{ hashFiles('lxios/LxTerm/programs.json', 'rootfs-debian.tar.gz', 'tools/aot-build-programs.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+      - name: Interpreter with the app's AOT tables
+        run: |
+          make -s build/lxrun
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile)
+          mkdir -p build/pt/o
+          names=""
+          for f in aot-debian/aot_*.c aot-programs/aot_*.c; do
+            [ -f "$f" ] || continue; n=$(basename "$f" .c); [ "$n" = aot_table ] && continue
+            cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c "$f" -o build/pt/o/$n.o && names="$names $n"
+          done
+          if [ -n "$names" ]; then
+            { echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
+              for n in $names; do echo "extern const struct aoi_aot_lib $n;"; done
+              printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for n in $names; do printf ' &%s,' "$n"; done; echo ' 0 };'
+              echo '#endif'; } > build/pt/table.c
+            cc -O2 -g -std=c11 -Icore -DAOI_AOT -o build/lxrun-app tools/lxrun.c $CORE build/pt/o/*.o build/pt/table.c -lm -lpthread
+          else
+            echo "no AOT tables in the caches: interpreted only"; cp build/lxrun build/lxrun-app
+          fi
+          echo "tables:$names"
+      - name: Programs
+        run: |
+          mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"
+          sudo EXTRA_JSON=tools/codex-package.json python3 tools/test-programs.py "$RUNNER_TEMP/deb" build/lxrun-app ${{ inputs.only }} 2>&1 | tee programs-test.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: programs-test, path: "programs-test.*" }
