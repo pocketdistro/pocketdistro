@@ -63,6 +63,12 @@ final class Desktop: ObservableObject {
         windows.append(Window(kind: kind, frame: frame, maximized: area.width < 700))
     }
 
+    /// A window behind all others (a server's shell: shown, so it runs, but out of the way).
+    func openBehind(_ kind: Kind) {
+        open(kind)
+        if let w = windows.popLast() { windows.insert(w, at: 0) }
+    }
+
     func focus(_ id: UUID) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
         let w = windows.remove(at: i)
@@ -70,11 +76,17 @@ final class Desktop: ObservableObject {
         focusShell()
     }
 
-    /// The front window's shell takes the keyboard.
+    /// The keyboard follows the front window: its shell takes it; any other window puts it away.
     func focusShell() {
-        guard let w = front, case .shell(let id) = w.kind, let s = Store.shared?.sessions.first(where: { $0.id == id }) else { return }
+        guard let w = front, case .shell(let id) = w.kind, let s = Store.shared?.sessions.first(where: { $0.id == id }) else {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            return
+        }
         DispatchQueue.main.async { _ = s.view.becomeFirstResponder() }
     }
+
+    /// A phone held upright: one window at a time, filling the desktop.
+    var compact: Bool { area.width < 700 }
 
     func close(_ id: UUID) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
@@ -166,24 +178,38 @@ final class VSCode: ObservableObject {
         ProgramManager.shared.install(p, into: .debian)
     }
 
-    /// Starts the server in its own shell window (minimized), unless it answers already.
+    /// Starts the server in its own shell window, behind the others (a shell starts once its
+    /// view is shown), on the interpreter (whose servers Ports sees), unless it answers already.
     func start(_ store: Store) {
         guard !running, !starting else { return }
         starting = true
-        store.run("code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
+        startedAt = Date()
+        store.runInterpreted("code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
         if let s = store.current {
             serverSession = s.id
-            Desktop.shared.open(.shell(s.id))
-            if let w = Desktop.shared.windows.last { Desktop.shared.minimize(w.id) }
+            Desktop.shared.openBehind(.shell(s.id))
         }
         Task {
-            for _ in 0..<900 {                                     // (up to 15 minutes on a slow first start)
+            for _ in 0..<1200 {                                    // (up to 20 minutes on a slow first start)
                 try? await Task.sleep(for: .seconds(1))
                 Ports.shared.scan()
                 if running { break }
+                if let id = serverSession, Store.shared?.sessions.first(where: { $0.id == id })?.exited ?? true { break }
             }
             starting = false
         }
+    }
+
+    @Published var startedAt: Date?
+    var serverSessionID: String? { serverSession }
+
+    /// The server shell's last lines, plain (what it is doing, or why it stopped).
+    func log(_ store: Store) -> String {
+        guard let id = serverSession, let s = store.sessions.first(where: { $0.id == id }) else { return "" }
+        let raw = s.tail(4000)
+        let plain = raw.replacingOccurrences(of: "\u{1b}\\[[0-9;?]*[ -/]*[@-~]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\r", with: "")
+        return plain.split(separator: "\n", omittingEmptySubsequences: true).suffix(8).joined(separator: "\n")
     }
 }
 
@@ -319,7 +345,7 @@ struct DesktopWindowView: View {
     @State private var resize: CGSize = .zero
 
     private var frame: CGRect {
-        if window.maximized { return CGRect(origin: .zero, size: area) }
+        if window.maximized || desk.compact { return CGRect(origin: .zero, size: area) }
         return CGRect(x: window.frame.minX + drag.width, y: window.frame.minY + drag.height,
                       width: max(260, window.frame.width + resize.width), height: max(170, window.frame.height + resize.height))
     }
@@ -333,13 +359,13 @@ struct DesktopWindowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black)
         }
-        .clipShape(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10))
-        .overlay(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
-        .overlay(alignment: .bottomTrailing) { if !window.maximized { resizeHandle } }
+        .clipShape(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10))
+        .overlay(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
+        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.compact { resizeHandle } }
         .shadow(color: .black.opacity(isFront ? 0.55 : 0.3), radius: isFront ? 18 : 8, y: 6)
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
-        .simultaneousGesture(TapGesture().onEnded { if !isFront { desk.focus(window.id) } })
+        .simultaneousGesture(TapGesture().onEnded { if isFront { desk.focusShell() } else { desk.focus(window.id) } })
     }
 
     private var titleBar: some View {
@@ -359,9 +385,9 @@ struct DesktopWindowView: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2)
-                .onChanged { v in if !window.maximized { drag = v.translation } }
+                .onChanged { v in if !window.maximized && !desk.compact { drag = v.translation } }
                 .onEnded { v in
-                    if window.maximized { return }
+                    if window.maximized || desk.compact { return }
                     desk.move(window.id, to: window.frame.offsetBy(dx: v.translation.width, dy: v.translation.height))
                     drag = .zero
                 }
@@ -479,7 +505,12 @@ struct VSCodeWindow: View {
                     Text("Downloading VS Code (about 220 MB)…").font(.footnote).foregroundStyle(.secondary)
                 } else if v.starting {
                     ProgressView()
-                    Text("VS Code is starting. The first start takes a while.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text("VS Code is starting. The first start takes a few minutes.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    serverLog
+                } else if v.startedAt != nil {
+                    Text("VS Code stopped before it opened.").font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                    serverLog
+                    Button("Start VS Code Again") { v.start(store) }.buttonStyle(.borderedProminent)
                 } else if v.installed {
                     Button("Start VS Code") { v.start(store) }.buttonStyle(.borderedProminent)
                 } else {
@@ -492,8 +523,24 @@ struct VSCodeWindow: View {
             .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(white: 0.08))
-            .onChange(of: programs.revision) { _, _ in if v.installed, !v.running, !v.starting { v.start(store) } }
+            .onChange(of: programs.revision) { _, _ in if v.installed, !v.running, !v.starting, v.startedAt == nil { v.start(store) } }
             .onChange(of: v.running) { _, r in if r { desk.page(window).load(VSCode.url) } }
+        }
+    }
+}
+
+extension VSCodeWindow {
+    /// The server shell's last lines, refreshed every second.
+    var serverLog: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let text = VSCode.shared.log(store)
+            if !text.isEmpty {
+                Text(verbatim: text)
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
+                    .lineLimit(8)
+            }
         }
     }
 }

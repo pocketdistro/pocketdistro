@@ -6162,6 +6162,72 @@
         }
       }
     },
+    "VS Code is starting. The first start takes a few minutes.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code başlıyor. İlk açılış birkaç dakika sürer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 正在启动。首次启动需要几分钟。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 正在啟動。首次啟動需要幾分鐘。"
+          }
+        }
+      }
+    },
+    "VS Code stopped before it opened.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code açılmadan durdu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 在打开前停止了。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 在打開前停止了。"
+          }
+        }
+      }
+    },
+    "Start VS Code Again": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code'u Yeniden Başlat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新启动 VS Code"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新啟動 VS Code"
+          }
+        }
+      }
+    },
     "Disk usage": {
       "localizations": {
         "tr": {
