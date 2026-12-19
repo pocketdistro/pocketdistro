@@ -332,6 +332,7 @@ def extensions(lx):
     cs = "/opt/pocketdistro/code-server/bin/code-server"
     env = ["-e", "HOME=/root", "-e", "LANG=C.UTF-8"]
     for ext in ("anthropic.claude-code", "openai.chatgpt"):
+        if any(d.lower().startswith(ext) for d in os.listdir(os.path.join(ROOT, "root/.local/share/code-server/extensions")) if os.path.isdir(os.path.join(ROOT, "root/.local/share/code-server/extensions"))): continue
         t0 = time.time()
         q = subprocess.run([os.path.join(BUILD, "lxrun-" + lx)] + env + ["-C", "/root", ROOT, "/bin/sh", cs, "--install-extension", ext],
                            capture_output=True, text=True, timeout=1800)
@@ -368,7 +369,7 @@ def extensions(lx):
             command(pg, "Claude Code: Open in New Tab")
             ok = False
             while time.time() - t1 < 300:
-                if any_frame_has(pg, "Claude") and any(f.query_selector("textarea, [contenteditable=true]") for f in pg.frames if f != pg.main_frame):
+                if any_frame_has(pg, "Claude") and any(f.query_selector("textarea, [contenteditable]") for f in pg.frames if f != pg.main_frame):
                     ok = True; break
                 time.sleep(2)
             r["claude_panel_s"] = round(time.time() - t1, 1) if ok else None
@@ -379,7 +380,7 @@ def extensions(lx):
                 for f in pg.frames:
                     if f == pg.main_frame: continue
                     try:
-                        box = f.query_selector("textarea, [contenteditable=true]")
+                        box = f.query_selector("textarea, [contenteditable]")
                         if box: break
                     except Exception: pass
                 box.click(); box.type("explain this folder please"); box.press("Enter")
@@ -392,7 +393,9 @@ def extensions(lx):
                 pg.screenshot(path=f"ext-{lx}-3-claude-answer.png")
             r["frames_claude"] = frame_texts(pg)[:6]
             command(pg, "Codex: Open Codex Sidebar")
-            time.sleep(60)
+            t5 = time.time()
+            while time.time() - t5 < 600 and not any_frame_has(pg, "Sign in"): time.sleep(3)
+            r["codex_panel_s"] = round(time.time() - t5, 1)
             pg.screenshot(path=f"ext-{lx}-4-codex.png")
             r["frames_codex"] = frame_texts(pg)[:6]
         except Exception as e:
