@@ -332,7 +332,8 @@ def extensions(lx):
     cs = "/opt/pocketdistro/code-server/bin/code-server"
     env = ["-e", "HOME=/root", "-e", "LANG=C.UTF-8"]
     for ext in ("anthropic.claude-code", "openai.chatgpt"):
-        if any(d.lower().startswith(ext) for d in os.listdir(os.path.join(ROOT, "root/.local/share/code-server/extensions")) if os.path.isdir(os.path.join(ROOT, "root/.local/share/code-server/extensions"))): continue
+        ed = os.path.join(ROOT, "root/.local/share/code-server/extensions")
+        if os.path.isdir(ed) and any(d.lower().startswith(ext) for d in os.listdir(ed)): continue
         t0 = time.time()
         q = subprocess.run([os.path.join(BUILD, "lxrun-" + lx)] + env + ["-C", "/root", ROOT, "/bin/sh", cs, "--install-extension", ext],
                            capture_output=True, text=True, timeout=1800)
