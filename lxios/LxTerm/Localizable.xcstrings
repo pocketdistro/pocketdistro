@@ -6140,6 +6140,28 @@
         }
       }
     },
+    "Ports (%lld)": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portlar (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接埠 (%lld)"
+          }
+        }
+      }
+    },
     "Disk usage": {
       "localizations": {
         "tr": {
