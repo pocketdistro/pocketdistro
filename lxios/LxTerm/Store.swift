@@ -99,6 +99,7 @@ final class Store: ObservableObject {
         Examples.install(in: SharedFiles.shared.root)
         Ports.shared.start()
         Awake.shared.start(self)
+        Pro.shared.start()
         phase = .ready
         let ids = UserDefaults.standard.stringArray(forKey: Store.idsKey) ?? []
         let fast = Set(UserDefaults.standard.stringArray(forKey: Store.fastKey) ?? [])

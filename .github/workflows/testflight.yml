@@ -5,7 +5,7 @@ name: iOS → TestFlight
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**', 'store/**', 'scripts/icon.py', '.github/workflows/ci.yml', '.gitignore', '.github/workflows/programs-test.yml', 'tools/test-programs.py']
+    paths-ignore: ['**.md', 'docs/**', 'store/**', 'scripts/icon.py', '.github/workflows/ci.yml', '.gitignore', '.github/workflows/programs-test.yml', 'tools/test-programs.py', '.github/workflows/desktop-preview.yml']
   workflow_dispatch:
 
 concurrency:

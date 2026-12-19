@@ -1,0 +1,76 @@
+# Pocket Distro Desktop (Pro) on an iPad simulator: the app built with Xcode 27, started on the
+# desktop and on the Pro screen, screenshots as an artifact. Pushes to the desktop branch.
+name: Desktop preview
+
+on:
+  push:
+    branches: [desktop]
+    paths-ignore: ['**.md', 'tools/**', 'tests/**']
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-preview
+  cancel-in-progress: false
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with: { version: latest }
+      - run: sh scripts/build-web.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: "lxios/web/lxweb.*", retention-days: 7 }
+
+  roots:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null && sh scripts/make-roots.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: rootfs, path: rootfs-debian.tar.gz, retention-days: 3 }
+
+  simulator:
+    needs: [roots, web]
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: lxios/web }
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          mkdir -p licenses && cp LICENSE NOTICE.md licenses/
+          brew install xcodegen && xcodegen generate
+          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
+            || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
+      - name: Desktop and Pro screen
+        run: |
+          set -eu
+          UDID=$(bash scripts/sim-device.sh "iPad Pro 13-inch (M4)")
+          xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          APP=$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          xcrun simctl launch "$UDID" com.heyobi.lxterm -desktop; sleep 60
+          xcrun simctl io "$UDID" screenshot shots/desktop-ipad.png
+          xcrun simctl terminate "$UDID" com.heyobi.lxterm || true; sleep 2
+          xcrun simctl spawn "$UDID" defaults write com.heyobi.lxterm desktop -bool NO
+          xcrun simctl launch "$UDID" com.heyobi.lxterm -pro; sleep 25
+          xcrun simctl io "$UDID" screenshot shots/pro-ipad.png
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: desktop-shots, path: "shots/*.png" }

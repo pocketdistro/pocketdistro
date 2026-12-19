@@ -1,0 +1,730 @@
+import SwiftUI
+import WebKit
+
+/// Pocket Distro Desktop (Pro): the app's own desktop, drawn by the app (not a Linux desktop
+/// environment, which the interpreter would run far too slowly): windows that move and
+/// resize, a taskbar, a start menu. Shell windows are the app's tabs (Store.sessions), so a
+/// shell opened on the desktop is a tab in the usual view and back; page windows show the
+/// servers running in the shells, VS Code (code-server) among them; Files browses the Linux
+/// home folder and opens text files in an editor window.
+@MainActor
+final class Desktop: ObservableObject {
+    static let shared = Desktop()
+
+    enum Kind: Equatable {
+        case shell(String)            // a session's id
+        case page(URL)
+        case vscode
+        case files(String)            // a folder inside the distribution, e.g. /root
+        case editor(String)           // a file inside the distribution
+    }
+
+    struct Window: Identifiable, Equatable {
+        let id = UUID()
+        var kind: Kind
+        var frame: CGRect
+        var minimized = false
+        var maximized = false
+    }
+
+    @Published var windows: [Window] = []          // back to front
+    @Published var area = CGSize(width: 1024, height: 700)
+    private var pages: [UUID: BrowserModel] = [:]
+    private var cascade = 0
+
+    var front: Window? { windows.last { !$0.minimized } }
+
+    func page(_ w: Window) -> BrowserModel {
+        if let m = pages[w.id] { return m }
+        let m = BrowserModel()
+        pages[w.id] = m
+        switch w.kind {
+        case .page(let u): m.load(u)
+        case .vscode: m.load(VSCode.url)
+        default: break
+        }
+        return m
+    }
+
+    /// A new window, cascaded from the last one, sized for its kind.
+    func open(_ kind: Kind) {
+        if case .shell(let id) = kind, let i = windows.firstIndex(where: { $0.kind == kind }) {
+            windows[i].minimized = false; focus(windows[i].id); _ = id; return
+        }
+        if kind == .vscode, let i = windows.firstIndex(where: { $0.kind == .vscode }) {
+            windows[i].minimized = false; focus(windows[i].id); return
+        }
+        let big: Bool = { switch kind { case .vscode, .page: return true; default: return false } }()
+        let w = min(area.width - 40, big ? max(640, area.width * 0.7) : max(480, area.width * 0.5))
+        let h = min(area.height - 40, big ? max(420, area.height * 0.8) : max(320, area.height * 0.6))
+        let off = CGFloat(cascade % 6) * 32
+        cascade += 1
+        let frame = CGRect(x: min(24 + off, area.width - w), y: min(20 + off, area.height - h), width: w, height: h)
+        windows.append(Window(kind: kind, frame: frame, maximized: area.width < 700))
+        focusShell()
+    }
+
+    func focus(_ id: UUID) {
+        guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        let w = windows.remove(at: i)
+        windows.append(w)
+        focusShell()
+    }
+
+    /// The front window's shell takes the keyboard.
+    func focusShell() {
+        guard let w = front, case .shell(let id) = w.kind, let s = Store.shared?.sessions.first(where: { $0.id == id }) else { return }
+        DispatchQueue.main.async { _ = s.view.becomeFirstResponder() }
+    }
+
+    func close(_ id: UUID) {
+        guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        let w = windows.remove(at: i)
+        pages[id] = nil
+        if case .shell(let sid) = w.kind, let store = Store.shared, let s = store.sessions.first(where: { $0.id == sid }) {
+            store.close(s)
+        }
+    }
+
+    func minimize(_ id: UUID) {
+        guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        windows[i].minimized = true
+    }
+
+    func toggleMaximize(_ id: UUID) {
+        guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        windows[i].maximized.toggle()
+        focus(id)
+    }
+
+    func move(_ id: UUID, to frame: CGRect) {
+        guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        var f = frame
+        f.size.width = max(260, min(f.width, area.width))
+        f.size.height = max(170, min(f.height, area.height))
+        f.origin.x = max(-f.width + 80, min(f.minX, area.width - 80))
+        f.origin.y = max(0, min(f.minY, area.height - 40))
+        windows[i].frame = f
+    }
+
+    /// A shell window for every open tab (entering the desktop), and none for closed tabs.
+    func sync(with store: Store) {
+        let ids = Set(store.sessions.map(\.id))
+        windows.removeAll { if case .shell(let id) = $0.kind { return !ids.contains(id) } else { return false } }
+        for s in store.sessions where !windows.contains(where: { $0.kind == .shell(s.id) }) {
+            open(.shell(s.id))
+        }
+    }
+
+    /// A new shell (a new tab) in its own window.
+    func newShell(_ store: Store, _ d: Distro? = nil) {
+        store.newSession(d)
+        if let s = store.current { open(.shell(s.id)) }
+    }
+
+    func title(_ w: Window, _ store: Store) -> String {
+        switch w.kind {
+        case .shell(let id): return store.sessions.first { $0.id == id }?.title ?? "Shell"
+        case .page(let u): return pages[w.id]?.title.isEmpty == false ? pages[w.id]!.title : (u.host ?? "") + (u.port.map { ":\($0)" } ?? "")
+        case .vscode: return "VS Code"
+        case .files(let p): return p == "/root" ? String(localized: "Home") : (p as NSString).lastPathComponent
+        case .editor(let p): return (p as NSString).lastPathComponent
+        }
+    }
+
+    func icon(_ w: Window) -> String {
+        switch w.kind {
+        case .shell: return "terminal"
+        case .page: return "globe"
+        case .vscode: return "chevron.left.forwardslash.chevron.right"
+        case .files: return "folder"
+        case .editor: return "doc.text"
+        }
+    }
+}
+
+/// VS Code: code-server installed by Programs (a catalog entry the Programs screen does not
+/// list), started in a shell of its own, its page in a window.
+@MainActor
+final class VSCode: ObservableObject {
+    static let shared = VSCode()
+    static let port = 8080
+    static let url = URL(string: "http://localhost:8080/?folder=/root")!
+    static var program: Program? { Program.all.first { $0.id == "code-server" } }
+
+    @Published var starting = false
+    private var serverSession: String?
+
+    var installed: Bool {
+        guard let p = VSCode.program else { return false }
+        return ProgramInstaller.installed(p, in: .debian) != nil
+    }
+
+    var running: Bool { Ports.shared.list.contains { $0.port == VSCode.port } }
+
+    func install() {
+        guard let p = VSCode.program else { return }
+        ProgramManager.shared.install(p, into: .debian)
+    }
+
+    /// Starts the server in its own shell window (minimized), unless it answers already.
+    func start(_ store: Store) {
+        guard !running, !starting else { return }
+        starting = true
+        store.run("code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
+        if let s = store.current {
+            serverSession = s.id
+            Desktop.shared.open(.shell(s.id))
+            if let w = Desktop.shared.windows.last { Desktop.shared.minimize(w.id) }
+        }
+        Task {
+            for _ in 0..<900 {                                     // (up to 15 minutes on a slow first start)
+                try? await Task.sleep(for: .seconds(1))
+                Ports.shared.scan()
+                if running { break }
+            }
+            starting = false
+        }
+    }
+}
+
+// MARK: - the desktop
+
+struct DesktopView: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var desk = Desktop.shared
+    @ObservedObject private var ports = Ports.shared
+    @AppStorage("desktop") private var desktopOn = false
+    @State private var showPrograms = false
+    @State private var showSettings = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { proxy in
+                ZStack(alignment: .topLeading) {
+                    Wallpaper()
+                    DesktopIcons(showPrograms: $showPrograms)
+                    ForEach(desk.windows) { w in
+                        if !w.minimized {
+                            DesktopWindowView(window: w, area: proxy.size)
+                                .zIndex(Double(desk.windows.firstIndex(of: w) ?? 0))
+                        }
+                    }
+                }
+                .onAppear {
+                    desk.area = proxy.size; desk.sync(with: store)
+                    if ProcessInfo.processInfo.arguments.contains("-desktop"), desk.windows.count < 3 {   // (CI's screenshot)
+                        desk.open(.files("/root")); desk.open(.vscode)
+                    }
+                }
+                .onChange(of: proxy.size) { _, s in desk.area = s }
+            }
+            .clipped()
+            Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .onChange(of: store.sessions.map(\.id)) { _, _ in desk.sync(with: store) }
+        .onChange(of: ports.announced) { _, p in                 // a new server: a page window for it
+            guard let p, p.port != VSCode.port else { return }
+            ports.announced = nil
+            desk.open(.page(Ports.url(p.port)))
+        }
+        .onChange(of: ports.list) { _, list in                   // VS Code's server answers: its window
+            if list.contains(where: { $0.port == VSCode.port }), !desk.windows.contains(where: { $0.kind == .vscode }), VSCode.shared.starting {
+                desk.open(.vscode)
+            }
+        }
+        .sheet(isPresented: $showPrograms) {
+            NavigationStack {
+                ProgramsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showPrograms = false } } }
+            }
+        }
+        .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
+        .background {                                             // ⌘N, ⌘W, ⌘⇧D with a keyboard
+            ZStack {
+                Button("New Shell Window") { desk.newShell(store) }.keyboardShortcut("n", modifiers: .command)
+                Button("Close Window") { if let w = desk.front { desk.close(w.id) } }.keyboardShortcut("w", modifiers: .command)
+                Button("Leave the Desktop") { desktopOn = false }.keyboardShortcut("d", modifiers: [.command, .shift])
+            }
+            .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+        }
+    }
+}
+
+/// The background: Pocket Distro's colours, quiet.
+struct Wallpaper: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.05, green: 0.09, blue: 0.13), Color(red: 0.02, green: 0.18, blue: 0.16), Color(red: 0.05, green: 0.06, blue: 0.10)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [Color.green.opacity(0.22), .clear], center: .init(x: 0.8, y: 0.25), startRadius: 10, endRadius: 520)
+            VStack(spacing: 6) {
+                Image(systemName: "terminal").font(.system(size: 64, weight: .ultraLight))
+                Text("Pocket Distro").font(.system(size: 30, weight: .thin, design: .rounded))
+            }
+            .foregroundStyle(.white.opacity(0.13))
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// The desktop's icons: double-click (or tap) to open.
+struct DesktopIcons: View {
+    @EnvironmentObject var store: Store
+    @Binding var showPrograms: Bool
+    @ObservedObject private var desk = Desktop.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            icon("terminal", "Terminal") { desk.newShell(store) }
+            icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
+            icon("folder", "Home") { desk.open(.files("/root")) }
+            icon("shippingbox", "Programs") { showPrograms = true }
+        }
+        .padding(18)
+    }
+
+    private func icon(_ name: String, _ title: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: name).font(.system(size: 26)).foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .background(RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.12)))
+                Text(title).font(.caption).foregroundStyle(.white).shadow(radius: 2)
+            }
+            .frame(width: 78)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+@MainActor func openVSCode(_ store: Store) {
+    let v = VSCode.shared
+    if v.running || v.installed {
+        if !v.running { v.start(store) }
+        Desktop.shared.open(.vscode)
+    } else {
+        Desktop.shared.open(.vscode)                               // (it offers the install)
+    }
+}
+
+// MARK: - a window
+
+struct DesktopWindowView: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var desk = Desktop.shared
+    let window: Desktop.Window
+    let area: CGSize
+    @State private var drag: CGSize = .zero
+    @State private var resize: CGSize = .zero
+
+    private var frame: CGRect {
+        if window.maximized { return CGRect(origin: .zero, size: area) }
+        return CGRect(x: window.frame.minX + drag.width, y: window.frame.minY + drag.height,
+                      width: max(260, window.frame.width + resize.width), height: max(170, window.frame.height + resize.height))
+    }
+
+    private var isFront: Bool { desk.front?.id == window.id }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            titleBar
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10))
+        .overlay(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
+        .overlay(alignment: .bottomTrailing) { if !window.maximized { resizeHandle } }
+        .shadow(color: .black.opacity(isFront ? 0.55 : 0.3), radius: isFront ? 18 : 8, y: 6)
+        .frame(width: frame.width, height: frame.height)
+        .offset(x: frame.minX, y: frame.minY)
+        .simultaneousGesture(TapGesture().onEnded { if !isFront { desk.focus(window.id) } })
+    }
+
+    private var titleBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                dot(.red, "xmark") { desk.close(window.id) }
+                dot(.yellow, "minus") { desk.minimize(window.id) }
+                dot(.green, window.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { desk.toggleMaximize(window.id) }
+            }
+            Image(systemName: desk.icon(window)).font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: desk.title(window, store)).font(.footnote.weight(.semibold)).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(isFront ? Color(white: 0.2) : Color(white: 0.14))
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 2)
+                .onChanged { v in if !window.maximized { drag = v.translation } }
+                .onEnded { v in
+                    if window.maximized { return }
+                    desk.move(window.id, to: window.frame.offsetBy(dx: v.translation.width, dy: v.translation.height))
+                    drag = .zero
+                }
+        )
+        .onTapGesture(count: 2) { desk.toggleMaximize(window.id) }
+    }
+
+    private func dot(_ c: Color, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Circle().fill(c.opacity(0.9)).frame(width: 13, height: 13)
+                .overlay(Image(systemName: symbol).font(.system(size: 7, weight: .black)).foregroundStyle(.black.opacity(0.6)))
+                .frame(width: 22, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var resizeHandle: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 10, weight: .bold)).rotationEffect(.degrees(90))
+            .foregroundStyle(.white.opacity(0.5))
+            .frame(width: 26, height: 26)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { v in resize = v.translation }
+                    .onEnded { v in
+                        var f = window.frame
+                        f.size.width += v.translation.width; f.size.height += v.translation.height
+                        desk.move(window.id, to: f)
+                        resize = .zero
+                    }
+            )
+    }
+
+    @ViewBuilder private var content: some View {
+        switch window.kind {
+        case .shell(let id):
+            if let s = store.sessions.first(where: { $0.id == id }) { TerminalHost(session: s).id(s.id) } else { Color.black }
+        case .page:
+            DesktopPage(model: desk.page(window))
+        case .vscode:
+            VSCodeWindow(window: window)
+        case .files(let path):
+            FilesWindow(path: path)
+        case .editor(let path):
+            EditorWindow(path: path)
+        }
+    }
+}
+
+/// A page in a window (WKWebView), with a thin address row.
+struct DesktopPage: View {
+    @ObservedObject var model: BrowserModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button { model.web.goBack() } label: { Image(systemName: "chevron.backward") }.disabled(!model.canBack)
+                Button { model.web.reload() } label: { Image(systemName: "arrow.clockwise") }
+                Text(verbatim: model.url?.absoluteString ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                if model.loading { ProgressView().controlSize(.mini) }
+            }
+            .buttonStyle(.plain).font(.footnote)
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(Color(white: 0.11))
+            DesktopWeb(model: model)
+                .overlay {
+                    if let f = model.failed {
+                        ContentUnavailableView { Label("Nothing answers here", systemImage: "network.slash") } description: { Text(f) } actions: {
+                            Button("Try again") { if let u = model.url { model.load(u) } else { model.web.reload() } }
+                        }
+                        .background(Color(white: 0.08))
+                    }
+                }
+        }
+    }
+}
+
+private struct DesktopWeb: UIViewRepresentable {
+    let model: BrowserModel
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let model: BrowserModel
+        init(_ m: BrowserModel) { model = m }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+            if (e as NSError).code == NSURLErrorCancelled { return }
+            Task { @MainActor in model.failed = e.localizedDescription }
+        }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { Task { @MainActor in model.failed = nil } }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+    func makeUIView(context: Context) -> WKWebView { model.web.navigationDelegate = context.coordinator; return model.web }
+    func updateUIView(_ w: WKWebView, context: Context) {}
+}
+
+/// VS Code's window: its page once the server answers; before that, install or start it.
+struct VSCodeWindow: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var v = VSCode.shared
+    @ObservedObject private var ports = Ports.shared
+    @ObservedObject private var programs = ProgramManager.shared
+    @ObservedObject private var desk = Desktop.shared
+    let window: Desktop.Window
+
+    var body: some View {
+        let _ = programs.revision
+        if v.running {
+            DesktopPage(model: desk.page(window))
+        } else {
+            VStack(spacing: 14) {
+                Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
+                Text("VS Code").font(.title2.bold())
+                if let p = VSCode.program, let f = programs.progress[programs.key(p, .debian)] {
+                    ProgressView(value: f).frame(maxWidth: 260)
+                    Text("Downloading VS Code (about 220 MB)…").font(.footnote).foregroundStyle(.secondary)
+                } else if v.starting {
+                    ProgressView()
+                    Text("VS Code is starting. The first start takes a while.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                } else if v.installed {
+                    Button("Start VS Code") { v.start(store) }.buttonStyle(.borderedProminent)
+                } else {
+                    Text("The real VS Code editor (code-server), running in Debian on this device. About 220 MB.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 320)
+                    Button("Download VS Code") { v.install() }.buttonStyle(.borderedProminent)
+                }
+                if let f = programs.failure { Text(verbatim: f).font(.caption).foregroundStyle(.red) }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(white: 0.08))
+            .onChange(of: programs.revision) { _, _ in if v.installed, !v.running, !v.starting { v.start(store) } }
+            .onChange(of: v.running) { _, r in if r { desk.page(window).load(VSCode.url) } }
+        }
+    }
+}
+
+// MARK: - files and the editor
+
+/// A folder of the Linux home (inside Debian's root on this device).
+struct FilesWindow: View {
+    @ObservedObject private var desk = Desktop.shared
+    @EnvironmentObject var store: Store
+    @State var path: String
+    struct Item: Identifiable { let name: String; let dir: Bool; let size: Int; var id: String { name } }
+    @State private var items: [Item] = []
+
+    init(path: String) { _path = State(initialValue: path) }
+
+    private func host(_ p: String) -> URL { Distro.debian.root.appendingPathComponent(String(p.dropFirst())) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button { path = (path as NSString).deletingLastPathComponent; if path.isEmpty { path = "/" } } label: { Image(systemName: "chevron.up") }
+                    .disabled(path == "/")
+                Text(verbatim: path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Button { desk.newShell(store); store.current?.typeWhenStarted("cd '\(path)'\r") } label: { Image(systemName: "terminal") }
+                    .help("Open a shell here")
+            }
+            .buttonStyle(.plain).font(.footnote)
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(Color(white: 0.11))
+            List(items) { it in
+                Button {
+                    let p = (path == "/" ? "" : path) + "/" + it.name
+                    if it.dir { path = p } else { desk.open(.editor(p)) }
+                } label: {
+                    HStack {
+                        Image(systemName: it.dir ? "folder.fill" : "doc.text").foregroundStyle(it.dir ? .blue : .secondary)
+                        Text(verbatim: it.name).lineLimit(1)
+                        Spacer()
+                        if !it.dir { Text(ByteCountFormatter.string(fromByteCount: Int64(it.size), countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+        }
+        .task(id: path) { load() }
+    }
+
+    private func load() {
+        let u = host(path)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: u.path)) ?? []
+        items = names.filter { !$0.hasPrefix(".") || path == "/root" && [".bashrc", ".profile"].contains($0) }.map { n in
+            var dir: ObjCBool = false
+            FileManager.default.fileExists(atPath: u.appendingPathComponent(n).path, isDirectory: &dir)
+            let size = (try? FileManager.default.attributesOfItem(atPath: u.appendingPathComponent(n).path)[.size] as? Int) ?? 0
+            return Item(name: n, dir: dir.boolValue, size: size)
+        }
+        .sorted { $0.dir != $1.dir ? $0.dir : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
+
+/// A text file in an editor window: edit and save (⌘S).
+struct EditorWindow: View {
+    let path: String
+    @State private var text = ""
+    @State private var saved = ""
+    @State private var error: String?
+
+    private var url: URL { Distro.debian.root.appendingPathComponent(String(path.dropFirst())) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(verbatim: path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                if let error { Text(verbatim: error).font(.caption).foregroundStyle(.red) }
+                Button(text == saved ? "Saved" : "Save") { save() }.disabled(text == saved).keyboardShortcut("s", modifiers: .command)
+            }
+            .font(.footnote).padding(.horizontal, 10).frame(height: 28).background(Color(white: 0.11))
+            TextEditor(text: $text)
+                .font(.system(size: 14, design: .monospaced))
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .scrollContentBackground(.hidden).background(Color(white: 0.06))
+        }
+        .task {
+            guard let d = try? Data(contentsOf: url) else { error = String(localized: "Cannot open this file."); return }
+            if d.count > 2_000_000 || d.prefix(4096).contains(0) { error = String(localized: "Not a text file."); return }
+            text = String(decoding: d, as: UTF8.self); saved = text
+        }
+    }
+
+    private func save() {
+        do { try text.write(to: url, atomically: true, encoding: .utf8); saved = text; error = nil }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
+// MARK: - the taskbar
+
+struct Taskbar: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var desk = Desktop.shared
+    @ObservedObject private var ports = Ports.shared
+    @ObservedObject private var distros = DistroManager.shared
+    @AppStorage("desktop") private var desktopOn = false
+    @Binding var showPrograms: Bool
+    @Binding var showSettings: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Menu {
+                Section {
+                    ForEach(distros.installed) { d in
+                        Button { desk.newShell(store, d) } label: { Label(d.name, systemImage: "terminal") }
+                    }
+                }
+                Button { openVSCode(store) } label: { Label("VS Code", systemImage: "chevron.left.forwardslash.chevron.right") }
+                Button { desk.open(.files("/root")) } label: { Label("Home", systemImage: "folder") }
+                if !ports.list.isEmpty {
+                    Menu {
+                        ForEach(ports.list) { p in
+                            Button { desk.open(.page(Ports.url(p.port))) } label: { Text(verbatim: p.program.isEmpty ? "localhost:\(p.port)" : "localhost:\(p.port) · \(p.program)") }
+                        }
+                    } label: { Label("Servers", systemImage: "globe") }
+                }
+                Divider()
+                Button { showPrograms = true } label: { Label("Programs", systemImage: "shippingbox") }
+                Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                Button { desktopOn = false } label: { Label("Leave the Desktop", systemImage: "rectangle.portrait.and.arrow.right") }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "terminal.fill")
+                    Text("Pocket").font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Capsule().fill(Color.green.opacity(0.28)))
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(desk.windows) { w in
+                        Button {
+                            if let i = desk.windows.firstIndex(of: w) {
+                                if desk.front?.id == w.id { desk.minimize(w.id) } else { desk.windows[i].minimized = false; desk.focus(w.id) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: desk.icon(w)).font(.caption)
+                                Text(verbatim: desk.title(w, store)).font(.caption).lineLimit(1)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .frame(maxWidth: 170)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(desk.front?.id == w.id ? Color.white.opacity(0.2) : Color.white.opacity(w.minimized ? 0.04 : 0.1)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            if !ports.list.isEmpty {
+                Label("\(ports.list.count)", systemImage: "dot.radiowaves.left.and.right").font(.caption).foregroundStyle(.green)
+            }
+            TimelineView(.everyMinute) { ctx in
+                Text(ctx.date, style: .time).font(.caption.monospacedDigit())
+            }
+            .padding(.trailing, 8)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .background(.ultraThinMaterial)
+        .foregroundStyle(.white)
+    }
+}
+
+/// A drawing of the desktop for the Pro screen (no live shells in it).
+struct DesktopPreview: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Wallpaper()
+            fakeWindow("VS Code", x: 0.04, y: 0.07, w: 0.6, h: 0.68) {
+                HStack(spacing: 0) {
+                    Rectangle().fill(Color(white: 0.16)).frame(width: 34)
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(0..<7) { i in
+                            RoundedRectangle(cornerRadius: 2).fill([Color.purple, .blue, .green, .orange, .blue, .cyan, .gray][i].opacity(0.75))
+                                .frame(width: CGFloat([90, 140, 60, 120, 80, 150, 70][i]), height: 5)
+                        }
+                    }
+                    .padding(8)
+                    Spacer()
+                }
+            }
+            fakeWindow("claude", x: 0.5, y: 0.3, w: 0.46, h: 0.55) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: "> explain this folder").foregroundStyle(.green)
+                    Text(verbatim: "● Reading 12 files…").foregroundStyle(.orange)
+                    Text(verbatim: "The project is a small web server…").foregroundStyle(.white.opacity(0.8))
+                }
+                .font(.system(size: 8, design: .monospaced)).padding(8)
+            }
+            VStack {
+                Spacer()
+                HStack {
+                    Capsule().fill(Color.green.opacity(0.35)).frame(width: 46, height: 14)
+                    RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.18)).frame(width: 44, height: 12)
+                    RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.1)).frame(width: 44, height: 12)
+                    Spacer()
+                }
+                .padding(6).background(.ultraThinMaterial)
+            }
+        }
+    }
+
+    private func fakeWindow<C: View>(_ title: String, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, @ViewBuilder _ c: () -> C) -> some View {
+        let content = c()
+        return GeometryReader { g in
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Circle().fill(.red).frame(width: 6); Circle().fill(.yellow).frame(width: 6); Circle().fill(.green).frame(width: 6)
+                    Text(verbatim: title).font(.system(size: 8, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                    Spacer()
+                }
+                .padding(.horizontal, 6).frame(height: 14).background(Color(white: 0.2))
+                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color(white: 0.07))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .shadow(radius: 6)
+            .frame(width: g.size.width * w, height: g.size.height * h)
+            .offset(x: g.size.width * x, y: g.size.height * y)
+        }
+    }
+}

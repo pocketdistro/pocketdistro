@@ -24,12 +24,15 @@ struct LxTermApp: App {
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    @AppStorage("desktop") private var desktopOn = ProcessInfo.processInfo.arguments.contains("-desktop")
+    @ObservedObject private var pro = Pro.shared
 
     var body: some View {
         switch store.phase {
         case .unpacking(let f): SetupView(progress: f)
         case .failed(let e): FailedView(error: e)
-        case .ready: MainView()
+        case .ready:
+            if desktopOn && Pro.shared.unlocked { DesktopView() } else { MainView() }
         }
     }
 }
@@ -283,6 +286,9 @@ struct TabStrip: View {
                 Button { split.toggle() } label: { Image(systemName: split ? "rectangle" : "rectangle.split.2x1") }
                     .accessibilityLabel(Text("Split View"))
             }
+            if hsize == .regular || vsize == .compact {
+                DesktopButton()
+            }
             Button { showPrograms = true } label: { Image(systemName: "shippingbox") }
                 .accessibilityLabel(Text("Programs"))
             NewTabButton()
@@ -298,6 +304,20 @@ struct TabStrip: View {
         .font(.system(size: 17, weight: .medium))
         .frame(height: 44)
         .background(.bar)
+    }
+}
+
+/// Pocket Distro Desktop (Pro): the desktop, or what Pro is first.
+struct DesktopButton: View {
+    @AppStorage("desktop") private var desktopOn = false
+    @ObservedObject private var pro = Pro.shared
+    @State private var showPro = false
+
+    var body: some View {
+        Button { if pro.unlocked { desktopOn = true } else { showPro = true } } label: { Image(systemName: "macwindow.on.rectangle") }
+            .accessibilityLabel(Text("Pocket Distro Desktop"))
+            .sheet(isPresented: $showPro) { ProView { desktopOn = true }.font(nil) }
+            .onAppear { if ProcessInfo.processInfo.arguments.contains("-pro") { showPro = true } }   // (CI's screenshot)
     }
 }
 

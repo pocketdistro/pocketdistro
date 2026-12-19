@@ -822,6 +822,28 @@
      "treeTop": ""
     }
    }
+  },
+  {
+   "id": "code-server",
+   "name": "VS Code",
+   "category": "desktop",
+   "description": "VS Code in the browser (code-server), for Pocket Distro Desktop",
+   "homepage": "https://github.com/coder/code-server",
+   "tree": true,
+   "variants": {
+    "glibc": {
+     "version": "4.151.0",
+     "url": "https://github.com/coder/code-server/releases/download/v4.151.0/code-server-4.151.0-linux-arm64.tar.gz",
+     "sha256": "c63a93feaf4f902ca3af7a0ce784777d0a0abbcfcf29376a722406696b75b4ef",
+     "size": 224300164,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "code-server": "code-server-4.151.0-linux-arm64/bin/code-server"
+     },
+     "treeTop": "code-server-4.151.0-linux-arm64"
+    }
+   }
   }
  ]
 }
