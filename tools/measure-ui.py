@@ -333,13 +333,18 @@ def extensions(lx):
     env = ["-e", "HOME=/root", "-e", "LANG=C.UTF-8"]
     for ext in ("anthropic.claude-code", "openai.chatgpt"):
         t0 = time.time()
-        q = subprocess.run([os.path.join(BUILD, "lxrun-" + lx)] + env + ["-C", "/root", ROOT, cs, "--install-extension", ext],
+        q = subprocess.run([os.path.join(BUILD, "lxrun-" + lx)] + env + ["-C", "/root", ROOT, "/bin/sh", cs, "--install-extension", ext],
                            capture_output=True, text=True, timeout=1800)
         r["install_" + ext] = {"s": round(time.time() - t0, 1), "rc": q.returncode, "out": (q.stdout + q.stderr)[-400:]}
         print("   install", ext, r["install_" + ext], flush=True)
     json.dump({"hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": [KEY[-20:]], "rejected": []},
                "projects": {"/root/work": {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}},
               open(os.path.join(ROOT, "root/.claude.json"), "w"))
+    ud = os.path.join(ROOT, "root/.local/share/code-server/User"); os.makedirs(ud, exist_ok=True)
+    json.dump({"workbench.colorTheme": "Default Dark Modern", "chat.disableAIFeatures": True, "telemetry.telemetryLevel": "off",
+               "workbench.startupEditor": "none", "workbench.secondarySideBar.defaultVisibility": "hidden", "editor.minimap.enabled": False,
+               "security.workspace.trust.enabled": False, "extensions.autoCheckUpdates": False, "update.mode": "none"},
+              open(os.path.join(ud, "settings.json"), "w"), indent=1)
     log = open(f"ext-{lx}.log", "w")
     t0 = time.time()
     p = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx)] + env + [
