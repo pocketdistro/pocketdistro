@@ -13,11 +13,11 @@
 usage: sudo python3 tools/measure-ui.py DEBIAN_ROOT BUILD_DIR [claude] [vscode]
 (BUILD_DIR holds lxrun-interp and lxrun-aot)
 """
-import importlib.util, json, os, shutil, statistics, subprocess, sys, threading, time, urllib.request
+import glob, importlib.util, json, os, shutil, statistics, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT, BUILD = sys.argv[1], os.path.abspath(sys.argv[2])
-PARTS = set(sys.argv[3:]) or {"ext"}
+PARTS = set(sys.argv[3:]) or {"train"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.argv = [sys.argv[0], ROOT, os.path.join(BUILD, "lxrun-aot")]
 spec = importlib.util.spec_from_file_location("tp", os.path.join(HERE, "test-programs.py"))
@@ -146,7 +146,11 @@ def claude(lx):
     r["pause_total_s"] = round(sum(pauses), 2)
     r["type_during_stream_s"] = during
     r["screen"] = sc.text()[-1200:]
-    t.close(("\x03", "\x03"))
+    t.send("\x03"); time.sleep(1); t.send("\x03")             # (a clean exit: lxrun writes its profile then)
+    for _ in range(90):
+        if not t.alive(): break
+        time.sleep(1)
+    t.close(())
     return r
 
 
@@ -411,6 +415,61 @@ def extensions(lx):
     return r
 
 
+
+# ---- Claude Code tables trained on use (typing, a streamed answer), not only on its start ------
+
+def sh(cmd, **k):
+    print("   $", cmd[:160], flush=True)
+    return subprocess.run(cmd, shell=True, **k)
+
+
+def train():
+    r = {}
+    real = os.path.realpath(os.path.join(ROOT, "usr/local/bin/claude"))
+    if not real.startswith(ROOT): real = os.path.join(ROOT, real.lstrip("/"))
+    r["binary"] = real[len(ROOT):]
+    prof = os.path.abspath("build/train/prof"); os.makedirs(prof, exist_ok=True)
+    # what the app's tables train on today: its start and short commands
+    for k, args in enumerate(["--version", "--help", "-p hi", "doctor", "-p hi"]):
+        sh(f"LXRUN_PROF={prof}/start{k}.prof LXRUN_QUIET=1 timeout 900 {BUILD}/lxrun-interp -e HOME=/root -e DISABLE_AUTOUPDATER=1 "
+           f"-e ANTHROPIC_BASE_URL=http://127.0.0.1:8765 -e ANTHROPIC_API_KEY={KEY} {ROOT} {r['binary']} {args} < /dev/null > /dev/null 2>&1")
+    # use: the UI test's session (typing into the prompt, a long streamed answer, typing during it), three times
+    for k in range(3):
+        os.environ["LXRUN_PROF"] = f"{prof}/use{k}.prof"
+        try: claude("interp")
+        except Exception as e: print("   training run failed:", e, flush=True)
+        os.environ.pop("LXRUN_PROF", None)
+    r["profiles"] = sorted(os.listdir(prof))
+    sh("cc -O2 -Wall -o build/aotgen tools/aotgen.c")
+    core = subprocess.run("sed -n 's/^CORE *:= //p' Makefile", shell=True, capture_output=True, text=True).stdout.strip()
+    base = [f for f in glob.glob("build/pt/o/*.o") if "prog_claude" not in os.path.basename(f) and not os.path.basename(f).startswith("aot_prog_claude")]
+    for cover in ("0.90", "0.97"):
+        tag = cover[2:]
+        d = f"build/train/{tag}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d + "/ranges"); os.makedirs(d + "/o")
+        sh(f"python3 tests/linux/prof_funcs.py {ROOT} {cover} {d}/ranges {prof}/*.prof > /dev/null 2>&1")
+        ranges = os.path.join(d, "ranges", os.path.basename(real) + ".ranges")
+        if not os.path.exists(ranges):
+            r["cover" + tag] = "no ranges: " + ",".join(os.listdir(d + "/ranges"))[:300]; continue
+        names = []
+        for seg in range(6):
+            n = f"aot_prog_claude_t{tag}_s{seg}"
+            q = sh(f"AOTGEN_SEGMENT={seg} build/aotgen {real} {n[4:]} {d}/{n}.c {ranges} > {d}/gen{seg}.log 2>&1")
+            if q.returncode != 0: continue
+            if sh(f"cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c {d}/{n}.c -o {d}/o/{n}.o").returncode == 0: names.append(n)
+        zipped = sum(len(__import__("gzip").compress(open(o, "rb").read(), 9)) for o in glob.glob(d + "/o/*.o"))
+        # the table file: every library's table, the new Claude ones instead of the start-only ones
+        with open(f"{d}/table.c", "w") as t:
+            t.write('#ifdef AOI_AOT\n#include "aot.h"\n')
+            syms = [os.path.basename(f)[:-2] for f in base] + [n for n in names]
+            for sname in syms: t.write(f"extern const struct aoi_aot_lib {sname};\n")
+            t.write("const struct aoi_aot_lib *const aoi_aot_libs[] = {" + "".join(f" &{x}," for x in syms) + " 0 };\n#endif\n")
+        objs = " ".join(base + glob.glob(d + "/o/*.o"))
+        ok = sh(f"cc -O2 -g -std=c11 -Icore -DAOI_AOT -o {BUILD}/lxrun-t{tag} tools/lxrun.c {core} {objs} {d}/table.c -lm -lpthread").returncode == 0
+        r["cover" + tag] = {"tables": names, "zipped_kib": zipped // 1024, "built": ok}
+        print("   cover", cover, r["cover" + tag], flush=True)
+    return r
+
+
 def main():
     results = {}
     if "claude" in PARTS:
@@ -429,6 +488,17 @@ def main():
             r = vscode(lx, port); results[f"vscode-{lx}-{port}"] = r
             print(f"== VS Code ({lx}): " + json.dumps({k: v for k, v in r.items() if k != "log"}), flush=True)
             print("    log| " + r.get("log", "").replace("\n", "\n    log| "), flush=True)
+    if "train" in PARTS:
+        tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
+        srv = ThreadingHTTPServer(("127.0.0.1", 8765), API)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        tr = train(); results["train"] = tr
+        print("== Training: " + json.dumps(tr, ensure_ascii=False)[:3000], flush=True)
+        for lx in ["aot"] + [f"t{c}" for c in ("90", "97") if os.path.exists(os.path.join(BUILD, f"lxrun-t{c}"))]:
+            for rep in range(2):
+                r = claude(lx); results[f"claude-{lx}-{rep}"] = r
+                print(f"== Claude Code ({lx}#{rep}): ready {r['ready_s']} s | typing idle median {r['type_idle_median_s']} s max {r['type_idle_max_s']} s | "
+                      f"first word {r['first_word_s']} s | pauses {r['pauses_over_0_25s']} (total {r['pause_total_s']} s) | typing during stream {r['type_during_stream_s']}", flush=True)
     if "ext" in PARTS:
         tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
         if "claude" not in PARTS:
