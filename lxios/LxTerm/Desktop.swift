@@ -160,7 +160,10 @@ final class Desktop: ObservableObject {
 final class VSCode: ObservableObject {
     static let shared = VSCode()
     static let port = 8080
-    static let url = URL(string: "http://localhost:8080/?folder=/root")!
+    /// Through the app's file server (VSCodeProxy) once it listens; code-server itself before.
+    static var url: URL {
+        URL(string: "http://localhost:\(VSCodeProxy.shared.ready ? VSCodeProxy.port : UInt16(port))/?folder=/root")!
+    }
     static var program: Program? { Program.all.first { $0.id == "code-server" } }
 
     @Published var starting = false
@@ -181,6 +184,7 @@ final class VSCode: ObservableObject {
     /// Starts the server in its own shell window, behind the others (a shell starts once its
     /// view is shown), on the interpreter (whose servers Ports sees), unless it answers already.
     func start(_ store: Store) {
+        VSCodeProxy.shared.start()
         guard !running, !starting else { return }
         starting = true
         startedAt = Date()
@@ -330,6 +334,7 @@ struct DesktopIcons: View {
 }
 
 @MainActor func openVSCode(_ store: Store) {
+    VSCodeProxy.shared.start()
     let v = VSCode.shared
     if v.running || v.installed {
         if !v.running { v.start(store) }
