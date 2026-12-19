@@ -299,6 +299,7 @@ struct DesktopView: View {
     @AppStorage("desktop") private var desktopOn = false
     @State private var showPrograms = false
     @State private var showSettings = false
+    @AppStorage("desktopHintShown") private var hintShown = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -332,6 +333,22 @@ struct DesktopView: View {
                 }
             }
             .animation(.spring(duration: 0.3), value: ports.announced)
+            .overlay(alignment: .bottomLeading) {                  // the first time: where the menu and the way out are
+                if !hintShown {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.down.left").font(.headline)
+                        Text("Programs, settings and Leave the Desktop are in the Pocket menu.").font(.footnote)
+                        Button { hintShown = true } label: { Image(systemName: "xmark").font(.caption.weight(.bold)) }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Capsule().fill(Color.green.opacity(0.85)))
+                    .padding(.leading, 12).padding(.bottom, 10)
+                    .onTapGesture { hintShown = true }
+                    .task { try? await Task.sleep(for: .seconds(12)); hintShown = true }
+                    .transition(.opacity)
+                }
+            }
             Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
         }
         .background(Color.black.ignoresSafeArea())

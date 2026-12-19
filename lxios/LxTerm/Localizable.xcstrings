@@ -6228,6 +6228,28 @@
         }
       }
     },
+    "Programs, settings and Leave the Desktop are in the Pocket menu.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programlar, ayarlar ve Masaüstünden Çık, Pocket menüsünde."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "程序、设置和“离开桌面”都在 Pocket 菜单中。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "程式、設定和「離開桌面」都在 Pocket 選單中。"
+          }
+        }
+      }
+    },
     "Disk usage": {
       "localizations": {
         "tr": {
