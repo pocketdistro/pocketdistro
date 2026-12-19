@@ -93,7 +93,7 @@ final class Desktop: ObservableObject {
         let w = windows.remove(at: i)
         pages[id] = nil
         if case .shell(let sid) = w.kind, let store = Store.shared, let s = store.sessions.first(where: { $0.id == sid }) {
-            store.close(s)
+            store.close(s, keepOne: false)
         }
     }
 
@@ -270,7 +270,7 @@ struct DesktopView: View {
             ZStack {
                 Button("New Shell Window") { desk.newShell(store) }.keyboardShortcut("n", modifiers: .command)
                 Button("Close Window") { if let w = desk.front { desk.close(w.id) } }.keyboardShortcut("w", modifiers: .command)
-                Button("Leave the Desktop") { desktopOn = false }.keyboardShortcut("d", modifiers: [.command, .shift])
+                Button("Leave the Desktop") { leaveDesktop(store); desktopOn = false }.keyboardShortcut("d", modifiers: [.command, .shift])
             }
             .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
@@ -322,6 +322,11 @@ struct DesktopIcons: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// The usual view shows tabs: one for the default distribution if the desktop closed them all.
+@MainActor func leaveDesktop(_ store: Store) {
+    if store.sessions.isEmpty { store.newSession() }
 }
 
 @MainActor func openVSCode(_ store: Store) {
@@ -671,7 +676,7 @@ struct Taskbar: View {
                 Divider()
                 Button { showPrograms = true } label: { Label("Programs", systemImage: "shippingbox") }
                 Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-                Button { desktopOn = false } label: { Label("Leave the Desktop", systemImage: "rectangle.portrait.and.arrow.right") }
+                Button { leaveDesktop(store); desktopOn = false } label: { Label("Leave the Desktop", systemImage: "rectangle.portrait.and.arrow.right") }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "terminal.fill")
