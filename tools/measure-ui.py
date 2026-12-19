@@ -17,7 +17,7 @@ import importlib.util, json, os, shutil, statistics, subprocess, sys, threading,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT, BUILD = sys.argv[1], os.path.abspath(sys.argv[2])
-PARTS = set(sys.argv[3:]) or {"vscode"}
+PARTS = set(sys.argv[3:]) or {"ext"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.argv = [sys.argv[0], ROOT, os.path.join(BUILD, "lxrun-aot")]
 spec = importlib.util.spec_from_file_location("tp", os.path.join(HERE, "test-programs.py"))
@@ -229,9 +229,7 @@ def http_ok(url):
         return False
 
 
-def vscode(lx, port=8080):
-    r = {"build": lx, "port": port}
-    PROXY_LOG.clear()
+def vscode_setup():
     opt = os.path.join(ROOT, "opt/pocketdistro/code-server")
     if not os.path.exists(opt):
         f = tp.fetch(CS_URL, CS_SHA)
@@ -240,6 +238,12 @@ def vscode(lx, port=8080):
         shutil.move(os.path.join(x, os.listdir(x)[0]), opt); shutil.rmtree(x)
     os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
     open(os.path.join(ROOT, "root/work/hello.py"), "w").write("def greet(name):\n    return 'hi ' + name\n\nprint(greet('pocket'))\n")
+
+
+def vscode(lx, port=8080):
+    r = {"build": lx, "port": port}
+    PROXY_LOG.clear()
+    vscode_setup()
     log = open(f"vscode-{lx}.log", "w")
     t0 = time.time()
     p = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "LANG=C.UTF-8", "-C", "/root/work", ROOT, "/bin/sh", "-c",
@@ -295,6 +299,109 @@ def vscode(lx, port=8080):
     return r
 
 
+
+# ---- Claude Code and Codex extensions inside VS Code ------------------------------------------
+
+def any_frame_has(pg, text):
+    for f in pg.frames:
+        try:
+            if text in (f.evaluate("() => document.body ? document.body.innerText : ''") or ""): return True
+        except Exception: pass
+    return False
+
+
+def frame_texts(pg):
+    out = []
+    for f in pg.frames:
+        try:
+            t = f.evaluate("() => document.body ? document.body.innerText : ''") or ""
+            if t.strip(): out.append(f.url[:80] + " :: " + t.strip()[:600].replace("\n", " / "))
+        except Exception: pass
+    return out
+
+
+def command(pg, name):
+    pg.keyboard.press("F1"); time.sleep(1.0)
+    pg.keyboard.type(name); time.sleep(2.0)
+    pg.keyboard.press("Enter")
+
+
+def extensions(lx):
+    r = {"build": lx}
+    vscode_setup()
+    cs = "/opt/pocketdistro/code-server/bin/code-server"
+    env = ["-e", "HOME=/root", "-e", "LANG=C.UTF-8"]
+    for ext in ("anthropic.claude-code", "openai.chatgpt"):
+        t0 = time.time()
+        q = subprocess.run([os.path.join(BUILD, "lxrun-" + lx)] + env + ["-C", "/root", ROOT, cs, "--install-extension", ext],
+                           capture_output=True, text=True, timeout=1800)
+        r["install_" + ext] = {"s": round(time.time() - t0, 1), "rc": q.returncode, "out": (q.stdout + q.stderr)[-400:]}
+        print("   install", ext, r["install_" + ext], flush=True)
+    json.dump({"hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": [KEY[-20:]], "rejected": []},
+               "projects": {"/root/work": {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}},
+              open(os.path.join(ROOT, "root/.claude.json"), "w"))
+    log = open(f"ext-{lx}.log", "w")
+    t0 = time.time()
+    p = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx)] + env + [
+                          "-e", "ANTHROPIC_BASE_URL=http://127.0.0.1:8765", "-e", "ANTHROPIC_API_KEY=" + KEY,
+                          "-e", "DISABLE_TELEMETRY=1", "-e", "DISABLE_AUTOUPDATER=1", "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+                          "-C", "/root/work", ROOT, "/bin/sh", "-c",
+                          "exec " + cs + " --auth none --bind-addr 127.0.0.1:8080 --disable-telemetry --disable-update-check --disable-workspace-trust /root/work"],
+                         stdout=log, stderr=subprocess.STDOUT)
+    while time.time() - t0 < 600 and p.poll() is None and not http_ok("http://127.0.0.1:8080/healthz"): time.sleep(0.2)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        pg = b.new_page(viewport={"width": 1366, "height": 900})
+        try:
+            pg.goto("http://127.0.0.1:8080/?folder=/root/work", timeout=600000)
+            pg.wait_for_selector(".explorer-folders-view .monaco-list-row", timeout=600000)
+            r["workbench_s"] = round(time.time() - t0, 1)
+            time.sleep(20)
+            pg.screenshot(path=f"ext-{lx}-1-workbench.png")
+            t1 = time.time()
+            command(pg, "Claude Code: Open in New Tab")
+            ok = False
+            while time.time() - t1 < 300:
+                if any_frame_has(pg, "Claude") and any(f.query_selector("textarea, [contenteditable=true]") for f in pg.frames if f != pg.main_frame):
+                    ok = True; break
+                time.sleep(2)
+            r["claude_panel_s"] = round(time.time() - t1, 1) if ok else None
+            time.sleep(5)
+            pg.screenshot(path=f"ext-{lx}-2-claude.png")
+            if ok:
+                box = None
+                for f in pg.frames:
+                    if f == pg.main_frame: continue
+                    try:
+                        box = f.query_selector("textarea, [contenteditable=true]")
+                        if box: break
+                    except Exception: pass
+                box.click(); box.type("explain this folder please"); box.press("Enter")
+                t2 = time.time(); got = False
+                while time.time() - t2 < 300:
+                    if any_frame_has(pg, "walk through the folder"): got = True; break
+                    time.sleep(1)
+                r["claude_answer_s"] = round(time.time() - t2, 1) if got else None
+                time.sleep(8)
+                pg.screenshot(path=f"ext-{lx}-3-claude-answer.png")
+            r["frames_claude"] = frame_texts(pg)[:6]
+            command(pg, "Codex: Open Codex Sidebar")
+            time.sleep(60)
+            pg.screenshot(path=f"ext-{lx}-4-codex.png")
+            r["frames_codex"] = frame_texts(pg)[:6]
+        except Exception as e:
+            r["error"] = str(e)[:400]
+            pg.screenshot(path=f"ext-{lx}-err.png")
+        b.close()
+    p.kill(); p.wait(); log.close()
+    r["log"] = open(f"ext-{lx}.log").read()[-1500:]
+    exthost = subprocess.run(f"find {ROOT}/root/.local/share/code-server/logs -name '*.log' | xargs grep -ihE 'error|fail|claude|codex' | tail -40",
+                             shell=True, capture_output=True, text=True).stdout
+    r["exthost"] = exthost[-4000:]
+    return r
+
+
 def main():
     results = {}
     if "claude" in PARTS:
@@ -313,6 +420,15 @@ def main():
             r = vscode(lx, port); results[f"vscode-{lx}-{port}"] = r
             print(f"== VS Code ({lx}): " + json.dumps({k: v for k, v in r.items() if k != "log"}), flush=True)
             print("    log| " + r.get("log", "").replace("\n", "\n    log| "), flush=True)
+    if "ext" in PARTS:
+        tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
+        if "claude" not in PARTS:
+            srv = ThreadingHTTPServer(("127.0.0.1", 8765), API)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        r = extensions("aot"); results["ext-aot"] = r
+        print("== Extensions (aot): " + json.dumps({k: v for k, v in r.items() if k not in ("log", "exthost")}, ensure_ascii=False), flush=True)
+        print("    log| " + r.get("log", "").replace("\n", "\n    log| "), flush=True)
+        print("    ext| " + r.get("exthost", "").replace("\n", "\n    ext| "), flush=True)
     json.dump(results, open("measure-ui.json", "w"), indent=1)
 
 
