@@ -25,7 +25,6 @@ final class Store: ObservableObject {
 
     var current: Session? { sessions.indices.contains(selected) ? sessions[selected] : nil }
 
-    /// Shortcuts' Run Command in LxTerm: a new tab in `d` with the command typed into it.
     /// A command in a new tab on the interpreter (servers the app must see: Ports, VS Code).
     func runInterpreted(_ command: String, in d: Distro) {
         sessions.append(Session(accelerated: false, distro: d))
@@ -34,6 +33,7 @@ final class Store: ObservableObject {
         current?.typeWhenStarted(command + "\r")
     }
 
+    /// Shortcuts' Run Command in LxTerm: a new tab in `d` with the command typed into it.
     func run(_ command: String, in d: Distro) {
         newSession(d)
         current?.typeWhenStarted(command + "\r")

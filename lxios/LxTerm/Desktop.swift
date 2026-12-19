@@ -140,6 +140,13 @@ final class Desktop: ObservableObject {
         }
     }
 
+    /// A terminal program in its own window, started for you (a desktop icon).
+    func launch(_ l: Launcher, _ store: Store) {
+        guard let d = Distro.preferred else { return }
+        store.run(l.command, in: d)
+        if let s = store.current { open(.shell(s.id)); focusShell() }
+    }
+
     /// A new shell (a new tab) in its own window.
     func newShell(_ store: Store, _ d: Distro? = nil) {
         store.newSession(d)
@@ -174,8 +181,11 @@ final class VSCode: ObservableObject {
     static let shared = VSCode()
     static let port = 8080
     /// Through the app's file server (VSCodeProxy) once it listens; code-server itself before.
+    /// The app's file server: off until it keeps VS Code's live connection (build 113 lost it).
+    static let useProxy = false
+
     static var url: URL {
-        URL(string: "http://localhost:\(VSCodeProxy.shared.ready ? VSCodeProxy.port : UInt16(port))/?folder=/root")!
+        URL(string: "http://localhost:\(VSCode.useProxy && VSCodeProxy.shared.ready ? VSCodeProxy.port : UInt16(port))/?folder=/root")!
     }
     static var program: Program? { Program.all.first { $0.id == "code-server" } }
 
@@ -197,7 +207,7 @@ final class VSCode: ObservableObject {
     /// Starts the server in its own shell window, behind the others (a shell starts once its
     /// view is shown), on the interpreter (whose servers Ports sees), unless it answers already.
     func start(_ store: Store) {
-        VSCodeProxy.shared.start()
+        if VSCode.useProxy { VSCodeProxy.shared.start() }
         guard !running, !starting else { return }
         VSCode.writeDefaults()
         starting = true
@@ -290,19 +300,30 @@ struct DesktopView: View {
                 .onChange(of: proxy.size) { _, s in desk.area = s }
             }
             .clipped()
+            .overlay(alignment: .top) {                            // a new server: a note, opened on a tap
+                if let p = ports.announced {
+                    PortToast(port: p, open: { ports.announced = nil; desk.open(.page(Ports.url(p.port))) },
+                              close: { ports.announced = nil })
+                        .padding(.top, 8).padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .task(id: p.port) { try? await Task.sleep(for: .seconds(8)); if ports.announced == p { ports.announced = nil } }
+                }
+            }
+            .animation(.spring(duration: 0.3), value: ports.announced)
             Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
         }
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onChange(of: store.sessions.map(\.id)) { _, _ in desk.sync(with: store) }
-        .onChange(of: ports.announced) { _, p in                 // a new server: a page window for it
-            guard let p, p.port != VSCode.port else { return }
-            ports.announced = nil
-            desk.open(.page(Ports.url(p.port)))
+        .onChange(of: ports.announced) { _, p in                 // VS Code's own servers: no note
+            guard let p else { return }
+            if p.port == VSCode.port || Int(VSCodeProxy.port) == p.port || VSCode.shared.starting || VSCode.shared.running && p.program.contains("node") {
+                ports.announced = nil
+            }
         }
         .onChange(of: ports.list) { _, list in                   // VS Code's server answers: its window
-            if list.contains(where: { $0.port == VSCode.port }), !desk.windows.contains(where: { $0.kind == .vscode }), VSCode.shared.starting {
-                desk.open(.vscode)
+            if list.contains(where: { $0.port == VSCode.port }), VSCode.shared.starting {
+                desk.open(.vscode)                                 // (in front, also if already open)
             }
         }
         .sheet(isPresented: $showPrograms) {
@@ -351,9 +372,18 @@ struct DesktopIcons: View {
             icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
             icon("folder", "Home") { desk.open(.files("/root")) }
             icon("shippingbox", "Programs") { showPrograms = true }
+            ForEach(launchers) { l in
+                icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
+            }
         }
         .padding(18)
+        .onAppear { launchers = Launcher.installed() }
+        .onChange(of: programs.revision) { _, _ in launchers = Launcher.installed() }
+        .onChange(of: store.sessions.count) { _, _ in launchers = Launcher.installed() }   // (installed from a shell)
     }
+
+    @State private var launchers: [Launcher] = []
+    @ObservedObject private var programs = ProgramManager.shared
 
     private func icon(_ name: String, _ title: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -375,13 +405,44 @@ struct DesktopIcons: View {
 }
 
 @MainActor func openVSCode(_ store: Store) {
-    VSCodeProxy.shared.start()
+    if VSCode.useProxy { VSCodeProxy.shared.start() }
     let v = VSCode.shared
     if v.running || v.installed {
         if !v.running { v.start(store) }
         Desktop.shared.open(.vscode)
     } else {
         Desktop.shared.open(.vscode)                               // (it offers the install)
+    }
+}
+
+/// A desktop icon for a terminal program that is installed: it opens in its own window.
+struct Launcher: Identifiable {
+    let id: String
+    let name: String
+    let symbol: String
+    let command: String
+
+    static let known: [Launcher] = [
+        Launcher(id: "claude", name: "Claude Code", symbol: "sparkle", command: "claude"),
+        Launcher(id: "codex", name: "Codex", symbol: "brain", command: "codex"),
+        Launcher(id: "opencode", name: "opencode", symbol: "curlybraces", command: "opencode"),
+        Launcher(id: "gemini", name: "Gemini CLI", symbol: "diamond", command: "gemini"),
+        Launcher(id: "lazygit", name: "lazygit", symbol: "arrow.triangle.branch", command: "lazygit"),
+        Launcher(id: "nvim", name: "Neovim", symbol: "pencil.and.outline", command: "nvim"),
+        Launcher(id: "htop", name: "htop", symbol: "gauge.with.dots.needle.33percent", command: "htop"),
+    ]
+
+    /// Those whose command is in the default distribution (Programs, npm, apt or pip put it there).
+    static func installed() -> [Launcher] {
+        guard let root = Distro.preferred?.root else { return [] }
+        let dirs = ["usr/local/bin", "usr/bin", "root/.local/bin", "root/.npm-global/bin", "root/.bun/bin", "root/.cargo/bin"]
+        let fm = FileManager.default
+        return known.filter { l in
+            dirs.contains { d in
+                let p = root.appendingPathComponent(d).appendingPathComponent(l.command).path
+                return fm.fileExists(atPath: p) || (try? fm.destinationOfSymbolicLink(atPath: p)) != nil
+            }
+        }
     }
 }
 
