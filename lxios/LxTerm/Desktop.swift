@@ -38,6 +38,13 @@ final class Desktop: ObservableObject {
         if let m = pages[w.id] { return m }
         let m = BrowserModel()
         pages[w.id] = m
+        if w.kind == .vscode {
+            if UIDevice.current.userInterfaceIdiom == .phone { m.web.pageZoom = 0.8 }   // (VS Code's own sizes are a computer's)
+            // iOS opens its own picker for a <select>: VS Code's drawn list would show as well
+            let css = ".monaco-select-box-dropdown-container{display:none!important}"
+            let js = "(function(){var s=document.createElement('style');s.textContent='\(css)';(document.head||document.documentElement).appendChild(s);})();"
+            m.web.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         switch w.kind {
         case .page(let u): m.load(u)
         case .vscode: m.load(VSCode.url)
@@ -87,6 +94,12 @@ final class Desktop: ObservableObject {
 
     /// A phone held upright: one window at a time, filling the desktop.
     var compact: Bool { area.width < 700 }
+
+    /// A phone on its side: two windows side by side, no free moving (too little room).
+    var halves: Bool { !compact && area.height < 520 }
+
+    /// The front window takes the right half; every other the left.
+    func rightHalf(_ id: UUID) -> Bool { front?.id == id }
 
     func close(_ id: UUID) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
@@ -186,6 +199,7 @@ final class VSCode: ObservableObject {
     func start(_ store: Store) {
         VSCodeProxy.shared.start()
         guard !running, !starting else { return }
+        VSCode.writeDefaults()
         starting = true
         startedAt = Date()
         store.runInterpreted("code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
@@ -205,6 +219,33 @@ final class VSCode: ObservableObject {
     }
 
     @Published var startedAt: Date?
+
+    /// VS Code's user settings for a phone or tablet, each only if the person has not set it:
+    /// dark, its AI chat off (it wants a GitHub sign-in; Claude Code is in the terminal),
+    /// no telemetry, smaller text.
+    static func writeDefaults() {
+        let dir = Distro.debian.root.appendingPathComponent("root/.local/share/code-server/User", isDirectory: true)
+        let file = dir.appendingPathComponent("settings.json")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var settings = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        if FileManager.default.fileExists(atPath: file.path), settings.isEmpty, ((try? Data(contentsOf: file))?.count ?? 0) > 2 { return }   // (comments: leave it alone)
+        let defaults: [String: Any] = [
+            "workbench.colorTheme": "Default Dark Modern",
+            "chat.disableAIFeatures": true,
+            "telemetry.telemetryLevel": "off",
+            "workbench.startupEditor": "none",
+            "workbench.secondarySideBar.defaultVisibility": "hidden",
+            "editor.fontSize": 13,
+            "editor.minimap.enabled": false,
+            "terminal.integrated.fontSize": 12,
+            "security.workspace.trust.enabled": false,
+            "extensions.autoCheckUpdates": false,
+            "update.mode": "none",
+        ]
+        var changed = false
+        for (k, v) in defaults where settings[k] == nil { settings[k] = v; changed = true }
+        if changed, let d = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: file) }
+    }
     var serverSessionID: String? { serverSession }
 
     /// The server shell's last lines, plain (what it is doing, or why it stopped).
@@ -356,6 +397,10 @@ struct DesktopWindowView: View {
 
     private var frame: CGRect {
         if window.maximized || desk.compact { return CGRect(origin: .zero, size: area) }
+        if desk.halves {                                           // a phone on its side: the front window right, the one before it left
+            let w = (area.width - 6) / 2
+            return CGRect(x: desk.rightHalf(window.id) ? w + 6 : 0, y: 0, width: w, height: area.height)
+        }
         return CGRect(x: window.frame.minX + drag.width, y: window.frame.minY + drag.height,
                       width: max(260, window.frame.width + resize.width), height: max(170, window.frame.height + resize.height))
     }
@@ -371,7 +416,7 @@ struct DesktopWindowView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10))
         .overlay(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
-        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.compact { resizeHandle } }
+        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.compact && !desk.halves { resizeHandle } }
         .shadow(color: .black.opacity(isFront ? 0.55 : 0.3), radius: isFront ? 18 : 8, y: 6)
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
@@ -395,9 +440,9 @@ struct DesktopWindowView: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2)
-                .onChanged { v in if !window.maximized && !desk.compact { drag = v.translation } }
+                .onChanged { v in if !window.maximized && !desk.compact && !desk.halves { drag = v.translation } }
                 .onEnded { v in
-                    if window.maximized || desk.compact { return }
+                    if window.maximized || desk.compact || desk.halves { return }
                     desk.move(window.id, to: window.frame.offsetBy(dx: v.translation.width, dy: v.translation.height))
                     drag = .zero
                 }
