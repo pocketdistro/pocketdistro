@@ -82,10 +82,14 @@ static void prof_tick(int sig)
     prof_lost++;
 }
 
+static void prof_write(void);
+static void prof_term(int sig) { (void)sig; prof_write(); _exit(143); }   /* (a server stopped from outside: its profile too) */
+
 static void prof_start(void)
 {
     struct itimerval it = { { 0, 1000 }, { 0, 1000 } };
     if (!getenv("LXRUN_PROF")) return;
+    signal(SIGTERM, prof_term);
     prof_key = calloc(PROF_SLOTS, sizeof *prof_key);
     prof_cnt = calloc(PROF_SLOTS, sizeof *prof_cnt);
     if (!prof_key || !prof_cnt) return;

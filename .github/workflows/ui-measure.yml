@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "claude vscode (empty: both)"
+        description: "claude vscode ext train cstrain apps (empty: train)"
         default: ""
 
 jobs:
@@ -62,4 +62,4 @@ jobs:
           sudo python3 tools/measure-ui.py "$RUNNER_TEMP/deb" build ${{ inputs.parts }} 2>&1 | tee measure-ui.txt
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: measure-ui, path: "measure-ui.*\nvscode-*\next-*" }
+        with: { name: measure-ui, path: "measure-ui.*\nvscode-*\next-*\napp-*" }

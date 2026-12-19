@@ -17,7 +17,7 @@ import glob, importlib.util, json, os, shutil, statistics, subprocess, sys, thre
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT, BUILD = sys.argv[1], os.path.abspath(sys.argv[2])
-PARTS = set(sys.argv[3:]) or {"train"}
+PARTS = set(sys.argv[3:]) or {"cstrain"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.argv = [sys.argv[0], ROOT, os.path.join(BUILD, "lxrun-aot")]
 spec = importlib.util.spec_from_file_location("tp", os.path.join(HERE, "test-programs.py"))
@@ -294,7 +294,10 @@ def vscode(lx, port=8080):
             r["error"] = str(e)[:400]
         pg.screenshot(path=f"vscode-{lx}-{port}.png")
         b.close()
-    p.kill(); p.wait(); log.close()
+    p.terminate()
+    try: p.wait(60)
+    except Exception: p.kill(); p.wait()
+    log.close()
     r["log"] = open(f"vscode-{lx}.log").read()[-800:]
     if port == 8081:
         disk = [x for x in PROXY_LOG if x[0] == "disk"]; node = [x for x in PROXY_LOG if x[0] == "node"]
@@ -470,6 +473,100 @@ def train():
     return r
 
 
+
+# ---- code-server's Node trained on opening VS Code, as Claude Code's tables are -------------
+
+def build_tables(binary_rel, prefix, profs, covers=("0.90", "0.97")):
+    """Tables for one binary from profiles; an lxrun per coverage with today's tables plus these."""
+    out = {}
+    real = os.path.join(ROOT, binary_rel.lstrip("/"))
+    sh("cc -O2 -Wall -o build/aotgen tools/aotgen.c")
+    core = subprocess.run("sed -n 's/^CORE *:= //p' Makefile", shell=True, capture_output=True, text=True).stdout.strip()
+    base = glob.glob("build/pt/o/*.o")
+    for cover in covers:
+        tag = cover[2:]
+        d = f"build/{prefix}/{tag}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d + "/ranges"); os.makedirs(d + "/o")
+        sh(f"python3 tests/linux/prof_funcs.py {ROOT} {cover} {d}/ranges {' '.join(profs)} > /dev/null 2>&1")
+        ranges = os.path.join(d, "ranges", os.path.basename(real) + ".ranges")
+        if not os.path.exists(ranges):
+            out[tag] = "no ranges: " + ",".join(os.listdir(d + "/ranges"))[:300]; continue
+        names = []
+        for seg in range(6):
+            n = f"aot_{prefix}_t{tag}_s{seg}"
+            if sh(f"AOTGEN_SEGMENT={seg} build/aotgen {real} {n[4:]} {d}/{n}.c {ranges} > {d}/gen{seg}.log 2>&1").returncode != 0: continue
+            if sh(f"cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c {d}/{n}.c -o {d}/o/{n}.o").returncode == 0: names.append(n)
+        zipped = sum(len(__import__("gzip").compress(open(o, "rb").read(), 9)) for o in glob.glob(d + "/o/*.o"))
+        syms = [os.path.basename(f)[:-2] for f in base] + names
+        with open(f"{d}/table.c", "w") as t:
+            t.write('#ifdef AOI_AOT\n#include "aot.h"\n')
+            for x in syms: t.write(f"extern const struct aoi_aot_lib {x};\n")
+            t.write("const struct aoi_aot_lib *const aoi_aot_libs[] = {" + "".join(f" &{x}," for x in syms) + " 0 };\n#endif\n")
+        ok = sh(f"cc -O2 -g -std=c11 -Icore -DAOI_AOT -o {BUILD}/lxrun-{prefix}{tag} tools/lxrun.c {core} {' '.join(base + glob.glob(d + '/o/*.o'))} {d}/table.c -lm -lpthread").returncode == 0
+        out[tag] = {"tables": names, "zipped_kib": zipped // 1024, "built": ok}
+        print("   ", prefix, cover, out[tag], flush=True)
+    return out
+
+
+def train_vscode():
+    prof = os.path.abspath("build/cstrain/prof"); os.makedirs(prof, exist_ok=True)
+    for k in range(2):
+        os.environ["LXRUN_PROF"] = f"{prof}/open{k}.prof"
+        try: vscode("interp")
+        except Exception as e: print("   training run failed:", e, flush=True)
+        os.environ.pop("LXRUN_PROF", None)
+    profs = glob.glob(prof + "/*.prof")
+    print("   profiles:", [(os.path.basename(f), os.path.getsize(f)) for f in profs], flush=True)
+    return build_tables("/opt/pocketdistro/code-server/lib/node", "cs", profs)
+
+
+# ---- other web programs for the desktop: install, start, first page in Chromium -------------
+
+def web_app(name, setup, start, port, selector, lx="aot", wait=900):
+    r = {"name": name}
+    t0 = time.time()
+    q = subprocess.run([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "LANG=C.UTF-8", "-e", "DEBIAN_FRONTEND=noninteractive",
+                        "-C", "/root", ROOT, "/bin/sh", "-c", setup], capture_output=True, text=True, timeout=3600)
+    r["install_s"] = round(time.time() - t0, 1); r["install_rc"] = q.returncode; r["install_tail"] = (q.stdout + q.stderr)[-500:]
+    log = open(f"app-{name}.log", "w")
+    t0 = time.time()
+    p = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "LANG=C.UTF-8", "-C", "/root", ROOT, "/bin/sh", "-c", start],
+                         stdout=log, stderr=subprocess.STDOUT)
+    while time.time() - t0 < wait and p.poll() is None and not http_ok(f"http://127.0.0.1:{port}/"): time.sleep(0.5)
+    r["server_s"] = round(time.time() - t0, 1) if http_ok(f"http://127.0.0.1:{port}/") else None
+    if r["server_s"] is not None:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(); pg = b.new_page(viewport={"width": 1180, "height": 820})
+            t1 = time.time()
+            try:
+                pg.goto(f"http://127.0.0.1:{port}/", timeout=600000)
+                pg.wait_for_selector(selector, timeout=600000)
+                r["page_s"] = round(time.time() - t1, 1)
+                time.sleep(5)
+            except Exception as e:
+                r["error"] = str(e)[:300]
+            pg.screenshot(path=f"app-{name}.png"); b.close()
+    p.terminate()
+    try: p.wait(30)
+    except Exception: p.kill()
+    log.close(); r["log"] = open(f"app-{name}.log").read()[-600:]
+    return r
+
+
+def apps():
+    out = {}
+    out["filebrowser"] = web_app("filebrowser",
+        "cd /tmp && curl -fsSL -o fb.tgz https://github.com/filebrowser/filebrowser/releases/latest/download/linux-arm64-filebrowser.tar.gz && "
+        "tar -xzf fb.tgz filebrowser && mv filebrowser /usr/local/bin/ && /usr/local/bin/filebrowser version",
+        "exec /usr/local/bin/filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /root/.filebrowser.db", 8090, "#app, .breadcrumbs, #listing")
+    out["jupyterlab"] = web_app("jupyterlab",
+        "apt-get update -qq && apt-get install -y -qq python3-pip python3-venv > /dev/null && python3 -m venv /opt/jl && "
+        "/opt/jl/bin/pip install -q jupyterlab && /opt/jl/bin/jupyter lab --version",
+        "exec /opt/jl/bin/jupyter lab --no-browser --allow-root --ip 127.0.0.1 --port 8888 --IdentityProvider.token= --ServerApp.password= /root",
+        8888, ".jp-LabShell, #jp-main-dock-panel", wait=1800)
+    return out
+
+
 def main():
     results = {}
     if "claude" in PARTS:
@@ -488,6 +585,16 @@ def main():
             r = vscode(lx, port); results[f"vscode-{lx}-{port}"] = r
             print(f"== VS Code ({lx}): " + json.dumps({k: v for k, v in r.items() if k != "log"}), flush=True)
             print("    log| " + r.get("log", "").replace("\n", "\n    log| "), flush=True)
+    if "cstrain" in PARTS:
+        tr = train_vscode(); results["cstrain"] = tr
+        print("== VS Code training: " + json.dumps(tr, ensure_ascii=False)[:3000], flush=True)
+        for lx in ["aot"] + [f"cs{c}" for c in ("90", "97") if os.path.exists(os.path.join(BUILD, f"lxrun-cs{c}"))]:
+            for rep in range(2):
+                r = vscode(lx); results[f"vscode-{lx}-{rep}"] = r
+                print(f"== VS Code ({lx}#{rep}): " + json.dumps({k: v for k, v in r.items() if k != "log"}), flush=True)
+    if "apps" in PARTS:
+        a = apps(); results["apps"] = a
+        for k, v in a.items(): print(f"== App {k}: " + json.dumps(v, ensure_ascii=False)[:2500], flush=True)
     if "train" in PARTS:
         tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
         srv = ThreadingHTTPServer(("127.0.0.1", 8765), API)
