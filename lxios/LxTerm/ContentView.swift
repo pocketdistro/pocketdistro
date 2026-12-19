@@ -379,12 +379,13 @@ struct TabChip: View {
 /// The terminal view of a session (SwiftTerm), started the first time it is shown.
 struct TerminalHost: UIViewRepresentable {
     let session: Session
+    var focus = true                                               // (the desktop: only the window tapped)
 
     func makeUIView(context: Context) -> TerminalView {
         let v = session.view
         DispatchQueue.main.async {
             session.start()
-            _ = v.becomeFirstResponder()
+            if focus { _ = v.becomeFirstResponder() }
         }
         return v
     }

@@ -93,7 +93,7 @@ struct ProView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     DesktopPreview()
-                        .frame(height: 210)
+                        .frame(height: 170)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                         .padding(.top, 8)
                     VStack(spacing: 6) {
@@ -101,13 +101,6 @@ struct ProView: View {
                         Text("A Linux desktop in your pocket: windows side by side on an iPad, an iPhone on its side or a monitor.")
                             .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    VStack(alignment: .leading, spacing: 14) {
-                        feature("macwindow.on.rectangle", "Windows you move and resize", "Shells, files and pages side by side, with a taskbar and a start menu.")
-                        feature("chevron.left.forwardslash.chevron.right", "VS Code", "The real VS Code editor in a window, with Claude Code in its terminal.")
-                        feature("folder", "Files", "Browse your Linux home folder and edit text files in a window.")
-                        feature("display", "On a monitor", "Plug in a monitor, keyboard and mouse and work like on a computer.")
-                    }
-                    .frame(maxWidth: 460, alignment: .leading)
                     VStack(spacing: 10) {
                         if pro.owned {
                             Label("You own Pocket Distro Pro. Thank you!", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
@@ -131,6 +124,13 @@ struct ProView: View {
                         Text("One purchase, yours for good, also on your other devices with the same Apple Account. Everything else in Pocket Distro stays free.")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                     }
+                    VStack(alignment: .leading, spacing: 14) {
+                        feature("macwindow.on.rectangle", "Windows you move and resize", "Shells, files and pages side by side, with a taskbar and a start menu.")
+                        feature("chevron.left.forwardslash.chevron.right", "VS Code", "The real VS Code editor in a window, with Claude Code in its terminal.")
+                        feature("folder", "Files", "Browse your Linux home folder and edit text files in a window.")
+                        feature("display", "On a monitor", "Plug in a monitor, keyboard and mouse and work like on a computer.")
+                    }
+                    .frame(maxWidth: 460, alignment: .leading)
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity)

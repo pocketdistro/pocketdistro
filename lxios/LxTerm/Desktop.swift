@@ -61,7 +61,6 @@ final class Desktop: ObservableObject {
         cascade += 1
         let frame = CGRect(x: min(24 + off, area.width - w), y: min(20 + off, area.height - h), width: w, height: h)
         windows.append(Window(kind: kind, frame: frame, maximized: area.width < 700))
-        focusShell()
     }
 
     func focus(_ id: UUID) {
@@ -119,7 +118,7 @@ final class Desktop: ObservableObject {
     /// A new shell (a new tab) in its own window.
     func newShell(_ store: Store, _ d: Distro? = nil) {
         store.newSession(d)
-        if let s = store.current { open(.shell(s.id)) }
+        if let s = store.current { open(.shell(s.id)); focusShell() }
     }
 
     func title(_ w: Window, _ store: Store) -> String {
@@ -400,7 +399,7 @@ struct DesktopWindowView: View {
     @ViewBuilder private var content: some View {
         switch window.kind {
         case .shell(let id):
-            if let s = store.sessions.first(where: { $0.id == id }) { TerminalHost(session: s).id(s.id) } else { Color.black }
+            if let s = store.sessions.first(where: { $0.id == id }) { TerminalHost(session: s, focus: false).id(s.id) } else { Color.black }
         case .page:
             DesktopPage(model: desk.page(window))
         case .vscode:
