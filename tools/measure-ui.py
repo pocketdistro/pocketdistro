@@ -17,7 +17,7 @@ import importlib.util, json, os, shutil, statistics, subprocess, sys, threading,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT, BUILD = sys.argv[1], os.path.abspath(sys.argv[2])
-PARTS = set(sys.argv[3:]) or {"claude", "vscode"}
+PARTS = set(sys.argv[3:]) or {"vscode"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.argv = [sys.argv[0], ROOT, os.path.join(BUILD, "lxrun-aot")]
 spec = importlib.util.spec_from_file_location("tp", os.path.join(HERE, "test-programs.py"))
@@ -150,6 +150,72 @@ def claude(lx):
     return r
 
 
+
+# ---- the app's planned file server: static files from disk, the rest to code-server ----------
+
+import asyncio, mimetypes, re as _re
+PROXY_LOG = []
+STATIC = _re.compile(r"^/(?:stable|insider)-[0-9a-f]+/static/(.+)$")
+
+
+def static_file(path):
+    root = os.path.join(ROOT, "opt/pocketdistro/code-server")
+    p = path.split("?", 1)[0]
+    m = STATIC.match(p)
+    rel = None
+    if m: rel = os.path.join("lib/vscode", m.group(1))
+    elif p.startswith("/_static/"): rel = p[len("/_static/"):]
+    if not rel: return None
+    f = os.path.realpath(os.path.join(root, __import__("urllib.parse").parse.unquote(rel)))
+    if not f.startswith(os.path.realpath(root) + "/") or not os.path.isfile(f): return None
+    return f
+
+
+async def handle(reader, writer):
+    try:
+        while True:
+            head = await reader.readuntil(b"\r\n\r\n")
+            line = head.split(b"\r\n", 1)[0].decode("latin-1")
+            method, path = line.split(" ")[:2]
+            f = static_file(path) if method == "GET" else None
+            if f:
+                body = open(f, "rb").read()
+                ct = mimetypes.guess_type(f)[0] or "application/octet-stream"
+                if f.endswith(".js"): ct = "application/javascript"
+                writer.write(f"HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {len(body)}\r\nCache-Control: public, max-age=31536000\r\n\r\n".encode() + body)
+                await writer.drain()
+                PROXY_LOG.append(("disk", path[:90], len(body)))
+                continue
+            PROXY_LOG.append(("node", path[:90], 0))
+            upgrade = b"upgrade:" in head.lower()
+            if not upgrade:
+                head = _re.sub(rb"(?im)^connection:[^\r\n]*\r\n", b"", head).replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n", 1)
+            r2, w2 = await asyncio.open_connection("127.0.0.1", 8080)
+            w2.write(head); await w2.drain()
+            async def pipe(a, b):
+                try:
+                    while True:
+                        d = await a.read(65536)
+                        if not d: break
+                        b.write(d); await b.drain()
+                except Exception: pass
+                try: b.close()
+                except Exception: pass
+            await asyncio.gather(pipe(reader, w2), pipe(r2, writer))
+            return
+    except Exception:
+        pass
+    try: writer.close()
+    except Exception: pass
+
+
+def start_proxy():
+    loop = asyncio.new_event_loop()
+    async def run():
+        srv = await asyncio.start_server(handle, "127.0.0.1", 8081)
+        async with srv: await srv.serve_forever()
+    threading.Thread(target=lambda: loop.run_until_complete(run()), daemon=True).start()
+
 # ---- VS Code (code-server) -------------------------------------------------------------------
 
 CS_URL = "https://github.com/coder/code-server/releases/download/v4.151.0/code-server-4.151.0-linux-arm64.tar.gz"
@@ -163,8 +229,9 @@ def http_ok(url):
         return False
 
 
-def vscode(lx):
-    r = {"build": lx}
+def vscode(lx, port=8080):
+    r = {"build": lx, "port": port}
+    PROXY_LOG.clear()
     opt = os.path.join(ROOT, "opt/pocketdistro/code-server")
     if not os.path.exists(opt):
         f = tp.fetch(CS_URL, CS_SHA)
@@ -188,7 +255,7 @@ def vscode(lx):
         b = pw.chromium.launch()
         pg = b.new_page(viewport={"width": 1366, "height": 900})
         t1 = time.time()
-        pg.goto("http://127.0.0.1:8080/?folder=/root/work", timeout=600000)
+        pg.goto(f"http://127.0.0.1:{port}/?folder=/root/work", timeout=600000)
         try:
             pg.wait_for_selector(".monaco-workbench", timeout=600000)
             pg.wait_for_selector(".explorer-folders-view .monaco-list-row", timeout=600000)
@@ -217,10 +284,14 @@ def vscode(lx):
             r["terminal_cmd_s"] = round(time.time() - t4, 2)
         except Exception as e:
             r["error"] = str(e)[:400]
-        pg.screenshot(path=f"vscode-{lx}.png")
+        pg.screenshot(path=f"vscode-{lx}-{port}.png")
         b.close()
     p.kill(); p.wait(); log.close()
     r["log"] = open(f"vscode-{lx}.log").read()[-800:]
+    if port == 8081:
+        disk = [x for x in PROXY_LOG if x[0] == "disk"]; node = [x for x in PROXY_LOG if x[0] == "node"]
+        r["from_disk"] = len(disk); r["disk_bytes"] = sum(x[2] for x in disk); r["to_node"] = len(node)
+        r["node_paths"] = sorted(set(x[1] for x in node))[:40]
     return r
 
 
@@ -237,8 +308,9 @@ def main():
                   f"pauses {r['pauses_over_0_25s']} (total {r['pause_total_s']} s) | typing during stream {r['type_during_stream_s']}", flush=True)
             print("    | " + r["screen"].replace("\n", "\n    | "), flush=True)
     if "vscode" in PARTS:
-        for lx in ("aot", "interp"):
-            r = vscode(lx); results["vscode-" + lx] = r
+        start_proxy()
+        for lx, port in (("aot", 8081), ("aot", 8080)):
+            r = vscode(lx, port); results[f"vscode-{lx}-{port}"] = r
             print(f"== VS Code ({lx}): " + json.dumps({k: v for k, v in r.items() if k != "log"}), flush=True)
             print("    log| " + r.get("log", "").replace("\n", "\n    log| "), flush=True)
     json.dump(results, open("measure-ui.json", "w"), indent=1)
