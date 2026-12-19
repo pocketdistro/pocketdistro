@@ -5,6 +5,7 @@ name: Speed measure
 on:
   push:
     branches: [speed-measure]
+    paths: ['tools/measure-speed.py', '.github/workflows/speed-measure.yml']
   workflow_dispatch:
 
 jobs:

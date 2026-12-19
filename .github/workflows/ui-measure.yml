@@ -1,0 +1,65 @@
+# Interactive speed as a person feels it (tools/measure-ui.py): Claude Code typing and a long
+# streamed answer from a local API stand-in; VS Code (code-server) opened in Chromium.
+name: UI measure
+
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/measure-ui.py', '.github/workflows/ui-measure.yml']
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: "claude vscode (empty: both)"
+        default: ""
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: root
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+      - if: steps.root.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null && sh scripts/make-roots.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: aot-debian
+          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: aot-programs
+          key: aot-programs-${{ hashFiles('lxios/LxTerm/programs.json', 'rootfs-debian.tar.gz', 'tools/aot-build-programs.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+          restore-keys: aot-programs-
+      - name: Interpreters
+        run: |
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile)
+          B="cc -O2 -g -std=c11 -Icore -o"
+          mkdir -p build/pt/o
+          $B build/lxrun-interp tools/lxrun.c $CORE -lm -lpthread
+          names=""
+          for f in aot-debian/aot_*.c aot-programs/aot_*.c; do
+            [ -f "$f" ] || continue; n=$(basename "$f" .c); [ "$n" = aot_table ] && continue
+            cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c "$f" -o build/pt/o/$n.o && names="$names $n"
+          done
+          { echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
+            for n in $names; do echo "extern const struct aoi_aot_lib $n;"; done
+            printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for n in $names; do printf ' &%s,' "$n"; done; echo ' 0 };'
+            echo '#endif'; } > build/pt/table.c
+          $B build/lxrun-aot      -DAOI_AOT              tools/lxrun.c $CORE build/pt/o/*.o build/pt/table.c -lm -lpthread
+          echo "tables:$names"
+      - name: Tools
+        run: |
+          sudo pip3 install --break-system-packages -q pyte playwright
+          sudo python3 -m playwright install --with-deps chromium > /dev/null
+      - name: Measure
+        run: |
+          mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"
+          sudo python3 tools/measure-ui.py "$RUNNER_TEMP/deb" build ${{ inputs.parts }} 2>&1 | tee measure-ui.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: measure-ui, path: "measure-ui.*\nvscode-*" }
