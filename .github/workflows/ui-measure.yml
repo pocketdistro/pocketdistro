@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "claude vscode ext train cstrain apps (empty: train)"
+        description: "claude vscode ext train cstrain apps cli (empty: cstrain)"
         default: ""
 
 jobs:

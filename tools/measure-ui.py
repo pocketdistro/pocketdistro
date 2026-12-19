@@ -17,7 +17,7 @@ import glob, importlib.util, json, os, shutil, statistics, subprocess, sys, thre
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT, BUILD = sys.argv[1], os.path.abspath(sys.argv[2])
-PARTS = set(sys.argv[3:]) or {"cstrain"}
+PARTS = set(sys.argv[3:]) or {"none"}   # (a push only checks the script; runs are dispatched with parts)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.argv = [sys.argv[0], ROOT, os.path.join(BUILD, "lxrun-aot")]
 spec = importlib.util.spec_from_file_location("tp", os.path.join(HERE, "test-programs.py"))
@@ -567,6 +567,89 @@ def apps():
     return out
 
 
+
+# ---- Codex and opencode: tables trained on their start and typing into them ------------------
+
+def elf_of(cmd):
+    """The program's real executable (through links and wrapper scripts: its largest ELF)."""
+    real = os.path.realpath(os.path.join(ROOT, "usr/local/bin", cmd))
+    if not real.startswith(ROOT): real = os.path.join(ROOT, real.lstrip("/"))
+    if open(real, "rb").read(4) == b"\x7fELF": return real
+    best = None
+    for d in glob.glob(os.path.join(ROOT, "opt/pocketdistro/*")):
+        for f in glob.glob(d + "/**/*", recursive=True):
+            try:
+                if os.path.isfile(f) and open(f, "rb").read(4) == b"\x7fELF" and (best is None or os.path.getsize(f) > os.path.getsize(best)): best = f
+            except Exception: pass
+    return best
+
+
+def cli_session(lx, cmd, env):
+    """Start it on the app's terminal, wait for its screen to settle, type a sentence: start and key times."""
+    tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
+    t = tp.Term(["/usr/local/bin/" + cmd], env, "/root/work")
+    sc = Screen(t)
+    r = {"build": lx}
+    t0 = time.time()
+    last = (None, time.time())
+    while time.time() - t0 < 300:
+        s = sc.text()
+        if s != last[0]: last = (s, time.time())
+        elif s.strip() and time.time() - last[1] > 4: break
+        time.sleep(0.2)
+    r["start_s"] = round(last[1] - t0, 1)
+    r["start_screen"] = sc.text()[-600:]
+    typed, lat = "", []
+    for c in "refactor the parser please":
+        typed += c; t.send(c)
+        d = wait_screen(sc, lambda s, want=typed: want in s, 10)
+        lat.append(d if d is not None else 10.0); time.sleep(0.15)
+    r["type_median_s"] = round(statistics.median(lat[1:]), 3); r["type_max_s"] = round(max(lat), 3)
+    r["typed_seen"] = typed in sc.text()
+    t.send("\x03"); time.sleep(1); t.send("\x03"); time.sleep(1); t.send("\x03")
+    for _ in range(60):
+        if not t.alive(): break
+        time.sleep(1)
+    t.close(())
+    return r
+
+
+CLIS = {
+    "codex": ("codex", ["OPENAI_API_KEY=sk-test-" + "x" * 40, "CODEX_HOME=/root/.codex"], ["--version", "--help", "exec --help"]),
+    "opencode": ("opencode", ["OPENCODE_DISABLE_AUTOUPDATE=1"], ["--version", "--help", "models"]),
+}
+
+
+def clis():
+    out = {}
+    os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
+    for pid, (cmd, env, starts) in CLIS.items():
+        r = {}
+        try:
+            tp.install(next(x for x in tp.PROGRAMS if x["id"] == pid))
+            exe = elf_of(cmd); r["binary"] = exe[len(ROOT):] if exe else None
+            if not exe: out[pid] = r; continue
+            prof = os.path.abspath(f"build/{pid}train/prof"); os.makedirs(prof, exist_ok=True)
+            e = " ".join(f"-e {kv}" for kv in env)
+            for k, args in enumerate(starts):
+                sh(f"LXRUN_PROF={prof}/start{k}.prof LXRUN_QUIET=1 timeout 600 {BUILD}/lxrun-interp -e HOME=/root {e} -C /root/work {ROOT} /usr/local/bin/{cmd} {args} < /dev/null > /dev/null 2>&1")
+            r["before"] = cli_session("aot", cmd, env)
+            for k in range(2):
+                os.environ["LXRUN_PROF"] = f"{prof}/use{k}.prof"
+                try: cli_session("interp", cmd, env)
+                except Exception as ex: print("   training run failed:", ex, flush=True)
+                os.environ.pop("LXRUN_PROF", None)
+            r["tables"] = build_tables(exe[len(ROOT):], pid, glob.glob(prof + "/*.prof"))
+            for tag in ("90", "97"):
+                if os.path.exists(os.path.join(BUILD, f"lxrun-{pid}{tag}")):
+                    r["after" + tag] = cli_session(f"{pid}{tag}", cmd, env)
+        except Exception as ex:
+            r["error"] = str(ex)[:300]
+        out[pid] = r
+        print(f"== {pid}: " + json.dumps(r, ensure_ascii=False)[:3000], flush=True)
+    return out
+
+
 def main():
     results = {}
     if "claude" in PARTS:
@@ -592,6 +675,8 @@ def main():
             for rep in range(2):
                 r = vscode(lx); results[f"vscode-{lx}-{rep}"] = r
                 print(f"== VS Code ({lx}#{rep}): " + json.dumps({k: v for k, v in r.items() if k != "log"}), flush=True)
+    if "cli" in PARTS:
+        results["cli"] = clis()
     if "apps" in PARTS:
         a = apps(); results["apps"] = a
         for k, v in a.items(): print(f"== App {k}: " + json.dumps(v, ensure_ascii=False)[:2500], flush=True)
