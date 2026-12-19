@@ -39,10 +39,16 @@ final class Desktop: ObservableObject {
         let m = BrowserModel()
         pages[w.id] = m
         if w.kind == .vscode {
-            if UIDevice.current.userInterfaceIdiom == .phone { m.web.pageZoom = 0.8 }   // (VS Code's own sizes are a computer's)
-            // iOS opens its own picker for a <select>: VS Code's drawn list would show as well
+            // VS Code's sizes are a computer's: on a phone its page is laid out 25% wider and shown
+            // at 80% (its viewport, not the web view's zoom, which left part of the window empty).
+            // iOS opens its own picker for a <select>: VS Code's drawn list would show as well.
+            let scale = UIDevice.current.userInterfaceIdiom == .phone ? "0.8" : "1.0"
             let css = ".monaco-select-box-dropdown-container{display:none!important}"
-            let js = "(function(){var s=document.createElement('style');s.textContent='\(css)';(document.head||document.documentElement).appendChild(s);})();"
+            let js = """
+            (function(){var s=document.createElement('style');s.textContent='\(css)';(document.head||document.documentElement).appendChild(s);
+            var v=document.querySelector('meta[name=viewport]');if(!v){v=document.createElement('meta');v.name='viewport';document.head.appendChild(v);}
+            v.content='width=device-width, initial-scale=\(scale), minimum-scale=\(scale), maximum-scale=\(scale), user-scalable=no';})();
+            """
             m.web.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
         switch w.kind {
@@ -129,6 +135,18 @@ final class Desktop: ObservableObject {
         f.origin.x = max(-f.width + 80, min(f.minX, area.width - 80))
         f.origin.y = max(0, min(f.minY, area.height - 40))
         windows[i].frame = f
+    }
+
+    /// A window let go: against the left or right edge it takes that half, against the top
+    /// the whole desktop (as on a Mac or in Stage Manager); anywhere else it stays there.
+    func drop(_ id: UUID, at point: CGPoint, in area: CGSize, to frame: CGRect) {
+        guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        let x = frame.minX + point.x, y = frame.minY + point.y           // (the finger, on the desktop)
+        let half = CGSize(width: area.width / 2, height: area.height)
+        if x < 24 { windows[i].frame = CGRect(origin: .zero, size: half); return }
+        if x > area.width - 24 { windows[i].frame = CGRect(origin: CGPoint(x: area.width / 2, y: 0), size: half); return }
+        if y < 12 { windows[i].maximized = true; return }
+        move(id, to: frame)
     }
 
     /// A shell window for every open tab (entering the desktop), and none for closed tabs.
@@ -238,7 +256,7 @@ final class VSCode: ObservableObject {
         let file = dir.appendingPathComponent("settings.json")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var settings = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        if FileManager.default.fileExists(atPath: file.path), settings.isEmpty, ((try? Data(contentsOf: file))?.count ?? 0) > 2 { return }   // (comments: leave it alone)
+        let leave = FileManager.default.fileExists(atPath: file.path) && settings.isEmpty && ((try? Data(contentsOf: file))?.count ?? 0) > 2   // (comments: leave it alone)
         let defaults: [String: Any] = [
             "workbench.colorTheme": "Default Dark Modern",
             "chat.disableAIFeatures": true,
@@ -254,7 +272,11 @@ final class VSCode: ObservableObject {
         ]
         var changed = false
         for (k, v) in defaults where settings[k] == nil { settings[k] = v; changed = true }
-        if changed, let d = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: file) }
+        if changed, !leave, let d = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: file) }
+        // also as the machine's settings (the app's own file, below the person's)
+        let machine = Distro.debian.root.appendingPathComponent("root/.local/share/code-server/Machine", isDirectory: true)
+        try? FileManager.default.createDirectory(at: machine, withIntermediateDirectories: true)
+        if let d = try? JSONSerialization.data(withJSONObject: defaults, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: machine.appendingPathComponent("settings.json")) }
     }
     var serverSessionID: String? { serverSession }
 
@@ -504,8 +526,10 @@ struct DesktopWindowView: View {
                 .onChanged { v in if !window.maximized && !desk.compact && !desk.halves { drag = v.translation } }
                 .onEnded { v in
                     if window.maximized || desk.compact || desk.halves { return }
-                    desk.move(window.id, to: window.frame.offsetBy(dx: v.translation.width, dy: v.translation.height))
-                    drag = .zero
+                    withAnimation(.spring(duration: 0.3)) {
+                        desk.drop(window.id, at: v.location, in: area, to: window.frame.offsetBy(dx: v.translation.width, dy: v.translation.height))
+                        drag = .zero
+                    }
                 }
         )
         .onTapGesture(count: 2) { desk.toggleMaximize(window.id) }
