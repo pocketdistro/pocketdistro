@@ -84,6 +84,8 @@ uint8_t *aoi_vm_span(struct aoi_vm *vm, uint64_t addr, uint64_t len, int need, u
 /* Copies across chunks. 1 on success, 0 if any page lacks `need` access. */
 int aoi_vm_read(struct aoi_vm *vm, uint64_t addr, void *dst, uint64_t len, int need);
 int aoi_vm_write(struct aoi_vm *vm, uint64_t addr, const void *src, uint64_t len, int need);
+/* The 16 KiB host page at addr is a file's own page (a shared mapping), not a copy. */
+int aoi_vm_host_shared(const struct aoi_vm *vm, uint64_t addr);
 
 /* Zeroes the mapped pages of a range (madvise DONTNEED). */
 void aoi_vm_zero(struct aoi_vm *vm, uint64_t addr, uint64_t len);

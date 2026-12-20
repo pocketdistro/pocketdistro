@@ -57,6 +57,12 @@ if [ "${2:-}" = net ]; then
     check "apt install python3"    "Setting up python3"    1800 /usr/bin/apt-get install -y --no-install-recommends python3
     check "python3 files"          "python3.13"            30  /bin/sh -c 'ls -la /usr/bin/python3* /usr/bin/*.dpkg-new 2>&1; od -c -N 8 /usr/bin/python3.13'
     check "python3"                "499999500000"          120 /usr/bin/python3 -c 'print(sum(range(10**6)))'
+    # a MAP_SHARED view longer than the file, the file then written with pwrite (bbolt: File Browser)
+    check "mmap sees pwrite"       "b'hello' b'world'"     120 /usr/bin/python3 -c 'import ctypes,os
+l=ctypes.CDLL(None); l.mmap.restype=ctypes.c_void_p; l.mmap.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_long]
+fd=os.open("/tmp/fv",os.O_RDWR|os.O_CREAT|os.O_TRUNC); os.write(fd,b"a"*16384); p=l.mmap(None,65536,1,1,fd,0)
+os.pwrite(fd,b"hello",100); os.pwrite(fd,b"world"*10,20000); os.lseek(fd,0,2); os.write(fd,b"x"*5000)
+print(ctypes.string_at(p+100,5), ctypes.string_at(p+20000,5), ctypes.string_at(p+20050,1))'
     check "apt install git"        "Setting up git"        1800 /usr/bin/apt-get install -y --no-install-recommends git
     check "git"                    "git version"           60  /usr/bin/git --version
     check "apt install procps tmux ssh" "Setting up"       1800 /usr/bin/apt-get install -y --no-install-recommends procps tmux openssh-client ca-certificates

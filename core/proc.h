@@ -157,6 +157,10 @@ struct aoi_proc {
      * the host fd) on msync, munmap and exit; the guest's view is a copy */
     struct { uint64_t addr, len, off; int fd; } shm[32];
     int nshm;
+    /* every MAP_SHARED file mapping (any protection): a write(2) to the file reaches the pages
+     * of it that are copies (not the file's own host pages), as Linux's page cache would (bbolt) */
+    struct { uint64_t addr, len, off, dev, ino; } fview[32];
+    int nfview;
     volatile int stop_request;      /* set from another host thread: aoi_proc_run returns AOI_RUN */
     int one_resched;                /* one-thread build: its last turn ended with every thread waiting */
     unsigned wake_seen;             /* the aoi_wake_seq this process last saw */

@@ -1732,6 +1732,38 @@ static void shm_sync(struct aoi_proc *p, uint64_t a, uint64_t len, int drop)
     p->nshm = j;
 }
 
+/* A write of [off, off+n) to the file host fd: the copied pages of shared mappings of that
+ * file see it (pages that are the file's own host pages see it already). */
+static void fview_refresh(struct aoi_proc *p, int host, uint64_t off, uint64_t n)
+{
+    static _Thread_local uint8_t buf[65536];
+    struct stat st;
+    int i;
+    if (!n || fstat(host, &st)) return;
+    for (i = 0; i < p->nfview; i++) {
+        uint64_t s = p->fview[i].off, e = s + p->fview[i].len, lo = off > s ? off : s, hi = off + n < e ? off + n : e, x;
+        if (lo >= hi || p->fview[i].dev != (uint64_t)st.st_dev || p->fview[i].ino != (uint64_t)st.st_ino) continue;
+        for (x = lo; x < hi; ) {
+            uint64_t a = p->fview[i].addr + (x - s), m = SHARED_PAGE - (a & (SHARED_PAGE - 1));
+            ssize_t g;
+            if (m > hi - x) m = hi - x;
+            if (m > sizeof buf) m = sizeof buf;
+            if (!aoi_vm_host_shared(&p->vm, a) && (g = pread(host, buf, (size_t)m, (off_t)x)) > 0)
+                aoi_vm_write(&p->vm, a, buf, (uint64_t)g, 0);
+            x += m;
+        }
+    }
+}
+
+/* munmap, mremap: views over [a, a+len) are gone (a partly covered one too: no more updates). */
+static void fview_drop(struct aoi_proc *p, uint64_t a, uint64_t len)
+{
+    int i, j;
+    for (i = j = 0; i < p->nfview; i++)
+        if (!(a < p->fview[i].addr + p->fview[i].len && p->fview[i].addr < a + len)) p->fview[j++] = p->fview[i];
+    p->nfview = j;
+}
+
 uint64_t aoi_proc_map_anon(struct aoi_proc *p, uint64_t len, const char *name)
 {
     uint64_t a = aoi_vm_map(&p->vm, 0, up(len, PAGE), AOI_PROT_R | AOI_PROT_W, 0);
@@ -1985,6 +2017,14 @@ static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int 
                 int k;
                 aoi_hle_attach(&p->cpu, a - off);
                 for (k = 0; k < AOI_PROC_THREADS; k++) aoi_hle_attach(&p->th[k].cpu, a - off);
+            }
+        }
+        if ((flags & 3) == 1 && f->kind == AOI_FD_FILE) {          /* MAP_SHARED: writes to the file reach it */
+            fview_drop(p, a, up(len, PAGE));
+            if (p->nfview < (int)(sizeof p->fview / sizeof p->fview[0])) {
+                p->fview[p->nfview].addr = a; p->fview[p->nfview].len = up(len, PAGE); p->fview[p->nfview].off = off;
+                p->fview[p->nfview].dev = (uint64_t)st.st_dev; p->fview[p->nfview].ino = (uint64_t)st.st_ino;
+                p->nfview++;
             }
         }
         if ((flags & 3) == 1 && (prot & 2) && p->nshm < (int)(sizeof p->shm / sizeof p->shm[0])) {   /* MAP_SHARED, writable */
@@ -4759,6 +4799,7 @@ static uint64_t exec_replace(struct aoi_proc *p, struct aoi_cpu *c, struct aoi_p
         f->used = 0; f->dir = NULL; f->req = NULL;
     }
     shm_sync(p, 0, ~0ULL >> 1, 1);                                 /* shared file mappings reach their files */
+    p->nfview = 0;
     aoi_vm_free(&p->vm);
     p->vm = np->vm;
     memset(&np->vm, 0, sizeof np->vm);
@@ -5154,6 +5195,10 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         }
         if (f->host <= 2) fflush(stdout);
         r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, 0, nr == NR_write ? -1 : (int64_t)a3) : 0;
+        if (p->nfview && f->kind == AOI_FD_FILE && !IS_ERR(r) && r) {
+            off_t at = nr == NR_write ? lseek(f->host, 0, SEEK_CUR) - (off_t)r : (off_t)a3;
+            if (at >= 0) fview_refresh(p, f->host, (uint64_t)at, r);
+        }
         if (r == err(L_EAGAIN) && (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_INET) && !f->nonblock)
             r = block_and_retry(p, 1000000);
         break;
@@ -6220,6 +6265,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     case NR_munmap:
         if (p->nshm) shm_sync(p, a0, up(a1, PAGE), 1);
+        if (p->nfview) fview_drop(p, a0, up(a1, PAGE));
         r = (uint64_t)(int64_t)aoi_vm_unmap(&p->vm, a0, a1);
         if (!r) {                                                  /* a shared mapping's pad, around it */
             uint64_t s0 = down(a0, PAGE), e0 = up(a0 + a1, PAGE), x;
@@ -6240,6 +6286,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     case NR_mremap: {                                              /* move-and-copy */
         uint64_t na, keep, prot0;
+        if (p->nfview) fview_drop(p, a0, up(a1 ? a1 : 1, PAGE));
         int fixed = (a3 & 2) != 0;                                 /* MREMAP_FIXED: new address in x4 */
         if (a0 % PAGE || (fixed && (a4 % PAGE || !(a3 & 1)))) { r = err(L_EINVAL); break; }
         if (!mapped(p, a0, a1 ? a1 : 1)) { r = err(L_EFAULT); break; }
