@@ -375,6 +375,12 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             if end < 0 { if b.count - i < 4096 { oscCarry = Array(b[i...]) }; return }
             let body = String(decoding: b[(i + 2)..<end], as: UTF8.self)
             if body.hasPrefix("9;"), !body.hasPrefix("9;4;") { notify(nil, String(body.dropFirst(2))) }   // (9;4: progress, not a note)
+            else if body == "777;pbpaste" {                                       // pbpaste: the clipboard as one line of base64
+                DispatchQueue.main.async { [weak self] in
+                    let text = UIPasteboard.general.string ?? ""
+                    self?.sendKeys(Array((Data(text.utf8).base64EncodedString() + "\r").utf8))
+                }
+            }
             else if body.hasPrefix("777;open;") { let link = String(body.dropFirst(9)); DispatchQueue.main.async { Session.openLink(link) } }   // xdg-open
             else if body.hasPrefix("777;notify;") {
                 let f = body.dropFirst(11).split(separator: ";", maxSplits: 1).map(String.init)
