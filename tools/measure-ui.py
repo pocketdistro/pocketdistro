@@ -426,16 +426,31 @@ def sh(cmd, **k):
     return subprocess.run(cmd, shell=True, **k)
 
 
+def _close_gently(self, keys=("\x03", "\x03", "\x04")):
+    for k in keys:
+        if not self.alive(): break
+        self.send(k); time.sleep(1)
+    if self.alive():
+        self.p.terminate()                                     # (lxrun writes its profile on SIGTERM)
+        try: self.p.wait(30)
+        except Exception: self.p.kill()
+    try: self.p.wait(10)
+    except Exception: pass
+
+
 def train():
+    tp.Term.close = _close_gently
     r = {}
     real = os.path.realpath(os.path.join(ROOT, "usr/local/bin/claude"))
     if not real.startswith(ROOT): real = os.path.join(ROOT, real.lstrip("/"))
     r["binary"] = real[len(ROOT):]
     prof = os.path.abspath("build/train/prof"); os.makedirs(prof, exist_ok=True)
     # what the app's tables train on today: its start and short commands
+    exe = elf_of("claude")                                    # (/usr/local/bin/claude is Programs' wrapper script)
+    if exe: real = exe; r["binary"] = exe[len(ROOT):]
     for k, args in enumerate(["--version", "--help", "-p hi", "doctor", "-p hi"]):
         q = sh(f"LXRUN_PROF={prof}/start{k}.prof timeout 900 {BUILD}/lxrun-interp -e HOME=/root -e DISABLE_AUTOUPDATER=1 "
-               f"-e ANTHROPIC_BASE_URL=http://127.0.0.1:8765 -e ANTHROPIC_API_KEY={KEY} -C /root/work {ROOT} {r['binary']} {args} < /dev/null 2>&1 | tail -3", capture_output=True, text=True)
+               f"-e ANTHROPIC_BASE_URL=http://127.0.0.1:8765 -e ANTHROPIC_API_KEY={KEY} -C /root/work {ROOT} /bin/sh -c 'exec /usr/local/bin/claude {args}' < /dev/null 2>&1 | tail -3", capture_output=True, text=True)
         print("     ->", q.stdout.strip().replace("\n", " | ")[:300], "| prof:", os.path.exists(f"{prof}/start{k}.prof"), flush=True)
     # use: the UI test's session (typing into the prompt, a long streamed answer, typing during it), three times
     for k in range(3):
