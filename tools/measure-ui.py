@@ -756,6 +756,7 @@ def main():
                 print(f"== keys {mode} {lx}: typing idle median {r['type_idle_median_s']} | during stream median {statistics.median(d) if d else None} max {max(d) if d else None} | pauses {r['pause_total_s']} s", flush=True)
         os.environ.pop("AOI_KEY_WAKE", None)
     if "vsix" in PARTS:                                        # the Codex extension: where its 13 min install goes
+        vscode_setup()
         meta = json.load(urllib.request.urlopen("https://open-vsx.org/api/openai/chatgpt/linux-arm64/latest", timeout=60))
         t0 = time.time(); urllib.request.urlretrieve(meta["files"]["download"], os.path.join(ROOT, "tmp/c.vsix"))
         print(f"== vsix download (native) {time.time() - t0:.1f} s, {os.path.getsize(os.path.join(ROOT, 'tmp/c.vsix')) >> 20} MiB", flush=True)
