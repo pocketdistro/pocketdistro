@@ -214,6 +214,8 @@ struct Distro: Identifiable, Hashable {
         let pathText = "# Pocket Distro: programs installed for this user (claude install, pip --user) are found at once\n"
             + "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) PATH=\"$HOME/.local/bin:$PATH\"; export PATH ;; esac\n"
             + "[ -n \"$BROWSER\" ] || export BROWSER=/usr/local/bin/xdg-open\n"
+            + "# opencode's background server starts too slowly here for its interface: its own server instead\n"
+            + "opencode() { case \"$1\" in \"\"|-c|--continue|-s|--session|-p|--prompt|--auto|.|/*|./*) command opencode --standalone \"$@\" ;; *) command opencode \"$@\" ;; esac; }\n"
         if (try? String(contentsOf: pathHook, encoding: .utf8)) != pathText { try? Data(pathText.utf8).write(to: pathHook) }
         nameInHosts(root)
         installFastStart(root)
