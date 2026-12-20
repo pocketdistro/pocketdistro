@@ -168,6 +168,22 @@ struct Distro: Identifiable, Hashable {
             try? fm.removeItem(at: journal)
             try? fm.createSymbolicLink(atPath: journal.path, withDestinationPath: "systemctl")
         }
+        // notify (an iPhone notification), pbcopy (the iPhone's clipboard): through the terminal,
+        // so they work over ssh too; a program of the same name the person put there stays
+        let helpers: [(String, String)] = [
+            ("notify", "#!/bin/sh\n# Pocket Distro: an iPhone notification when the app is in the background. notify \"build done\"\n"
+                + "msg=\"${*:-Done}\"\nprintf '\\033]9;%s\\007' \"$msg\" > /dev/tty 2>/dev/null || printf '\\033]9;%s\\007' \"$msg\"\n"),
+            ("pbcopy", "#!/bin/sh\n# Pocket Distro: standard input to the iPhone's clipboard. echo hi | pbcopy\n"
+                + "d=$(base64 | tr -d '\\n')\nprintf '\\033]52;c;%s\\007' \"$d\" > /dev/tty 2>/dev/null || printf '\\033]52;c;%s\\007' \"$d\"\n"),
+        ]
+        for (name, text) in helpers {
+            let f = bin.appendingPathComponent(name)
+            let old = (try? String(contentsOf: f, encoding: .utf8))
+            if old == nil || (old != text && old!.contains("# Pocket Distro:")) {
+                try? fm.removeItem(at: f)
+                fm.createFile(atPath: f.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o755])
+            }
+        }
         let profile = root.appendingPathComponent("etc/profile.d", isDirectory: true)
         try? fm.createDirectory(at: profile, withIntermediateDirectories: true)
         let hook = profile.appendingPathComponent("lxterm-services.sh")
