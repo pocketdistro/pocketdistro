@@ -97,7 +97,7 @@ final class KeyBar: UIInputView {
 
         addSubview(scroll)
         if stacked {
-            scrollTrailing = trailingAnchor
+            scrollTrailing = safeAreaLayoutGuide.trailingAnchor
             addSubview(shortcutRow)
         }
         addSubview(hide)
@@ -125,16 +125,17 @@ final class KeyBar: UIInputView {
         ])
         scrollTrailing = paste.leadingAnchor
         NSLayoutConstraint.activate([
-            hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            // (the safe area: on its side the Dynamic Island covers the row's ends)
+            hide.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -6),
             hide.centerYAnchor.constraint(equalTo: shortcutRow.centerYAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),
             scroll.topAnchor.constraint(equalTo: topAnchor),
             heightAnchor.constraint(equalToConstant: toolbarHeight),
         ])
         if stacked {
             NSLayoutConstraint.activate([
-                shortcutRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+                shortcutRow.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
                 shortcutRow.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6),
                 shortcutRow.topAnchor.constraint(equalTo: scroll.bottomAnchor),
             ])
