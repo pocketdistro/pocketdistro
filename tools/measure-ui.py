@@ -652,6 +652,10 @@ def xdesk():
     nums = lambda ls: [int(x) for x in ls if x.strip().isdigit()]
     added = (nums(after)[-1] - nums(before)[-1]) if nums(before) and nums(after) else None
     out["install"] = {"s": dt, "added_mib": added}
+    big = lx("dpkg-query -W -f='${Installed-Size} ${Package}\\n' | sort -n | tail -40", 600)[2]
+    print("== xdesk largest packages (KiB):\n    " + "\n    ".join(l for l in big.splitlines() if l[:1].isdigit()), flush=True)
+    why = lx("for p in libllvm19 libllvm20 libllvm18 mesa-libgallium libgl1-mesa-dri; do dpkg -s $p >/dev/null 2>&1 && echo \"$p <- $(apt-cache rdepends --installed $p 2>/dev/null | tail -n +3 | tr '\\n' ' ')\"; done", 600)[2]
+    print("== xdesk why:\n    " + "\n    ".join(l for l in why.splitlines() if "<-" in l), flush=True)
     print(f"== xdesk install: {dt} s, +{added} MiB on disk | {o[-200:]!r}", flush=True)
     for wm, cmd in wms.items():
         r = {}
