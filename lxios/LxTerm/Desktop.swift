@@ -387,6 +387,9 @@ struct DesktopView: View {
                     }
                 }
                 .onChange(of: proxy.size) { _, s in desk.area = s }
+                .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in   // a link to a server in Linux
+                    if let u = n.object as? URL { desk.open(.page(BrowserView.local(u) ?? u)) }
+                }
             }
             .clipped()
             .overlay(alignment: .top) {                            // a new server: a note, opened on a tap
