@@ -616,6 +616,12 @@ def apps():
         "cd /tmp && curl -fsSL -o fb.tgz https://github.com/filebrowser/filebrowser/releases/latest/download/linux-arm64-filebrowser.tar.gz && "
         "tar -xzf fb.tgz filebrowser && mv filebrowser /usr/local/bin/ && /usr/local/bin/filebrowser version",
         "exec /usr/local/bin/filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /root/.filebrowser.db", 8090, "#app, .breadcrumbs, #listing")
+    if "marimo" in PARTS:
+        out["marimo"] = web_app("marimo",
+            "apt-get update -qq && apt-get install -y -qq python3-pip python3-venv > /dev/null && python3 -m venv /opt/mo && "
+            "/opt/mo/bin/pip install -q marimo && /opt/mo/bin/marimo --version",
+            "exec /opt/mo/bin/marimo edit --headless --host 127.0.0.1 --port 2718 --no-token /root",
+            2718, "#root, [data-testid], .marimo, body > div", wait=1800)
     if "jupyter" not in PARTS: return out
     out["jupyterlab"] = web_app("jupyterlab",
         "apt-get update -qq && apt-get install -y -qq python3-pip python3-venv > /dev/null && python3 -m venv /opt/jl && "
