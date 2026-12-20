@@ -2,6 +2,7 @@ import Foundation
 import SwiftTerm
 import UserNotifications
 import UIKit
+import SafariServices
 
 /// One Debian shell: a terminal view (SwiftTerm) on one end, the core's session (a bash on
 /// a pty, in its own thread) on the other. The output of the last minutes is kept, so a
@@ -469,7 +470,20 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     static func openLink(_ link: String) {
         guard let u = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
         if BrowserView.isLocal(u) { NotificationCenter.default.post(name: .lxOpenBrowser, object: u) }   // a server in Debian
-        else { UIApplication.shared.open(u) }
+        else { presentSafari(u) }
+    }
+
+    /// Safari inside the app: Pocket Distro stays on screen, so a sign-in that comes back to a
+    /// server in Linux (Codex's, gh's, on localhost) finds it running; Safari itself would
+    /// send the app to the background, where iOS pauses it.
+    static func presentSafari(_ u: URL) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { UIApplication.shared.open(u); return }
+        while let p = top.presentedViewController { top = p }
+        if top is SFSafariViewController { UIApplication.shared.open(u); return }
+        let vc = SFSafariViewController(url: u)
+        vc.dismissButtonStyle = .close
+        top.present(vc, animated: true)
     }
 }
 
