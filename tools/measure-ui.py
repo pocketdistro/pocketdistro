@@ -703,6 +703,12 @@ def main():
     if "cli" in PARTS:
         results["cli"] = clis()
     if "apps" in PARTS:
+        snippet = ('import ctypes,os\nl=ctypes.CDLL(None); l.mmap.restype=ctypes.c_void_p; l.mmap.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_long]\n'
+                   'fd=os.open("/tmp/fv",os.O_RDWR|os.O_CREAT|os.O_TRUNC); os.write(fd,b"a"*16384); p=l.mmap(None,65536,1,1,fd,0)\n'
+                   'os.pwrite(fd,b"hello",100); os.pwrite(fd,b"world"*10,20000); os.lseek(fd,0,2); os.write(fd,b"x"*5000)\n'
+                   'print(ctypes.string_at(p+100,5), ctypes.string_at(p+20000,5), ctypes.string_at(p+20050,1))\n')
+        q = subprocess.run([os.path.join(BUILD, "lxrun-aot"), ROOT, "/usr/bin/python3", "-c", snippet], capture_output=True, text=True, timeout=300)
+        print("== mmap sees pwrite:", q.stdout.strip(), q.stderr.strip()[-300:], "(expected: b'hello' b'world' b'x')", flush=True)
         a = apps(); results["apps"] = a
         for k, v in a.items(): print(f"== App {k}: " + json.dumps(v, ensure_ascii=False)[:2500], flush=True)
     if "train" in PARTS:
