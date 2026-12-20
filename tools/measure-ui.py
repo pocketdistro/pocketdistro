@@ -110,7 +110,7 @@ def claude(lx):
     t = tp.Term(["/usr/local/bin/claude"], env, "/root/work")
     sc = Screen(t)
     r = {"build": lx}
-    r["ready_s"] = wait_screen(sc, lambda s: "for shortcuts" in s or "Try \"" in s, 300)
+    r["ready_s"] = wait_screen(sc, lambda s: "for shortcuts" in s or "Try \"" in s or "to cycle)" in s, 300)
     first_lat, ft = [], ""                                    # typing the moment it is ready (what a first open feels like)
     for c in "hello there":
         ft += c; t.send(c)
