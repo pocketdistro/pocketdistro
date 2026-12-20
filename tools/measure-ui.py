@@ -765,7 +765,18 @@ def main():
         for b in bins:
             os.chmod(b, 0o755)
             os.makedirs("/tmp/nativehome/.codex", exist_ok=True)
-            for lx in ("native", "aot"):
+            tr = open("trace-appserver.txt", "w")
+            q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-t", "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=tr)
+            q.stdin.write(b'{"method":"initialize","id":0,"params":{"clientInfo":{"name":"pocket-test","title":"t","version":"0.0.1"}}}\n'); q.stdin.flush()
+            time.sleep(45); q.kill(); q.wait(); tr.close()
+            L = open("trace-appserver.txt", errors="replace").read().splitlines()
+            import collections
+            cnt = collections.Counter(" ".join(l.split()[:3]).split("(")[0] for l in L if l.startswith("[sys"))
+            print(f"== app-server trace: {len(L)} lines; top: {cnt.most_common(12)}\n    first 200 after the read of stdin and last 80:", flush=True)
+            k = next((i for i, l in enumerate(L) if " 63(0," in l), 0)
+            print("    " + "\n    ".join(x[:200] for x in L[k:k + 200]) + "\n    ...\n    " + "\n    ".join(x[:200] for x in L[-80:]), flush=True)
+            for lx in ("native",):
                 t0 = time.time()
                 argv = ([b, "app-server"] if lx == "native" else
                         [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"])
