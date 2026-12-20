@@ -11,11 +11,12 @@ struct LxTermApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .onAppear { store.boot() }
+                .onAppear { Diagnostics.shared.start(); store.boot() }
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
                     if p == .active { KeepRunning.shared.back() }
-                    if p == .background { store.saveAll() }
+                    if p == .background { store.saveAll(); Diagnostics.note("to background, footprint \(Diagnostics.footprintMB()) MB") }
+                    if p == .active { Diagnostics.note("active") }
                 }
                 .onOpenURL { url in store.receive(url) }
         }

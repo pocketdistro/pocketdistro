@@ -488,6 +488,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// (a window on the desktop), anything else in Safari.
     static func openLink(_ link: String) {
         guard let u = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
+        Diagnostics.note("open link \(u.host ?? "?")\(u.port.map { ":\($0)" } ?? "") local=\(BrowserView.isLocal(u))")
         if BrowserView.isLocal(u) { NotificationCenter.default.post(name: .lxOpenBrowser, object: u) }   // a server in Debian
         else { presentSafari(u) }
     }

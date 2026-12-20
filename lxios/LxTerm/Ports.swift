@@ -35,6 +35,7 @@ final class Ports: ObservableObject {
         if now != list { list = now }
         let fresh = now.filter { !known.contains($0.port) }
         known = Set(now.map(\.port))
+        for p in fresh { Diagnostics.note("port \(p.port) opened by \(p.program)") }
         if !first, let p = fresh.first { announced = p }
         first = false
     }
