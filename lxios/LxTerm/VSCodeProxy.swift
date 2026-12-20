@@ -47,6 +47,16 @@ final class VSCodeProxy: @unchecked Sendable {
 
     private static let end = Data("\r\n\r\n".utf8)
 
+    /// An Upgrade header (a WebSocket). On bytes: in a Swift String "\r\n" is one character,
+    /// so looking for "\nupgrade:" there never matched, and VS Code's live connection was
+    /// closed like a plain request (the 1006 errors of build 113).
+    static func isUpgrade(_ head: Data) -> Bool {
+        let t = Array(String(decoding: head, as: UTF8.self).lowercased().utf8), k = Array("\nupgrade:".utf8)
+        guard t.count >= k.count else { return false }
+        for i in 0...(t.count - k.count) where t[i] == 0x0a && Array(t[i..<(i + k.count)]) == k { return true }
+        return false
+    }
+
     private func readHead(_ c: NWConnection, _ buffer: Data) {
         if let r = buffer.range(of: VSCodeProxy.end) {
             handle(c, head: buffer[..<r.upperBound], rest: buffer[r.upperBound...])
@@ -77,8 +87,8 @@ final class VSCodeProxy: @unchecked Sendable {
             })
             return
         }
-        VSCodeProxy.log("\(method) \(path.prefix(120)) upgrade=\(text.lowercased().contains("\nupgrade:")) rest=\(rest.count)")
-        forward(c, head: head, rest: rest, upgrade: text.lowercased().contains("\nupgrade:"))
+        VSCodeProxy.log("\(method) \(path.prefix(120)) upgrade=\(VSCodeProxy.isUpgrade(head)) rest=\(rest.count)")
+        forward(c, head: head, rest: rest, upgrade: VSCodeProxy.isUpgrade(head))
     }
 
     /// The request to code-server as it came (one request per connection, so the browser's
