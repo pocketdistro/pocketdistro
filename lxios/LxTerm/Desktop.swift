@@ -198,6 +198,74 @@ final class Desktop: ObservableObject {
         }
     }
 
+    // MARK: workspaces: named layouts ("Work", "School") brought back with one tap
+
+    private static let workspacesKey = "desktopWorkspaces"
+    @Published private(set) var workspaces: [String] = UserDefaults.standard.stringArray(forKey: "desktopWorkspaceNames") ?? []
+
+    private func saved(_ w: Window) -> Saved {
+        let (k, a): (String, String)
+        switch w.kind {
+        case .shell(let id): (k, a) = ("shell", Store.shared?.sessions.first { $0.id == id }?.distro.id ?? id)   // (a shell of this distribution)
+        case .page(let u): (k, a) = ("page", u.absoluteString)
+        case .files(let p): (k, a) = ("files", p)
+        case .editor(let p): (k, a) = ("editor", p)
+        case .vscode: (k, a) = ("vscode", "")
+        }
+        return Saved(kind: k, arg: a, x: w.frame.minX, y: w.frame.minY, w: w.frame.width, h: w.frame.height, min: w.minimized, max: w.maximized)
+    }
+
+    private var workspaceStore: [String: Data] {
+        get { (UserDefaults.standard.dictionary(forKey: Desktop.workspacesKey) as? [String: Data]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Desktop.workspacesKey) }
+    }
+
+    func saveWorkspace(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, let d = try? JSONEncoder().encode(windows.map(saved)) else { return }
+        workspaceStore[n] = d
+        if !workspaces.contains(n) { workspaces.append(n) }
+        UserDefaults.standard.set(workspaces, forKey: "desktopWorkspaceNames")
+    }
+
+    func deleteWorkspace(_ name: String) {
+        workspaceStore[name] = nil
+        workspaces.removeAll { $0 == name }
+        UserDefaults.standard.set(workspaces, forKey: "desktopWorkspaceNames")
+    }
+
+    /// The workspace's windows where they were; other windows are minimized, nothing is closed
+    /// (a shell keeps running). Its shells reuse open tabs of the same distribution first.
+    func openWorkspace(_ name: String, _ store: Store) {
+        guard let d = workspaceStore[name], let list = try? JSONDecoder().decode([Saved].self, from: d) else { return }
+        for i in windows.indices { windows[i].minimized = true }
+        var usedShells = Set<String>()
+        for v in list {
+            var id: UUID?
+            switch v.kind {
+            case "shell":
+                var sid = store.sessions.first(where: { $0.distro.id == v.arg && !usedShells.contains($0.id) })?.id
+                if sid == nil {
+                    store.newSession(DistroManager.shared.installed.first { $0.id == v.arg })
+                    sid = store.current?.id
+                }
+                guard let s = sid else { continue }
+                usedShells.insert(s); open(.shell(s))
+                id = windows.first { $0.kind == .shell(s) }?.id
+            case "page": if let u = URL(string: v.arg) { open(.page(u)); id = windows.last?.id }
+            case "files": open(.files(v.arg)); id = windows.last?.id
+            case "editor": open(.editor(v.arg)); id = windows.last?.id
+            case "vscode": openVSCode(store); id = windows.first { $0.kind == .vscode }?.id
+            default: continue
+            }
+            guard let wid = id, let i = windows.firstIndex(where: { $0.id == wid }) else { continue }
+            var f = CGRect(x: v.x, y: v.y, width: v.w, height: v.h)
+            f.size.width = max(260, min(f.width, area.width)); f.size.height = max(170, min(f.height, area.height))
+            f.origin.x = max(0, min(f.minX, area.width - f.width)); f.origin.y = max(0, min(f.minY, area.height - f.height))
+            windows[i].frame = f; windows[i].minimized = v.min; windows[i].maximized = v.max || area.width < 700
+        }
+    }
+
     /// A shell window for every open tab (entering the desktop), and none for closed tabs.
     func sync(with store: Store) {
         let ids = Set(store.sessions.map(\.id))
@@ -930,10 +998,17 @@ struct Taskbar: View {
     @Binding var showPrograms: Bool
     @Binding var showSettings: Bool
     @State private var showAbout = false
+    @State private var naming = false
+    @State private var workspaceName = ""
 
     var body: some View {
         HStack(spacing: 6) {
             Color.clear.frame(width: 0, height: 0)
+                .alert("Save This Layout", isPresented: $naming) {
+                    TextField("Name, for example Work", text: $workspaceName)
+                    Button("Save") { desk.saveWorkspace(workspaceName); workspaceName = "" }
+                    Button("Cancel", role: .cancel) { workspaceName = "" }
+                } message: { Text("The open windows and where they are. Open it again from Workspaces in the Pocket menu.") }
                 .alert("What Runs Here", isPresented: $showAbout) { Button("OK", role: .cancel) {} } message: {
                     Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.")
                 }
@@ -952,6 +1027,19 @@ struct Taskbar: View {
                         }
                     } label: { Label("Servers", systemImage: "globe") }
                 }
+                Menu {
+                    ForEach(desk.workspaces, id: \.self) { n in
+                        Button { desk.openWorkspace(n, store) } label: { Text(verbatim: n) }
+                    }
+                    Button { naming = true } label: { Label("Save This Layout…", systemImage: "plus.rectangle.on.rectangle") }
+                    if !desk.workspaces.isEmpty {
+                        Menu {
+                            ForEach(desk.workspaces, id: \.self) { n in
+                                Button(role: .destructive) { desk.deleteWorkspace(n) } label: { Text(verbatim: n) }
+                            }
+                        } label: { Label("Delete", systemImage: "trash") }
+                    }
+                } label: { Label("Workspaces", systemImage: "rectangle.3.group") }
                 Divider()
                 Button { showPrograms = true } label: { Label("Programs", systemImage: "shippingbox") }
                 Button { showAbout = true } label: { Label("What Runs Here", systemImage: "info.circle") }
