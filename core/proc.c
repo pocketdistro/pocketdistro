@@ -1375,7 +1375,10 @@ static int schedule(struct aoi_proc *p)
         if (p->wake_seen != aoi_wake_seq) {                        /* keys arrived: retried reads look again now */
             p->wake_seen = aoi_wake_seq;
             for (i = 0; i < AOI_PROC_THREADS; i++)
-                if (p->th[i].state == AOI_T_SLEEP && p->th[i].restart) p->th[i].deadline = now;
+                if (p->th[i].state == AOI_T_SLEEP && p->th[i].restart) {
+                    p->th[i].deadline = now;
+                    p->boost[i >> 6] |= 1ULL << (i & 63);
+                }
         }
         soonest = p->af ? aoi_af_next(p) : 0;
         if (p->itimer_at && (!soonest || p->itimer_at < soonest)) soonest = p->itimer_at;
@@ -1392,7 +1395,15 @@ static int schedule(struct aoi_proc *p)
             if ((t->state == AOI_T_FUTEX || t->state == AOI_T_SLEEP) && t->deadline &&
                 (!soonest || t->deadline < soonest)) soonest = t->deadline;
         }
-        for (k = 1; k <= AOI_PROC_THREADS; k++) {
+        if (p->boost[0] | p->boost[1]) {                           /* a thread keys woke goes first (once) */
+            for (i = 0; i < AOI_PROC_THREADS && next < 0; i++) {
+                if (!(p->boost[i >> 6] & (1ULL << (i & 63)))) continue;
+                if (p->th[i].state == AOI_T_RUN && (!p->vf || i == p->vf->thread)) next = i;
+                if (p->th[i].state != AOI_T_SLEEP) p->boost[i >> 6] &= ~(1ULL << (i & 63));
+            }
+            if (next >= 0) p->boost[next >> 6] &= ~(1ULL << (next & 63));
+        }
+        for (k = 1; k <= AOI_PROC_THREADS && next < 0; k++) {
             i = (p->cur + k) % AOI_PROC_THREADS;
             if (p->vf && i != p->vf->thread) continue;             /* a vfork child runs alone */
             if (p->th[i].state == AOI_T_RUN) { next = i; break; }
