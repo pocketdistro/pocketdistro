@@ -517,9 +517,14 @@ struct DesktopView: View {
                     .transition(.opacity)
                 }
             }
-            if !(keyboardShown && vSize == .compact) {           // on its side with the keyboard up: every point for the windows
-                Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
-            }
+            // on its side with the keyboard up: every point for the windows. Folded away, not removed:
+            // its question boxes (a workspace's name, a server's address) stay open while typing.
+            let folded = keyboardShown && vSize == .compact
+            Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
+                .frame(maxHeight: folded ? 0 : nil)
+                .opacity(folded ? 0 : 1)
+                .clipped()
+                .allowsHitTesting(!folded)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
