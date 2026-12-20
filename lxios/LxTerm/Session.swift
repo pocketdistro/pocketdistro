@@ -62,6 +62,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         tv.addGestureRecognizer(pinch)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshFontSize), name: .lxFontSizeChanged, object: nil)
+        Session.watchKeyboard()                                    // (from the first tab on: showKeyboard knows)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.cancelsTouchesInView = false
         tv.addGestureRecognizer(tap)
