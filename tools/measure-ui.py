@@ -775,32 +775,10 @@ def main():
             time.sleep(90); q.terminate(); q.wait(60)
             rr = subprocess.run(["python3", "tests/linux/prof_resolve.py", "/tmp/as.prof", ROOT, "40"], capture_output=True, text=True)
             print("== app-server profile:\n    " + (rr.stdout + rr.stderr)[-5000:].replace("\n", "\n    "), flush=True)
-            tr = open("trace-appserver.txt", "w")
-            q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-t", "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-e", "RUST_LOG=debug", "-e", "NO_COLOR=1",
-                                  "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=tr, env=dict(os.environ, AOI_TRACE_TIME="1"))
-            q.stdin.write(b'{"method":"initialize","id":0,"params":{"clientInfo":{"name":"pocket-test","title":"t","version":"0.0.1"}}}\n'); q.stdin.flush()
-            time.sleep(150); q.kill(); q.wait(); tr.close()
-            L = open("trace-appserver.txt", errors="replace").read().splitlines()
-            prev, gaps = 0.0, []
-            for i, l in enumerate(L):
-                try: t = float(l.split()[0])
-                except Exception: continue
-                if t - prev > 0.5: gaps.append((round(t - prev, 2), i))
-                prev = t
-            print(f"== app-server timed trace: {len(L)} lines, last stamp {prev}; gaps > 0.5 s: {len(gaps)}", flush=True)
-            for g, i in sorted(gaps, reverse=True)[:8]:
-                print(f"   gap {g} s before line {i}:\n      " + "\n      ".join(x[:170] for x in L[max(0, i - 12):i + 4]), flush=True)
-            # time per 10 s window: how many syscalls
-            w = {}
-            for l in L:
-                try: w[int(float(l.split()[0]) // 10)] = w.get(int(float(l.split()[0]) // 10), 0) + 1
-                except Exception: pass
-            print("   syscalls per 10 s:", sorted(w.items()), flush=True)
-            for lx in ():
+            for lx in ("native", "aot", "interp"):
                 t0 = time.time()
                 argv = ([b, "app-server"] if lx == "native" else
-                        [os.path.join(BUILD, "lxrun-aot"), "-e", "RUST_LOG=debug", "-e", "NO_COLOR=1"] + ["-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"])
+                        [os.path.join(BUILD, "lxrun-" + lx), "-e", "RUST_LOG=info", "-e", "NO_COLOR=1"] + ["-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"])
                 q = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      env=dict(os.environ, HOME="/tmp/nativehome", CODEX_HOME="/tmp/nativehome/.codex", RUST_LOG="debug", NO_COLOR="1") if lx == "native" else
                                          dict(os.environ, AOI_NO_ET="1") if lx == "aot-noet" else None)
