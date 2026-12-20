@@ -6338,6 +6338,72 @@
         }
       }
     },
+    "Also as a VS Code extension": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code eklentisi olarak da kur"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时安装 VS Code 扩展"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同時安裝 VS Code 擴充功能"
+          }
+        }
+      }
+    },
+    "VS Code extension · comes with the Desktop": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code eklentisi · Masaüstüyle gelir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 扩展 · 随桌面提供"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 擴充功能 · 隨桌面提供"
+          }
+        }
+      }
+    },
+    "The VS Code extension is installing in a new tab.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code eklentisi yeni bir sekmede kuruluyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 扩展正在新标签页中安装。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 擴充功能正在新分頁中安裝。"
+          }
+        }
+      }
+    },
     "Disk usage": {
       "localizations": {
         "tr": {
