@@ -410,6 +410,7 @@ int main(int argc, char **argv)
         }
         aoi_tty_new(tty_out, NULL, cols, rows);
         aoi_proc_attach_tty(&proc);
+        fcntl(0, F_SETFL, fcntl(0, F_GETFL) & ~O_NONBLOCK);    /* (keys_host blocks on it: the guest's stdin is the terminal now) */
         if (getenv("LXRUN_KEYS")) pthread_create(&th, NULL, keys_script, (void *)getenv("LXRUN_KEYS"));
         else pthread_create(&th, NULL, keys_host, NULL);
         pthread_detach(th);
