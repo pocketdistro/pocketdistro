@@ -527,6 +527,32 @@ def build_tables(binary_rel, prefix, profs, covers=("0.90", "0.97")):
     return out
 
 
+def native_ext_install():
+    """The app's own extension install (Programs.swift VSCodeExtensions), replayed."""
+    vscode_setup()
+    import zipfile
+    gdir = "/root/.local/share/code-server/extensions"; hdir = ROOT + gdir; os.makedirs(hdir, exist_ok=True)
+    lst = []
+    for ext in ("openai.chatgpt", "anthropic.claude-code"):
+        ns, nm = ext.split(".")
+        meta = None
+        for path in (f"{ns}/{nm}/linux-arm64/latest", f"{ns}/{nm}/latest"):
+            try: meta = json.load(urllib.request.urlopen("https://open-vsx.org/api/" + path, timeout=60)); break
+            except Exception: pass
+        t0 = time.time(); urllib.request.urlretrieve(meta["files"]["download"], "/tmp/e.vsix"); t1 = time.time()
+        plat = meta.get("targetPlatform"); plat = None if plat in (None, "", "universal") else plat
+        folder = f"{ext}-{meta['version']}" + (f"-{plat}" if plat else "")
+        shutil.rmtree("/tmp/ex", ignore_errors=True); zipfile.ZipFile("/tmp/e.vsix").extractall("/tmp/ex")
+        shutil.rmtree(os.path.join(hdir, folder), ignore_errors=True); shutil.move("/tmp/ex/extension", os.path.join(hdir, folder))
+        for dp, _, fs in os.walk(os.path.join(hdir, folder, "bin")):
+            for f in fs: os.chmod(os.path.join(dp, f), 0o755)
+        lst.append({"identifier": {"id": ext}, "version": meta["version"], "location": {"$mid": 1, "path": gdir + "/" + folder, "scheme": "file"},
+                    "relativeLocation": folder, "metadata": {"installedTimestamp": int(time.time() * 1000), "source": "gallery", "targetPlatform": plat or "undefined",
+                    "pinned": False, "isApplicationScoped": False, "isMachineScoped": False, "isBuiltin": False, "preRelease": False, "updated": False, "private": False}})
+        print(f"== native-style install {ext} {meta['version']} {plat}: download {t1 - t0:.0f} s, unpack {time.time() - t1:.0f} s (python, on the runner)", flush=True)
+    json.dump(lst, open(os.path.join(hdir, "extensions.json"), "w"))
+
+
 def train_vscode():
     prof = os.path.abspath("build/cstrain/prof"); os.makedirs(prof, exist_ok=True)
     for k in range(2):
@@ -755,29 +781,24 @@ def main():
                 d = r["type_during_stream_s"]
                 print(f"== keys {mode} {lx}: typing idle median {r['type_idle_median_s']} | during stream median {statistics.median(d) if d else None} max {max(d) if d else None} | pauses {r['pause_total_s']} s", flush=True)
         os.environ.pop("AOI_KEY_WAKE", None)
-    if "extnative" in PARTS:                                   # the app's own way (Programs.swift VSCodeExtensions), replayed
-        vscode_setup()
-        import zipfile
-        gdir = "/root/.local/share/code-server/extensions"; hdir = ROOT + gdir; os.makedirs(hdir, exist_ok=True)
-        lst = []
-        for ext in ("openai.chatgpt", "anthropic.claude-code"):
-            ns, nm = ext.split(".")
-            meta = None
-            for path in (f"{ns}/{nm}/linux-arm64/latest", f"{ns}/{nm}/latest"):
-                try: meta = json.load(urllib.request.urlopen("https://open-vsx.org/api/" + path, timeout=60)); break
-                except Exception: pass
-            t0 = time.time(); urllib.request.urlretrieve(meta["files"]["download"], "/tmp/e.vsix"); t1 = time.time()
-            plat = meta.get("targetPlatform"); plat = None if plat in (None, "", "universal") else plat
-            folder = f"{ext}-{meta['version']}" + (f"-{plat}" if plat else "")
-            shutil.rmtree("/tmp/ex", ignore_errors=True); zipfile.ZipFile("/tmp/e.vsix").extractall("/tmp/ex")
-            shutil.rmtree(os.path.join(hdir, folder), ignore_errors=True); shutil.move("/tmp/ex/extension", os.path.join(hdir, folder))
-            for dp, _, fs in os.walk(os.path.join(hdir, folder, "bin")):
-                for f in fs: os.chmod(os.path.join(dp, f), 0o755)
-            lst.append({"identifier": {"id": ext}, "version": meta["version"], "location": {"$mid": 1, "path": gdir + "/" + folder, "scheme": "file"},
-                        "relativeLocation": folder, "metadata": {"installedTimestamp": int(time.time() * 1000), "source": "gallery", "targetPlatform": plat or "undefined",
-                        "pinned": False, "isApplicationScoped": False, "isMachineScoped": False, "isBuiltin": False, "preRelease": False, "updated": False, "private": False}})
-            print(f"== native-style install {ext} {meta['version']} {plat}: download {t1 - t0:.0f} s, unpack {time.time() - t1:.0f} s (python, on the runner)", flush=True)
-        json.dump(lst, open(os.path.join(hdir, "extensions.json"), "w"))
+    if "exttrain" in PARTS:                                    # code-server's Node trained on the extension panels too
+        native_ext_install()
+        prof = os.path.abspath("build/exttrain"); os.makedirs(prof, exist_ok=True)
+        for k in range(2):
+            os.environ["LXRUN_PROF"] = f"{prof}/ext{k}.prof"
+            try: extensions("interp")
+            except Exception as e: print("   training run failed:", e, flush=True)
+            os.environ.pop("LXRUN_PROF", None)
+        profs = glob.glob(prof + "/*.prof")
+        print("   profiles:", [(os.path.basename(f), os.path.getsize(f)) for f in profs], flush=True)
+        tb = build_tables("/opt/pocketdistro/code-server/lib/node", "csx", profs, covers=("0.97",))
+        print("== exttrain tables:", tb, flush=True)
+        for lx in ("aot", "csx97", "aot", "csx97"):
+            if not os.path.exists(os.path.join(BUILD, "lxrun-" + lx)): continue
+            r = extensions(lx)
+            print(f"== exttrain {lx}:", {k: r.get(k) for k in ("workbench_s", "claude_panel_s", "claude_answer_s", "codex_panel_s", "error")}, flush=True)
+    if "extnative" in PARTS:
+        native_ext_install()
         q = subprocess.run([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", "-C", "/root", ROOT, "/bin/sh", "/opt/pocketdistro/code-server/bin/code-server", "--list-extensions", "--show-versions"],
                            capture_output=True, text=True, timeout=1200)
         print("== code-server --list-extensions:", " | ".join(l for l in (q.stdout + q.stderr).splitlines() if "@" in l and "aoi" not in l)[-500:], flush=True)
