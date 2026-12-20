@@ -92,7 +92,7 @@ jobs:
   aot-programs:                   # Programs' pinned builds (Claude Code) translated ahead of time, -Os
     needs: [roots]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 150
     continue-on-error: true       # (without tables they run interpreted, as before)
     steps:
       - uses: actions/checkout@v4
@@ -102,12 +102,14 @@ jobs:
         id: cache
         with:
           path: aot-programs
-          key: aot-programs-${{ hashFiles('lxios/LxTerm/programs.json', 'rootfs-debian.tar.gz', 'tools/aot-build-programs.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+          key: aot-programs-${{ hashFiles('lxios/LxTerm/programs.json', 'rootfs-debian.tar.gz', 'tools/aot-build-programs.sh', 'tools/aot-build-codeserver.sh', 'tools/aot-train-codeserver.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bc > /dev/null
           mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
           sudo sh tools/aot-build-programs.sh "$RUNNER_TEMP/deb" aot-programs
+          # code-server's Node (VS Code on the desktop): its own tables, if they check out
+          sudo sh tools/aot-build-codeserver.sh "$RUNNER_TEMP/deb" aot-cs && sudo cp aot-cs/aot_*.c aot-programs/ || echo "no code-server tables"
       - uses: actions/upload-artifact@v4
         with: { name: aot-programs, path: aot-programs, retention-days: 7 }
 
