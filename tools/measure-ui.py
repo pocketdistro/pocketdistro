@@ -765,6 +765,13 @@ def main():
         for b in bins:
             os.chmod(b, 0o755)
             os.makedirs("/tmp/nativehome/.codex", exist_ok=True)
+            # where its time goes: a profile of 90 s (written on SIGTERM), resolved to functions
+            q = subprocess.Popen([os.path.join(BUILD, "lxrun-interp"), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=dict(os.environ, LXRUN_PROF="/tmp/as.prof"))
+            q.stdin.write(b'{"method":"initialize","id":0,"params":{"clientInfo":{"name":"pocket-test","title":"t","version":"0.0.1"}}}\n'); q.stdin.flush()
+            time.sleep(90); q.terminate(); q.wait(60)
+            rr = subprocess.run(["python3", "tests/linux/prof_resolve.py", "/tmp/as.prof", ROOT, "40"], capture_output=True, text=True)
+            print("== app-server profile:\n    " + (rr.stdout + rr.stderr)[-5000:].replace("\n", "\n    "), flush=True)
             tr = open("trace-appserver.txt", "w")
             q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-t", "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=tr)
