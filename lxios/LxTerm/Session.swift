@@ -396,7 +396,11 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         guard !text.isEmpty else { return }
         DispatchQueue.main.async { [weak self] in
             let title = heading ?? self?.title ?? ""
-            if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success); return }
+            if UIApplication.shared.applicationState == .active {      // (asked here, on screen: in the background iOS cannot ask)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+                return
+            }
             let c = UNMutableNotificationContent()
             c.title = title.isEmpty ? "Pocket Distro" : title
             c.body = String(text.prefix(300))

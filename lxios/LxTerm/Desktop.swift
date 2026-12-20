@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 import WebKit
 
 /// Pocket Distro Desktop (Pro): the app's own desktop, drawn by the app (not a Linux desktop
@@ -223,6 +224,9 @@ final class Desktop: ObservableObject {
         }
         store.run(l.command, in: d)
         if let s = store.current { open(.shell(s.id)); focusShell() }
+        if ["claude", "codex", "opencode", "gemini"].contains(l.id) {    // a note when it waits for you in the background
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
     }
 
     /// A new shell (a new tab) in its own window.
