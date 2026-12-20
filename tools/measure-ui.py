@@ -334,7 +334,8 @@ def command(pg, name):
 
 
 def extensions(lx):
-    r = {"build": lx}
+    r = {"build": lx, "noet": "noet" in PARTS}
+    if "noet" in PARTS: os.environ["AOI_NO_ET"] = "1"
     vscode_setup()
     cs = "/opt/pocketdistro/code-server/bin/code-server"
     env = ["-e", "HOME=/root", "-e", "LANG=C.UTF-8"]
@@ -412,6 +413,8 @@ def extensions(lx):
         b.close()
     p.kill(); p.wait(); log.close()
     r["log"] = open(f"ext-{lx}.log").read()[-1500:]
+    print("   logs:", subprocess.run(f"find {ROOT}/root/.local/share/code-server/logs -type f | head -30; tail -c 3000 $(find {ROOT}/root/.local/share/code-server/logs -name 'remoteexthost.log' | head -1)",
+                                   shell=True, capture_output=True, text=True).stdout[-4000:], flush=True)
     exthost = subprocess.run(f"find {ROOT}/root/.local/share/code-server/logs -name '*.log' | xargs grep -ihE 'error|fail|claude|codex' | tail -40",
                              shell=True, capture_output=True, text=True).stdout
     r["exthost"] = exthost[-4000:]
