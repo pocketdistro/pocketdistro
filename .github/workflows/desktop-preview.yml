@@ -5,7 +5,7 @@ name: Desktop preview
 on:
   push:
     branches: [desktop]
-    paths-ignore: ['**.md', 'tools/**', 'tests/**']
+    paths-ignore: ['**.md', 'tools/**', 'tests/**', '.github/workflows/proxy-test.yml', '.github/workflows/ui-measure.yml']
   workflow_dispatch:
 
 concurrency:
