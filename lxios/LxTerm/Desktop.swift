@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
@@ -1038,6 +1039,47 @@ struct Taskbar: View {
     @State private var serverAddress = ""
     @ObservedObject private var ssh = SSHServers.shared
 
+    // Home folder backup: /root as one .tar.gz, saved where you choose (iCloud Drive, Files…);
+    // caches and VS Code's extensions are left out (they come back by themselves).
+    @State private var restoring = false
+    @State private var restoreReady = false
+    @State private var backupFailed = false
+
+    private func backUp() {
+        guard let d = Distro.preferred else { return }
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd-HHmm"
+        let name = "pocketdistro-home-\(f.string(from: Date())).tar.gz"
+        let done = d.root.appendingPathComponent("tmp/" + name)
+        runInWindow("echo 'Backing up the home folder…'; cd / && tar czf /tmp/\(name).part --exclude=root/.cache --exclude=root/.npm "
+                    + "--exclude=root/.local/share/code-server/extensions --exclude=root/.bun/install/cache root && mv /tmp/\(name).part /tmp/\(name) "
+                    + "&& echo \"Done: $(du -h /tmp/\(name) | cut -f1). Choose where to save it.\"")
+        Task { @MainActor in
+            for _ in 0..<3600 {
+                if FileManager.default.fileExists(atPath: done.path) { share(done); return }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func share(_ url: URL) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let p = top.presentedViewController { top = p }
+        let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url) }
+        vc.popoverPresentationController?.sourceView = top.view
+        vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
+        top.present(vc, animated: true)
+    }
+
+    private func picked(_ r: Result<URL, Error>) {
+        guard case .success(let u) = r, let d = Distro.preferred else { backupFailed = true; return }
+        let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
+        let dst = d.root.appendingPathComponent("tmp/pocketdistro-restore.tar.gz")
+        try? FileManager.default.removeItem(at: dst)
+        do { try FileManager.default.copyItem(at: u, to: dst); restoreReady = true } catch { backupFailed = true }
+    }
+
     private func runInWindow(_ command: String) {
         guard let d = Distro.preferred else { return }
         store.run(command, in: d)
@@ -1053,6 +1095,14 @@ struct Taskbar: View {
                     Button("Save") { desk.saveWorkspace(workspaceName); workspaceName = "" }
                     Button("Cancel", role: .cancel) { workspaceName = "" }
                 } message: { Text("The open windows and where they are. Open it again from Workspaces in the Pocket menu.") }
+                .fileImporter(isPresented: $restoring, allowedContentTypes: [.gzip, .data]) { picked($0) }
+                .alert("Restore the Home Folder?", isPresented: $restoreReady) {
+                    Button("Restore", role: .destructive) {
+                        runInWindow("cd / && tar xzf /tmp/pocketdistro-restore.tar.gz && rm -f /tmp/pocketdistro-restore.tar.gz && echo 'The home folder is restored.'")
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("Files from the backup replace the ones with the same name in /root. Other files stay.") }
+                .alert("The backup could not be read.", isPresented: $backupFailed) { Button("OK", role: .cancel) {} }
                 .alert("Add Server", isPresented: $addingServer) {
                     TextField("user@host or user@host:port", text: $serverAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Add") { ssh.add(serverAddress); serverAddress = "" }
@@ -1101,6 +1151,10 @@ struct Taskbar: View {
                         } label: { Label("Delete", systemImage: "trash") }
                     }
                 } label: { Label("SSH", systemImage: "network") }
+                Menu {
+                    Button { backUp() } label: { Label("Back Up the Home Folder", systemImage: "externaldrive.badge.icloud") }
+                    Button { restoring = true } label: { Label("Restore from a Backup…", systemImage: "arrow.counterclockwise") }
+                } label: { Label("Backup", systemImage: "externaldrive.badge.timemachine") }
                 Divider()
                 Button { showPrograms = true } label: { Label("Programs", systemImage: "shippingbox") }
                 Button { showAbout = true } label: { Label("What Runs Here", systemImage: "info.circle") }
