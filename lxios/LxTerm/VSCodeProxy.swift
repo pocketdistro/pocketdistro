@@ -16,6 +16,8 @@ final class VSCodeProxy: @unchecked Sendable {
     private let queue = DispatchQueue(label: "pocketdistro.vscode-proxy", qos: .userInitiated, attributes: .concurrent)
     private let lock = NSLock()
     private(set) var ready = false
+    private static let trace = ProcessInfo.processInfo.environment["VSCODE_PROXY_LOG"] != nil   // (tests/proxy)
+    private static func log(_ s: @autoclosure () -> String) { if trace { print("proxy:", s()); fflush(stdout) } }
 
     /// code-server's folder inside Debian (Programs: /opt/pocketdistro/code-server).
     private var root: URL { Distro.debian.root.appendingPathComponent("opt/pocketdistro/code-server", isDirectory: true).resolvingSymlinksInPath() }
@@ -75,6 +77,7 @@ final class VSCodeProxy: @unchecked Sendable {
             })
             return
         }
+        VSCodeProxy.log("\(method) \(path.prefix(120)) upgrade=\(text.lowercased().contains("\nupgrade:")) rest=\(rest.count)")
         forward(c, head: head, rest: rest, upgrade: text.lowercased().contains("\nupgrade:"))
     }
 
@@ -91,6 +94,7 @@ final class VSCodeProxy: @unchecked Sendable {
         var first = Data(h.utf8); first.append(rest)
         let up = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: VSCodeProxy.upstream)!, using: .tcp)
         up.stateUpdateHandler = { s in
+            if upgrade { VSCodeProxy.log("upstream ws state \(s)") }
             switch s {
             case .failed, .cancelled: c.cancel()
             default: break
@@ -99,18 +103,19 @@ final class VSCodeProxy: @unchecked Sendable {
         up.start(queue: queue)
         up.send(content: first, completion: .contentProcessed { [weak self] e in
             guard let self, e == nil else { c.cancel(); up.cancel(); return }
-            self.pipe(c, up)
-            self.pipe(up, c)
+            self.pipe(c, up, upgrade ? "ws>" : nil)
+            self.pipe(up, c, upgrade ? "ws<" : nil)
         })
     }
 
-    private func pipe(_ from: NWConnection, _ to: NWConnection) {
+    private func pipe(_ from: NWConnection, _ to: NWConnection, _ tag: String? = nil) {
         from.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self] d, _, done, err in
+            if let tag { VSCodeProxy.log("\(tag) \(d?.count ?? 0) bytes done=\(done) err=\(String(describing: err))\(tag == "ws<" && (d?.first == 0x48) ? " " + String(decoding: d!.prefix(80), as: UTF8.self).replacingOccurrences(of: "\r\n", with: " | ") : "")") }
             if let d, !d.isEmpty {
                 to.send(content: d, completion: .contentProcessed { e in
                     if e != nil { from.cancel(); to.cancel(); return }
                     if done { to.send(content: nil, isComplete: true, completion: .contentProcessed { _ in to.cancel() }); from.cancel(); return }
-                    self?.pipe(from, to)
+                    self?.pipe(from, to, tag)
                 })
                 return
             }
@@ -119,7 +124,7 @@ final class VSCodeProxy: @unchecked Sendable {
                 from.cancel()
                 return
             }
-            self?.pipe(from, to)
+            self?.pipe(from, to, tag)
         }
     }
 

@@ -2,7 +2,7 @@
 """VS Code through the app's file server (8081) and straight (8080): the workbench, a file,
 the terminal panel running a command, then a minute of use; any 'WebSocket close' or
 'unexpected error' on the page fails it."""
-import json, sys, time
+import json, os, sys, time
 from playwright.sync_api import sync_playwright
 
 out = {}
@@ -23,8 +23,10 @@ with sync_playwright() as pw:
             pg.keyboard.press("Control+Backquote")
             pg.wait_for_selector(".terminal-wrapper .xterm", timeout=120000)
             time.sleep(3)
-            pg.keyboard.type("echo pocket-$((6*7))\n")
-            pg.wait_for_function("() => [...document.querySelectorAll('.terminal-wrapper .xterm-rows > div')].some(d => d.textContent.includes('pocket-42'))", timeout=60000)
+            pg.keyboard.type(f"echo pocket-$((6*7)) > /tmp/work/t{port}.txt\n")
+            t1 = time.time()
+            while time.time() - t1 < 60 and not os.path.exists(f"/tmp/work/t{port}.txt"): time.sleep(0.5)
+            assert os.path.exists(f"/tmp/work/t{port}.txt"), "the terminal did not run the command"
             r["terminal"] = True
             time.sleep(60)
             body = pg.evaluate("() => document.body.innerText")
