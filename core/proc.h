@@ -160,6 +160,7 @@ struct aoi_proc {
     volatile int stop_request;      /* set from another host thread: aoi_proc_run returns AOI_RUN */
     int one_resched;                /* one-thread build: its last turn ended with every thread waiting */
     unsigned wake_seen;             /* the aoi_wake_seq this process last saw */
+    uint64_t boost[2];              /* threads keys just woke: they run first (typing stays quick under load) */
     uint32_t uid;                   /* getuid & co. and every file's owner: an app's (10100), or root */
     volatile int pause_request;     /* set from another host thread: it waits between time slices */
     char snap_path[AOI_PATH];       /* if set: where the guest's open("/dev/aoi_snapshot") saves a snapshot */

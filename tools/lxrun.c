@@ -295,6 +295,7 @@ static void *keys_host(void *arg)
         ssize_t k = read(0, b, sizeof b);
         if (k <= 0) break;
         aoi_tty_input(aoi_console, b, (size_t)k);
+        if (getenv("AOI_KEY_WAKE")) aoi_wake_seq++;               /* (as the app does: readers look again, first) */
     }
     return NULL;
 }
