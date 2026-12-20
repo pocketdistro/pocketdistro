@@ -384,7 +384,7 @@ struct ProgramsView: View {
                 } footer: {
                     Text("Each program comes unchanged from its project's official site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.")
                 }
-                ForEach(Program.categories, id: \.0) { cat, title in
+                ForEach(Program.categories + (Pro.shared.unlocked ? [("desktop", "For the Desktop")] : []), id: \.0) { cat, title in
                     let list = shown(cat)
                     if !list.isEmpty {
                         Section(title) { ForEach(list) { row($0, d) } }

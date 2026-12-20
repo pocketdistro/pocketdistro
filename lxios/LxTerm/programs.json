@@ -844,6 +844,28 @@
      "treeTop": "code-server-4.151.0-linux-arm64"
     }
    }
+  },
+  {
+   "id": "filebrowser",
+   "name": "File Browser",
+   "category": "desktop",
+   "description": "Your Linux files in a web page: upload, download, edit, share",
+   "homepage": "https://github.com/filebrowser/filebrowser",
+   "tree": false,
+   "variants": {
+    "any": {
+     "version": "2.63.23",
+     "url": "https://github.com/filebrowser/filebrowser/releases/download/v2.63.23/linux-arm64-filebrowser.tar.gz",
+     "sha256": "c55b3450b6ac07ef73b5b49f0b2955a8e755100b71af1df73f9e5d25b12fd27a",
+     "size": 14809727,
+     "format": "tar.gz",
+     "upstreamChecksum": true,
+     "bins": {
+      "filebrowser": "filebrowser"
+     },
+     "treeTop": ""
+    }
+   }
   }
  ]
 }

@@ -202,8 +202,25 @@ final class Desktop: ObservableObject {
     }
 
     /// A terminal program in its own window, started for you (a desktop icon).
+    /// Ports of web programs started from the desktop: their window opens by itself, no note.
+    var webPorts: Set<Int> = []
+
     func launch(_ l: Launcher, _ store: Store) {
         guard let d = Distro.preferred else { return }
+        if let port = l.port {                                     // a web program: its server behind, its page in front
+            let url = Ports.url(port)
+            if Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
+            webPorts.insert(port)
+            store.runInterpreted(l.command, in: d)
+            if let s = store.sessions.last { openBehind(.shell(s.id)) }
+            Task { @MainActor in
+                for _ in 0..<600 {
+                    if Ports.shared.list.contains(where: { $0.port == port }) { self.open(.page(url)); return }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            return
+        }
         store.run(l.command, in: d)
         if let s = store.current { open(.shell(s.id)); focusShell() }
     }
@@ -425,7 +442,7 @@ struct DesktopView: View {
         .onChange(of: store.sessions.map(\.id)) { _, _ in desk.sync(with: store) }
         .onChange(of: ports.announced) { _, p in                 // VS Code's own servers: no note
             guard let p else { return }
-            if p.port == VSCode.port || Int(VSCodeProxy.port) == p.port || VSCode.shared.starting || VSCode.shared.running && p.program.contains("node") {
+            if p.port == VSCode.port || Int(VSCodeProxy.port) == p.port || desk.webPorts.contains(p.port) || VSCode.shared.starting || VSCode.shared.running && p.program.contains("node") {
                 ports.announced = nil
             }
         }
@@ -531,8 +548,14 @@ struct Launcher: Identifiable {
     let name: String
     let symbol: String
     let command: String
+    var port: Int? = nil                                           // a web program: its page opens as a window
+    var bin: String? = nil                                         // (the command it is installed as, if not the first word)
 
     static let known: [Launcher] = [
+        Launcher(id: "filebrowser", name: "File Browser", symbol: "externaldrive.connected.to.line.below",
+                 command: "filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /root/.filebrowser.db", port: 8090, bin: "filebrowser"),
+        Launcher(id: "jupyter", name: "JupyterLab", symbol: "book.pages",
+                 command: "jupyter lab --no-browser --allow-root --ip 127.0.0.1 --port 8888 --IdentityProvider.token= --ServerApp.password= /root", port: 8888, bin: "jupyter-lab"),
         Launcher(id: "claude", name: "Claude Code", symbol: "sparkle", command: "claude"),
         Launcher(id: "codex", name: "Codex", symbol: "brain", command: "codex"),
         Launcher(id: "opencode", name: "opencode", symbol: "curlybraces", command: "opencode"),
@@ -549,7 +572,7 @@ struct Launcher: Identifiable {
         let fm = FileManager.default
         return known.filter { l in
             dirs.contains { d in
-                let p = root.appendingPathComponent(d).appendingPathComponent(l.command).path
+                let p = root.appendingPathComponent(d).appendingPathComponent(l.bin ?? l.command).path
                 return fm.fileExists(atPath: p) || (try? fm.destinationOfSymbolicLink(atPath: p)) != nil
             }
         }
