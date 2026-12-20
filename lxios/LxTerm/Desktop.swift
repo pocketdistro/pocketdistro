@@ -505,6 +505,12 @@ struct DesktopIcons: View {
             icon("shippingbox", "Programs") { showPrograms = true }
             icon("sparkles", "Claude") { desk.open(.page(URL(string: "https://claude.ai/")!)) }
             icon("bubble.left.and.bubble.right", "ChatGPT") { desk.open(.page(URL(string: "https://chatgpt.com/")!)) }
+            Menu {                                                 // programs that live in the browser: full speed, no Linux
+                ForEach(WebApp.all) { a in
+                    Button { desk.open(.page(a.url)) } label: { Label(LocalizedStringKey(stringLiteral: a.name), systemImage: a.symbol) }
+                }
+            } label: { iconLabel("square.grid.2x2", "Web Apps") }
+            .menuStyle(.button).buttonStyle(.plain)
             ForEach(launchers) { l in
                 icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
             }
@@ -519,17 +525,35 @@ struct DesktopIcons: View {
     @ObservedObject private var programs = ProgramManager.shared
 
     private func icon(_ name: String, _ title: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: name).font(.system(size: 26)).foregroundStyle(.white)
-                    .frame(width: 54, height: 54)
-                    .background(RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.12)))
-                Text(title).font(.caption).foregroundStyle(.white).shadow(radius: 2)
-            }
-            .frame(width: 78)
-        }
+        Button(action: action) { iconLabel(name, title) }
         .buttonStyle(.plain)
     }
+
+    private func iconLabel(_ name: String, _ title: LocalizedStringKey) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: name).font(.system(size: 26)).foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .background(RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.12)))
+            Text(title).font(.caption).foregroundStyle(.white).shadow(radius: 2)
+        }
+        .frame(width: 78)
+    }
+}
+
+/// Programs that run in the browser itself (the phone's own engine, its GPU): a page window,
+/// nothing installed. Open source, free, no account needed.
+struct WebApp: Identifiable {
+    let id: String
+    let name: String
+    let symbol: String
+    let url: URL
+
+    static let all: [WebApp] = [
+        WebApp(id: "excalidraw", name: "Excalidraw", symbol: "scribble.variable", url: URL(string: "https://excalidraw.com/")!),
+        WebApp(id: "tldraw", name: "tldraw", symbol: "pencil.tip.crop.circle", url: URL(string: "https://www.tldraw.com/")!),
+        WebApp(id: "drawio", name: "draw.io", symbol: "point.3.connected.trianglepath.dotted", url: URL(string: "https://app.diagrams.net/")!),
+        WebApp(id: "squoosh", name: "Squoosh", symbol: "photo.badge.arrow.down", url: URL(string: "https://squoosh.app/")!),
+    ]
 }
 
 /// The usual view shows tabs: one for the default distribution if the desktop closed them all.
