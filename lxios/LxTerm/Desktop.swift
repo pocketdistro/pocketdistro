@@ -509,7 +509,8 @@ struct DesktopIcons: View {
     @ObservedObject private var desk = Desktop.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // down a column, then the next one (as a Mac's desktop): none fall off the bottom
+        LazyHGrid(rows: [GridItem(.adaptive(minimum: 86), spacing: 10, alignment: .top)], alignment: .top, spacing: 8) {
             icon("terminal", "Terminal") { desk.newShell(store) }
             icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
             icon("folder", "Home") { desk.open(.files("/root")) }
@@ -527,6 +528,7 @@ struct DesktopIcons: View {
             }
         }
         .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { launchers = Launcher.installed() }
         .onChange(of: programs.revision) { _, _ in launchers = Launcher.installed() }
         .onChange(of: store.sessions.count) { _, _ in launchers = Launcher.installed() }   // (installed from a shell)
