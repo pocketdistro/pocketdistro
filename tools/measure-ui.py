@@ -764,15 +764,18 @@ def main():
         os.makedirs(os.path.join(ROOT, "root/.codex"), exist_ok=True)
         for b in bins:
             os.chmod(b, 0o755)
-            for lx in ("aot", "interp"):
+            os.makedirs("/tmp/nativehome/.codex", exist_ok=True)
+            for lx in ("native", "aot"):
                 t0 = time.time()
-                q = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                argv = ([b, "app-server"] if lx == "native" else
+                        [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"])
+                q = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     env=dict(os.environ, HOME="/tmp/nativehome", CODEX_HOME="/tmp/nativehome/.codex", RUST_LOG="info") if lx == "native" else None)
                 q.stdin.write(b'{"method":"initialize","id":0,"params":{"clientInfo":{"name":"pocket-test","title":"t","version":"0.0.1"}}}\n'); q.stdin.flush()
                 line = [None]
                 th = threading.Thread(target=lambda: line.__setitem__(0, q.stdout.readline()), daemon=True); th.start(); th.join(120)
                 dt = time.time() - t0
-                q.kill(); err = q.stderr.read()[-800:] if q.poll() is not None else b""
+                q.kill(); q.wait(); err = q.stderr.read()[-1500:]
                 print(f"== app-server ({lx}): first answer after {dt:.1f} s: {str(line[0])[:300]} | stderr {err!r}", flush=True)
     if "cli" in PARTS or "cliquick" in PARTS:
         if "cliquick" in PARTS: os.environ["CLI_QUICK"] = "1"
