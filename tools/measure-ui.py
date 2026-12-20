@@ -106,11 +106,18 @@ def claude(lx):
                "projects": {"/root/work": {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}},
               open(os.path.join(ROOT, "root/.claude.json"), "w"))
     env = ("ANTHROPIC_BASE_URL=http://127.0.0.1:8765", "ANTHROPIC_API_KEY=" + KEY, "DISABLE_TELEMETRY=1",
-           "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1")
+           "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1") + tuple(os.environ.get("CLAUDE_EXTRA_ENV", "").split())
     t = tp.Term(["/usr/local/bin/claude"], env, "/root/work")
     sc = Screen(t)
     r = {"build": lx}
     r["ready_s"] = wait_screen(sc, lambda s: "for shortcuts" in s or "Try \"" in s, 300)
+    first_lat, ft = [], ""                                    # typing the moment it is ready (what a first open feels like)
+    for c in "hello there":
+        ft += c; t.send(c)
+        d = wait_screen(sc, lambda s, want=ft: want in s, 10)
+        first_lat.append(round(d if d is not None else 10.0, 3)); time.sleep(0.15)
+    r["type_first_s"] = first_lat
+    for _ in ft: t.send("\x7f")
     t.settle(2.0, 60); r["start_screen"] = sc.text()[-900:]
     # typing into an idle prompt: until the typed text shows on the screen
     typed, lat = "", []
@@ -746,6 +753,17 @@ def clis():
 
 def main():
     results = {}
+    if "claudejit" in PARTS:                                   # the first minute: JavaScriptCore's compilers on the one core
+        tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
+        srv = ThreadingHTTPServer(("127.0.0.1", 8765), API)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        for extra in ("", "BUN_JSC_useFTLJIT=0", "BUN_JSC_useDFGJIT=0", "BUN_JSC_useConcurrentJIT=0", "") * 2:
+            os.environ["CLAUDE_EXTRA_ENV"] = extra
+            r = claude("aot")
+            fl = r.get("type_first_s") or [10]
+            print(f"== claudejit [{extra or 'default'}]: ready {r['ready_s']} s | first typing median {statistics.median(fl)} max {max(fl)} {fl} | "
+                  f"idle median {r['type_idle_median_s']} | first word {r['first_word_s']} | pauses total {r['pause_total_s']} | during {r['type_during_stream_s']}", flush=True)
+        os.environ.pop("CLAUDE_EXTRA_ENV", None)
     if "claude" in PARTS:
         tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
         srv = ThreadingHTTPServer(("127.0.0.1", 8765), API)
