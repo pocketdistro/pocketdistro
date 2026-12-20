@@ -419,7 +419,10 @@ def extensions(lx):
             r["error"] = str(e)[:400]
             pg.screenshot(path=f"ext-{lx}-err.png")
         b.close()
-    p.kill(); p.wait(); log.close()
+    p.terminate()                                              # (lxrun writes its profile on SIGTERM)
+    try: p.wait(120)
+    except Exception: p.kill(); p.wait()
+    log.close()
     r["log"] = open(f"ext-{lx}.log").read()[-1500:]
     print("   logs:", subprocess.run(f"find {ROOT}/root/.local/share/code-server/logs -type f | head -30; tail -c 3000 $(find {ROOT}/root/.local/share/code-server/logs -name 'remoteexthost.log' | head -1)",
                                    shell=True, capture_output=True, text=True).stdout[-4000:], flush=True)
