@@ -7,7 +7,7 @@ import SafariServices
 /// One Debian shell: a terminal view (SwiftTerm) on one end, the core's session (a bash on
 /// a pty, in its own thread) on the other. The output of the last minutes is kept, so a
 /// session resumed from its snapshot shows what it showed before.
-final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDelegate {
+final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDelegate, UIGestureRecognizerDelegate {
     let id: String
     /// Runs in the accelerated engine (WebEngine: WebAssembly in WebKit, JIT-compiled) instead
     /// of the interpreter. Its root is the engine's own copy, kept by the engine.
@@ -62,8 +62,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         tv.addGestureRecognizer(pinch)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshFontSize), name: .lxFontSizeChanged, object: nil)
+        Session.watchKeyboard()                                    // (from the first tab on: showKeyboard knows)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.cancelsTouchesInView = false
+        tap.delegate = self                                       // (alongside SwiftTerm's own taps)
         tv.addGestureRecognizer(tap)
         installKeyBar(on: tv)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshKeyBar), name: .lxKeyBarLayoutChanged, object: nil)
@@ -84,9 +86,32 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         installKeyBar(on: view)
     }
 
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
     /// A tap on the terminal brings the keyboard back after it was hidden.
     @objc private func tapped() {
-        if !view.isFirstResponder { _ = view.becomeFirstResponder() }
+        (view as? ShellTerminalView)?.dropSelection()
+        showKeyboard()
+    }
+
+    /// The keyboard for this tab, also when the view still holds the focus but the keyboard
+    /// went away (after Safari's sheet for a sign-in, say): then it is asked for again.
+    func showKeyboard() {
+        Session.watchKeyboard()
+        if view.isFirstResponder {
+            if Session.keyboardVisible { return }
+            _ = view.resignFirstResponder()
+        }
+        _ = view.becomeFirstResponder()
+    }
+
+    nonisolated(unsafe) static var keyboardVisible = false        // (main thread only)
+    nonisolated(unsafe) private static var watching = false
+    static func watchKeyboard() {
+        guard !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { _ in keyboardVisible = true }
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { _ in keyboardVisible = false }
     }
 
     /// The last `n` bytes of output as text (screenshot tour).
@@ -469,6 +494,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// (a window on the desktop), anything else in Safari.
     static func openLink(_ link: String) {
         guard let u = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
+        Diagnostics.note("open link \(u.host ?? "?")\(u.port.map { ":\($0)" } ?? "") local=\(BrowserView.isLocal(u))")
         if BrowserView.isLocal(u) { NotificationCenter.default.post(name: .lxOpenBrowser, object: u) }   // a server in Debian
         else { presentSafari(u) }
     }
@@ -494,8 +520,42 @@ extension Notification.Name {
     static let lxCannotStart = Notification.Name("lxCannotStart")
 }
 
-private final class ShellTerminalView: TerminalView {
+private final class ShellTerminalView: TerminalView, UIGestureRecognizerDelegate {
     private(set) var isPasting = false
+
+    /// SwiftTerm adds a drag of its own once text is selected (Select, Select All, a double
+    /// tap) and keeps it after the selection is gone: every drag then moved the selection,
+    /// or sent arrow keys, instead of scrolling. It now starts only on one of the
+    /// selection's two ends; any other drag scrolls.
+    private weak var selectionDrag: UIPanGestureRecognizer?
+
+    override func addGestureRecognizer(_ g: UIGestureRecognizer) {
+        if let pan = g as? UIPanGestureRecognizer, pan !== panGestureRecognizer, selection?.active == true {
+            selectionDrag = pan
+            pan.delegate = self
+        }
+        super.addGestureRecognizer(g)
+    }
+
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard g === selectionDrag else { return super.gestureRecognizerShouldBegin(g) }
+        guard let sel = selection, sel.active else { return false }
+        let t = getTerminal()
+        guard t.rows > 0, t.cols > 0, bounds.height > 0 else { return false }
+        let cellH = bounds.height / CGFloat(t.rows), cellW = bounds.width / CGFloat(t.cols)
+        let p = g.location(in: self)                              // (content coordinates: rows from the top of the scrollback)
+        let row = Int(p.y / cellH), col = Int(p.x / cellW)
+        func near(_ q: Position) -> Bool { abs(q.row - row) < 2 && abs(q.col - col) < 4 }
+        return near(sel.start) || near(sel.end)
+    }
+
+    /// A tap while text is selected: the selection and its menu go, and the keyboard comes.
+    func dropSelection() {
+        guard selection?.active == true else { return }
+        clearSelection()
+        UIMenuController.shared.hideMenu()
+        setNeedsDisplay()
+    }
 
     override func paste(_ sender: Any?) {
         isPasting = true

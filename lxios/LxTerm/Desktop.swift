@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
@@ -104,7 +105,7 @@ final class Desktop: ObservableObject {
             for t in Store.shared?.sessions ?? [] where t.view.isFirstResponder { _ = t.view.resignFirstResponder() }
             return
         }
-        DispatchQueue.main.async { _ = s.view.becomeFirstResponder() }
+        DispatchQueue.main.async { s.showKeyboard() }
     }
 
     /// A phone held upright: one window at a time, filling the desktop.
@@ -195,6 +196,74 @@ final class Desktop: ObservableObject {
             f.size.width = max(260, min(f.width, area.width)); f.size.height = max(170, min(f.height, area.height))
             f.origin.x = max(0, min(f.minX, area.width - f.width)); f.origin.y = max(0, min(f.minY, area.height - f.height))
             windows.append(Window(kind: kind, frame: f, minimized: v.min, maximized: v.max || area.width < 700))
+        }
+    }
+
+    // MARK: workspaces: named layouts ("Work", "School") brought back with one tap
+
+    private static let workspacesKey = "desktopWorkspaces"
+    @Published private(set) var workspaces: [String] = UserDefaults.standard.stringArray(forKey: "desktopWorkspaceNames") ?? []
+
+    private func saved(_ w: Window) -> Saved {
+        let (k, a): (String, String)
+        switch w.kind {
+        case .shell(let id): (k, a) = ("shell", Store.shared?.sessions.first { $0.id == id }?.distro.id ?? id)   // (a shell of this distribution)
+        case .page(let u): (k, a) = ("page", u.absoluteString)
+        case .files(let p): (k, a) = ("files", p)
+        case .editor(let p): (k, a) = ("editor", p)
+        case .vscode: (k, a) = ("vscode", "")
+        }
+        return Saved(kind: k, arg: a, x: w.frame.minX, y: w.frame.minY, w: w.frame.width, h: w.frame.height, min: w.minimized, max: w.maximized)
+    }
+
+    private var workspaceStore: [String: Data] {
+        get { (UserDefaults.standard.dictionary(forKey: Desktop.workspacesKey) as? [String: Data]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Desktop.workspacesKey) }
+    }
+
+    func saveWorkspace(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, let d = try? JSONEncoder().encode(windows.map(saved)) else { return }
+        workspaceStore[n] = d
+        if !workspaces.contains(n) { workspaces.append(n) }
+        UserDefaults.standard.set(workspaces, forKey: "desktopWorkspaceNames")
+    }
+
+    func deleteWorkspace(_ name: String) {
+        workspaceStore[name] = nil
+        workspaces.removeAll { $0 == name }
+        UserDefaults.standard.set(workspaces, forKey: "desktopWorkspaceNames")
+    }
+
+    /// The workspace's windows where they were; other windows are minimized, nothing is closed
+    /// (a shell keeps running). Its shells reuse open tabs of the same distribution first.
+    func openWorkspace(_ name: String, _ store: Store) {
+        guard let d = workspaceStore[name], let list = try? JSONDecoder().decode([Saved].self, from: d) else { return }
+        for i in windows.indices { windows[i].minimized = true }
+        var usedShells = Set<String>()
+        for v in list {
+            var id: UUID?
+            switch v.kind {
+            case "shell":
+                var sid = store.sessions.first(where: { $0.distro.id == v.arg && !usedShells.contains($0.id) })?.id
+                if sid == nil {
+                    store.newSession(DistroManager.shared.installed.first { $0.id == v.arg })
+                    sid = store.current?.id
+                }
+                guard let s = sid else { continue }
+                usedShells.insert(s); open(.shell(s))
+                id = windows.first { $0.kind == .shell(s) }?.id
+            case "page": if let u = URL(string: v.arg) { open(.page(u)); id = windows.last?.id }
+            case "files": open(.files(v.arg)); id = windows.last?.id
+            case "editor": open(.editor(v.arg)); id = windows.last?.id
+            case "vscode": openVSCode(store); id = windows.first { $0.kind == .vscode }?.id
+            default: continue
+            }
+            guard let wid = id, let i = windows.firstIndex(where: { $0.id == wid }) else { continue }
+            var f = CGRect(x: v.x, y: v.y, width: v.w, height: v.h)
+            f.size.width = max(260, min(f.width, area.width)); f.size.height = max(170, min(f.height, area.height))
+            f.origin.x = max(0, min(f.minX, area.width - f.width)); f.origin.y = max(0, min(f.minY, area.height - f.height))
+            windows[i].frame = f; windows[i].minimized = v.min; windows[i].maximized = v.max || area.width < 700
         }
     }
 
@@ -509,24 +578,18 @@ struct DesktopIcons: View {
     @ObservedObject private var desk = Desktop.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // down a column, then the next one (as a Mac's desktop): none fall off the bottom
+        LazyHGrid(rows: [GridItem(.adaptive(minimum: 86), spacing: 10, alignment: .top)], alignment: .top, spacing: 8) {
             icon("terminal", "Terminal") { desk.newShell(store) }
             icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
             icon("folder", "Home") { desk.open(.files("/root")) }
             icon("shippingbox", "Programs") { showPrograms = true }
-            icon("sparkles", "Claude") { desk.open(.page(URL(string: "https://claude.ai/")!)) }
-            icon("bubble.left.and.bubble.right", "ChatGPT") { desk.open(.page(URL(string: "https://chatgpt.com/")!)) }
-            Menu {                                                 // programs that live in the browser: full speed, no Linux
-                ForEach(WebApp.all) { a in
-                    Button { desk.open(.page(a.url)) } label: { Label(LocalizedStringKey(stringLiteral: a.name), systemImage: a.symbol) }
-                }
-            } label: { iconLabel("square.grid.2x2", "Web Apps") }
-            .menuStyle(.button).buttonStyle(.plain)
             ForEach(launchers) { l in
                 icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
             }
         }
         .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { launchers = Launcher.installed() }
         .onChange(of: programs.revision) { _, _ in launchers = Launcher.installed() }
         .onChange(of: store.sessions.count) { _, _ in launchers = Launcher.installed() }   // (installed from a shell)
@@ -551,22 +614,6 @@ struct DesktopIcons: View {
     }
 }
 
-/// Programs that run in the browser itself (the phone's own engine, its GPU): a page window,
-/// nothing installed. Open source, free, no account needed.
-struct WebApp: Identifiable {
-    let id: String
-    let name: String
-    let symbol: String
-    let url: URL
-
-    static let all: [WebApp] = [
-        WebApp(id: "excalidraw", name: "Excalidraw", symbol: "scribble.variable", url: URL(string: "https://excalidraw.com/")!),
-        WebApp(id: "tldraw", name: "tldraw", symbol: "pencil.tip.crop.circle", url: URL(string: "https://www.tldraw.com/")!),
-        WebApp(id: "drawio", name: "draw.io", symbol: "point.3.connected.trianglepath.dotted", url: URL(string: "https://app.diagrams.net/")!),
-        WebApp(id: "squoosh", name: "Squoosh", symbol: "photo.badge.arrow.down", url: URL(string: "https://squoosh.app/")!),
-    ]
-}
-
 /// The usual view shows tabs: one for the default distribution if the desktop closed them all.
 @MainActor func leaveDesktop(_ store: Store) {
     if store.sessions.isEmpty { store.newSession() }
@@ -584,6 +631,41 @@ struct WebApp: Identifiable {
 }
 
 /// A desktop icon for a terminal program that is installed: it opens in its own window.
+/// Saved SSH servers (user@host or user@host:port): one tap opens a terminal window connected
+/// to it. Only the address is kept here; passwords are typed in the terminal, keys live in
+/// Linux (~/.ssh), made with My SSH Key.
+@MainActor final class SSHServers: ObservableObject {
+    static let shared = SSHServers()
+    @Published private(set) var list: [String] = UserDefaults.standard.stringArray(forKey: "sshServers") ?? []
+
+    /// Letters, digits and . _ - @ : [ ] only (an address, never shell syntax).
+    static func valid(_ s: String) -> Bool {
+        !s.isEmpty && s.count < 200 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-@:[]".contains($0)) } && s.first != "-"
+    }
+
+    func add(_ s: String) {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.valid(t), !list.contains(t) else { return }
+        list.append(t); UserDefaults.standard.set(list, forKey: "sshServers")
+    }
+
+    func remove(_ s: String) { list.removeAll { $0 == s }; UserDefaults.standard.set(list, forKey: "sshServers") }
+
+    private static let client = "command -v ssh >/dev/null 2>&1 || { echo 'Installing the SSH client…'; (apt-get install -y -qq openssh-client || dnf install -y -q openssh-clients || apk add -q openssh-client) >/dev/null 2>&1; }; "
+
+    static func command(_ s: String) -> String {
+        var target = s, port = "22"
+        if let r = s.range(of: #":(\d{1,5})$"#, options: .regularExpression), !s.hasSuffix("]") {
+            port = String(s[r].dropFirst()); target = String(s[..<r.lowerBound])
+        }
+        return client + "exec ssh -o ServerAliveInterval=30 -p \(port) \(target)"
+    }
+
+    static let keyCommand = client + "mkdir -p ~/.ssh && chmod 700 ~/.ssh; [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; "
+        + "echo; echo 'Your public key (add it to ~/.ssh/authorized_keys on the server, or to GitHub):'; echo; cat ~/.ssh/id_ed25519.pub; "
+        + "command -v pbcopy >/dev/null && pbcopy < ~/.ssh/id_ed25519.pub && echo && echo '(copied to the clipboard)'"
+}
+
 struct Launcher: Identifiable {
     let id: String
     let name: String
@@ -670,6 +752,12 @@ struct DesktopWindowView: View {
             Image(systemName: desk.icon(window)).font(.caption).foregroundStyle(.secondary)
             Text(verbatim: desk.title(window, store)).font(.footnote.weight(.semibold)).lineLimit(1)
             Spacer(minLength: 0)
+            if case .shell = window.kind {                         // the keyboard, on purpose (a tap on the title never opens it)
+                Button { desk.focus(window.id) } label: {
+                    Image(systemName: "keyboard").font(.footnote).foregroundStyle(.secondary).frame(width: 34, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel(Text("Show keyboard"))
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: 32)
@@ -946,10 +1034,80 @@ struct Taskbar: View {
     @Binding var showPrograms: Bool
     @Binding var showSettings: Bool
     @State private var showAbout = false
+    @State private var naming = false
+    @State private var addingServer = false
+    @State private var serverAddress = ""
+    @ObservedObject private var ssh = SSHServers.shared
+
+    // Home folder backup: /root as one .tar.gz, saved where you choose (iCloud Drive, Files…);
+    // caches and VS Code's extensions are left out (they come back by themselves).
+    @State private var restoring = false
+    @State private var restoreReady = false
+    @State private var backupFailed = false
+
+    private func backUp() {
+        guard let d = Distro.preferred else { return }
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd-HHmm"
+        let name = "pocketdistro-home-\(f.string(from: Date())).tar.gz"
+        let done = d.root.appendingPathComponent("tmp/" + name)
+        runInWindow("echo 'Backing up the home folder…'; cd / && tar czf /tmp/\(name).part --exclude=root/.cache --exclude=root/.npm "
+                    + "--exclude=root/.local/share/code-server/extensions --exclude=root/.bun/install/cache root && mv /tmp/\(name).part /tmp/\(name) "
+                    + "&& echo \"Done: $(du -h /tmp/\(name) | cut -f1). Choose where to save it.\"")
+        Task { @MainActor in
+            for _ in 0..<3600 {
+                if FileManager.default.fileExists(atPath: done.path) { share(done); return }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func share(_ url: URL) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let p = top.presentedViewController { top = p }
+        let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url) }
+        vc.popoverPresentationController?.sourceView = top.view
+        vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
+        top.present(vc, animated: true)
+    }
+
+    private func picked(_ r: Result<URL, Error>) {
+        guard case .success(let u) = r, let d = Distro.preferred else { backupFailed = true; return }
+        let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
+        let dst = d.root.appendingPathComponent("tmp/pocketdistro-restore.tar.gz")
+        try? FileManager.default.removeItem(at: dst)
+        do { try FileManager.default.copyItem(at: u, to: dst); restoreReady = true } catch { backupFailed = true }
+    }
+
+    private func runInWindow(_ command: String) {
+        guard let d = Distro.preferred else { return }
+        store.run(command, in: d)
+        if let s = store.current { desk.open(.shell(s.id)); desk.focusShell() }
+    }
+    @State private var workspaceName = ""
 
     var body: some View {
         HStack(spacing: 6) {
             Color.clear.frame(width: 0, height: 0)
+                .alert("Save This Layout", isPresented: $naming) {
+                    TextField("Name, for example Work", text: $workspaceName)
+                    Button("Save") { desk.saveWorkspace(workspaceName); workspaceName = "" }
+                    Button("Cancel", role: .cancel) { workspaceName = "" }
+                } message: { Text("The open windows and where they are. Open it again from Workspaces in the Pocket menu.") }
+                .fileImporter(isPresented: $restoring, allowedContentTypes: [.gzip, .data]) { picked($0) }
+                .alert("Restore the Home Folder?", isPresented: $restoreReady) {
+                    Button("Restore", role: .destructive) {
+                        runInWindow("cd / && tar xzf /tmp/pocketdistro-restore.tar.gz && rm -f /tmp/pocketdistro-restore.tar.gz && echo 'The home folder is restored.'")
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("Files from the backup replace the ones with the same name in /root. Other files stay.") }
+                .alert("The backup could not be read.", isPresented: $backupFailed) { Button("OK", role: .cancel) {} }
+                .alert("Add Server", isPresented: $addingServer) {
+                    TextField("user@host or user@host:port", text: $serverAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Add") { ssh.add(serverAddress); serverAddress = "" }
+                    Button("Cancel", role: .cancel) { serverAddress = "" }
+                } message: { Text("It opens in a terminal window. A password is typed there; with My SSH Key on the server, none is needed.") }
                 .alert("What Runs Here", isPresented: $showAbout) { Button("OK", role: .cancel) {} } message: {
                     Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.")
                 }
@@ -968,6 +1126,35 @@ struct Taskbar: View {
                         }
                     } label: { Label("Servers", systemImage: "globe") }
                 }
+                Menu {
+                    ForEach(desk.workspaces, id: \.self) { n in
+                        Button { desk.openWorkspace(n, store) } label: { Text(verbatim: n) }
+                    }
+                    Button { naming = true } label: { Label("Save This Layout…", systemImage: "plus.rectangle.on.rectangle") }
+                    if !desk.workspaces.isEmpty {
+                        Menu {
+                            ForEach(desk.workspaces, id: \.self) { n in
+                                Button(role: .destructive) { desk.deleteWorkspace(n) } label: { Text(verbatim: n) }
+                            }
+                        } label: { Label("Delete", systemImage: "trash") }
+                    }
+                } label: { Label("Workspaces", systemImage: "rectangle.3.group") }
+                Menu {
+                    ForEach(ssh.list, id: \.self) { h in
+                        Button { runInWindow(SSHServers.command(h)) } label: { Label(h, systemImage: "server.rack") }
+                    }
+                    Button { addingServer = true } label: { Label("Add Server…", systemImage: "plus") }
+                    Button { runInWindow(SSHServers.keyCommand) } label: { Label("My SSH Key", systemImage: "key") }
+                    if !ssh.list.isEmpty {
+                        Menu {
+                            ForEach(ssh.list, id: \.self) { h in Button(role: .destructive) { ssh.remove(h) } label: { Text(verbatim: h) } }
+                        } label: { Label("Delete", systemImage: "trash") }
+                    }
+                } label: { Label("SSH", systemImage: "network") }
+                Menu {
+                    Button { backUp() } label: { Label("Back Up the Home Folder", systemImage: "externaldrive.badge.icloud") }
+                    Button { restoring = true } label: { Label("Restore from a Backup…", systemImage: "arrow.counterclockwise") }
+                } label: { Label("Backup", systemImage: "externaldrive.badge.timemachine") }
                 Divider()
                 Button { showPrograms = true } label: { Label("Programs", systemImage: "shippingbox") }
                 Button { showAbout = true } label: { Label("What Runs Here", systemImage: "info.circle") }
