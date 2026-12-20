@@ -228,6 +228,7 @@ T = {
     "micro": dict(ui=dict(argv=["/usr/local/bin/micro", "/tmp/m.txt"], ready=120, keys=["h", "e", "y"], quit=("\x13", "\x11")),
                   after=("cat /tmp/m.txt", r"hey", 60)),
     "code-server": dict(task=("code-server --version", r"\d+\.\d+\.\d+", 900)),
+    "filebrowser": dict(task=("filebrowser version && (filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /tmp/fb.db & sleep 20; curl -fs http://127.0.0.1:8090/ | head -c 300; kill %1)", r"(?i)file ?browser", 300)),
     "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",)),
                    after=("tail -n 30 /tmp/zellij-*/zellij-log/zellij.log 2>&1; ls -la /dev/pts /dev/ptmx 2>&1", r"__show__", 60)),
 }
