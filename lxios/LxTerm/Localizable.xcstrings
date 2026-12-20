@@ -6250,6 +6250,94 @@
         }
       }
     },
+    "What runs in it": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçinde neler çalışır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以运行什么"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以執行什麼"
+          }
+        }
+      }
+    },
+    "Terminal programs and anything with a web page: VS Code, Jupyter, your own sites. Classic Linux graphical apps such as Chrome, Firefox or GIMP do not run.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal programları ve web sayfası olan her şey: VS Code, Jupyter, kendi siteleriniz. Chrome, Firefox veya GIMP gibi klasik Linux grafik uygulamaları çalışmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端程序以及任何带网页界面的程序：VS Code、Jupyter、你自己的网站。Chrome、Firefox、GIMP 等传统 Linux 图形应用无法运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端程式以及任何帶網頁介面的程式：VS Code、Jupyter、你自己的網站。Chrome、Firefox、GIMP 等傳統 Linux 圖形應用程式無法執行。"
+          }
+        }
+      }
+    },
+    "What Runs Here": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burada Neler Çalışır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里可以运行什么"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這裡可以執行什麼"
+          }
+        }
+      }
+    },
+    "Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal programları (Claude Code, Codex, Python, git…) ve web sayfası olan her şey (VS Code, Jupyter, kendi siteleriniz) pencerelerde açılır. Chrome, Firefox veya GIMP gibi klasik Linux grafik uygulamaları bir ekran sunucusu ister ve çalışmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端程序（Claude Code、Codex、Python、git…）以及任何带网页界面的程序（VS Code、Jupyter、你自己的网站）都在窗口中打开。Chrome、Firefox、GIMP 等传统 Linux 图形应用需要显示服务器，无法运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端程式（Claude Code、Codex、Python、git…）以及任何帶網頁介面的程式（VS Code、Jupyter、你自己的網站）都在視窗中開啟。Chrome、Firefox、GIMP 等傳統 Linux 圖形應用程式需要顯示伺服器，無法執行。"
+          }
+        }
+      }
+    },
     "Disk usage": {
       "localizations": {
         "tr": {

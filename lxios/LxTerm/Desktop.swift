@@ -92,7 +92,8 @@ final class Desktop: ObservableObject {
     /// The keyboard follows the front window: its shell takes it; any other window puts it away.
     func focusShell() {
         guard let w = front, case .shell(let id) = w.kind, let s = Store.shared?.sessions.first(where: { $0.id == id }) else {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            // only a terminal gives the keyboard back: a web page (VS Code) keeps the one its tap opened
+            for t in Store.shared?.sessions ?? [] where t.view.isFirstResponder { _ = t.view.resignFirstResponder() }
             return
         }
         DispatchQueue.main.async { _ = s.view.becomeFirstResponder() }
@@ -411,6 +412,8 @@ struct DesktopIcons: View {
             icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
             icon("folder", "Home") { desk.open(.files("/root")) }
             icon("shippingbox", "Programs") { showPrograms = true }
+            icon("sparkles", "Claude") { desk.open(.page(URL(string: "https://claude.ai/")!)) }
+            icon("bubble.left.and.bubble.right", "ChatGPT") { desk.open(.page(URL(string: "https://chatgpt.com/")!)) }
             ForEach(launchers) { l in
                 icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
             }
@@ -520,7 +523,7 @@ struct DesktopWindowView: View {
         .shadow(color: .black.opacity(isFront ? 0.55 : 0.3), radius: isFront ? 18 : 8, y: 6)
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
-        .simultaneousGesture(TapGesture().onEnded { if isFront { desk.focusShell() } else { desk.focus(window.id) } })
+        .simultaneousGesture(TapGesture().onEnded { if !isFront { desk.focus(window.id) } else if case .shell = window.kind { desk.focusShell() } })
     }
 
     private var titleBar: some View {
@@ -807,9 +810,14 @@ struct Taskbar: View {
     @AppStorage("desktop") private var desktopOn = false
     @Binding var showPrograms: Bool
     @Binding var showSettings: Bool
+    @State private var showAbout = false
 
     var body: some View {
         HStack(spacing: 6) {
+            Color.clear.frame(width: 0, height: 0)
+                .alert("What Runs Here", isPresented: $showAbout) { Button("OK", role: .cancel) {} } message: {
+                    Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.")
+                }
             Menu {
                 Section {
                     ForEach(distros.installed) { d in
@@ -827,6 +835,7 @@ struct Taskbar: View {
                 }
                 Divider()
                 Button { showPrograms = true } label: { Label("Programs", systemImage: "shippingbox") }
+                Button { showAbout = true } label: { Label("What Runs Here", systemImage: "info.circle") }
                 Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
                 Button { leaveDesktop(store); desktopOn = false } label: { Label("Leave the Desktop", systemImage: "rectangle.portrait.and.arrow.right") }
             } label: {

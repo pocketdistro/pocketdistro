@@ -129,6 +129,7 @@ struct ProView: View {
                         feature("chevron.left.forwardslash.chevron.right", "VS Code", "The real VS Code editor in a window, with Claude Code in its terminal.")
                         feature("folder", "Files", "Browse your Linux home folder and edit text files in a window.")
                         feature("display", "On a monitor", "Plug in a monitor, keyboard and mouse and work like on a computer.")
+                        feature("info.circle", "What runs in it", "Terminal programs and anything with a web page: VS Code, Jupyter, your own sites. Classic Linux graphical apps such as Chrome, Firefox or GIMP do not run.")
                     }
                     .frame(maxWidth: 460, alignment: .leading)
                 }
