@@ -781,6 +781,45 @@ def main():
                 d = r["type_during_stream_s"]
                 print(f"== keys {mode} {lx}: typing idle median {r['type_idle_median_s']} | during stream median {statistics.median(d) if d else None} max {max(d) if d else None} | pauses {r['pause_total_s']} s", flush=True)
         os.environ.pop("AOI_KEY_WAKE", None)
+    if "claudelogin" in PARTS:                                 # Claude Code's sign-in, "Claude account with subscription", as on the phone
+        open(os.path.join(ROOT, "usr/local/bin/xdg-open"), "w").write(
+            "#!/bin/sh\n# Pocket Distro: a link opened on the iPhone (a server in Linux in the app, anything else in Safari)\n"
+            "case \"$1\" in http://*|https://*) printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
+            "*) echo \"Pocket Distro opens web links (http, https): $1\" >&2; exit 1 ;; esac\n")
+        os.chmod(os.path.join(ROOT, "usr/local/bin/xdg-open"), 0o755)
+        print("== xdg-open:", open(os.path.join(ROOT, "usr/local/bin/xdg-open")).read(), flush=True)
+        for lx in ("aot", "interp"):
+            try: os.remove(os.path.join(ROOT, "root/.claude.json"))
+            except OSError: pass
+            shutil.rmtree(os.path.join(ROOT, "root/.claude"), ignore_errors=True)
+            tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
+            t = tp.Term(["/usr/local/bin/claude"], ("BROWSER=/usr/local/bin/xdg-open", "DISABLE_TELEMETRY=1", "DISABLE_AUTOUPDATER=1"), "/root/work")
+            sc = Screen(t)
+            def answer():
+                seen = 0
+                while t.alive():
+                    with t.lock: b = bytes(t.out[seen:]); n = len(t.out)
+                    if b"\x1b[6n" in b: t.send("\x1b[1;1R")
+                    if b"\x1b[c" in b or b"\x1b[0c" in b: t.send("\x1b[?62;22c")
+                    if b"\x1b]11;?" in b: t.send("\x1b]11;rgb:0000/0000/0000\x1b\\")
+                    if b"\x1b]10;?" in b: t.send("\x1b]10;rgb:ffff/ffff/ffff\x1b\\")
+                    seen = max(seen, n - 8); time.sleep(0.05)
+            threading.Thread(target=answer, daemon=True).start()
+            steps = []
+            t0 = time.time()
+            while time.time() - t0 < 400 and t.alive():
+                st = sc.text()
+                if "subscription" in st.lower():
+                    t.settle(2.0, 30); steps.append(("login screen", round(time.time() - t0, 1), " ".join(sc.text().split())[:400]))
+                    t.send("\r"); break
+                if st.strip(): t.settle(3.0, 60); steps.append(("enter", round(time.time() - t0, 1), " ".join(sc.text().split())[-200:])); t.send("\r")
+                time.sleep(3)
+            time.sleep(40)
+            with t.lock: raw = bytes(t.out)
+            k = raw.find(b"777;open;")
+            print(f"== claudelogin ({lx}): alive {t.alive()}, exit {t.p.poll()}, steps {steps}\n   osc 777 open: {raw[k:k + 160] if k >= 0 else None}\n   screen: " + " ".join(sc.text().split())[:700], flush=True)
+            try: t.close()
+            except Exception: pass
     if "exttrain" in PARTS:                                    # code-server's Node trained on the extension panels too
         native_ext_install()
         prof = os.path.abspath("build/exttrain"); os.makedirs(prof, exist_ok=True)
