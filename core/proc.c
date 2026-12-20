@@ -6075,6 +6075,10 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if ((rc = at_path(p, sx32(a0), a1, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
         r = ((a2 & 0x200) ? rmdir(h) : unlink(h)) ? herr() : 0;   /* AT_REMOVEDIR */
+        if (r == err(L_EPERM) && !(a2 & 0x200)) {                  /* a directory: Linux says EISDIR (Darwin EPERM), */
+            struct stat ds;                                        /* which rm -r style code looks for to rmdir */
+            if (!lstat(h, &ds) && S_ISDIR(ds.st_mode)) r = err(L_EISDIR);   /* instead (opencode's lock directories) */
+        }
         break;
     case NR_renameat: case NR_renameat2: {
         char g2[AOI_PATH], h2[AOI_PATH];
