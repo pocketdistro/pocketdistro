@@ -623,6 +623,66 @@ def apps():
 
 
 
+# ---- a light X desktop: Xvnc + a small window manager + xterm, shown through VNC ------------
+
+def lx(cmd, timeout=1800, build="aot"):
+    t0 = time.time()
+    q = subprocess.run([os.path.join(BUILD, "lxrun-" + build), "-e", "HOME=/root", "-e", "DEBIAN_FRONTEND=noninteractive", ROOT, "/bin/sh", "-c", cmd],
+                       capture_output=True, text=True, timeout=timeout)
+    return round(time.time() - t0, 1), q.returncode, (q.stdout + q.stderr)
+
+
+def xdesk():
+    out = {}
+    wms = {"fluxbox": "fluxbox", "jwm": "jwm", "icewm": "icewm-session"}
+    pk = "tigervnc-standalone-server tigervnc-tools xterm x11-utils x11-apps " + " ".join(k for k in wms) + " fonts-dejavu-core"
+    before = lx("dpkg-query -W -f='${Installed-Size}\\n' | awk '{s+=$1} END {print s}'", 600)[2].strip().splitlines()[-1:]
+    dt, rc, o = lx(f"apt-get update -qq && apt-get install -y -qq --no-install-recommends {pk} > /tmp/xi.log 2>&1; echo rc=$?; tail -5 /tmp/xi.log", 3600)
+    after = lx("dpkg-query -W -f='${Installed-Size}\\n' | awk '{s+=$1} END {print s}'", 600)[2].strip().splitlines()[-1:]
+    try: added = round((int(after[0]) - int(before[0])) / 1024, 1)
+    except Exception: added = None
+    out["install"] = {"s": dt, "out": o[-600:], "added_mib": added}
+    print(f"== xdesk install: {dt} s, +{added} MiB installed | {o[-300:]!r}", flush=True)
+    subprocess.run("pip3 install --break-system-packages -q vncdotool 2>/dev/null || pip3 install -q vncdotool", shell=True)
+    for wm, cmd in wms.items():
+        r = {}
+        script = ("t0=$(date +%s.%N); st() { echo \"T $1 $(awk \"BEGIN{print $(date +%s.%N) - $t0}\")\"; }; "
+                  "rm -rf /tmp/.X1-lock /tmp/.X11-unix/X1; "
+                  "Xtigervnc :1 -geometry 1280x800 -depth 24 -SecurityTypes None -localhost -rfbport 5901 -AlwaysShared > /tmp/xvnc.log 2>&1 & "
+                  "for i in $(seq 600); do xdpyinfo -display :1 > /dev/null 2>&1 && break; sleep 0.2; done; st xserver; "
+                  f"DISPLAY=:1 {cmd} > /tmp/wm.log 2>&1 & "
+                  "for i in $(seq 600); do DISPLAY=:1 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id' && break; sleep 0.2; done; st wm; "
+                  "DISPLAY=:1 xterm -geometry 80x24+40+40 -e sh -c 'echo ready; sleep 600' > /tmp/xt.log 2>&1 & "
+                  "for i in $(seq 600); do xwininfo -display :1 -root -tree 2>/dev/null | grep -qi xterm && break; sleep 0.2; done; st xterm; "
+                  "DISPLAY=:1 xterm -geometry 60x10+500+300 -e sh -c 'sleep 600' > /dev/null 2>&1 & "
+                  "c=$(xwininfo -display :1 -root -tree | grep -ci xterm); for i in $(seq 600); do [ $(xwininfo -display :1 -root -tree 2>/dev/null | grep -ci xterm) -gt $c ] && break; sleep 0.2; done; st xterm2; "
+                  "sleep 400; echo xvnc; tail -5 /tmp/xvnc.log; echo wm; tail -5 /tmp/wm.log")
+        log = open(f"app-xdesk-{wm}.log", "w")
+        p = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", ROOT, "/bin/sh", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        t0 = time.time(); lines = []
+        import threading
+        def rd():
+            for ln in p.stdout: lines.append(ln); log.write(ln); log.flush()
+        th = threading.Thread(target=rd, daemon=True); th.start()
+        while time.time() - t0 < 300 and not any(l.startswith("T xterm2") for l in lines) and p.poll() is None: time.sleep(0.5)
+        for l in lines:
+            if l.startswith("T "): k, v = l.split()[1:3]; r[k + "_s"] = float(v)
+        try:
+            subprocess.run(["vncdo", "-s", "127.0.0.1::5901", "capture", f"app-xdesk-{wm}.png"], timeout=60)
+            r["screenshot"] = os.path.exists(f"app-xdesk-{wm}.png")
+            t1 = time.time()
+            subprocess.run(["vncdo", "-s", "127.0.0.1::5901", "move", "300", "200", "click", "1", "type", "echo hi", "key", "enter", "capture", f"app-xdesk-{wm}-typed.png"], timeout=60)
+            r["type_roundtrip_s"] = round(time.time() - t1, 2)
+        except Exception as e: r["vnc_error"] = str(e)[:200]
+        p.terminate()
+        try: p.wait(30)
+        except Exception: p.kill()
+        r["tail"] = "".join(lines[-12:])[-700:]
+        out[wm] = r
+        print(f"== xdesk {wm}: " + json.dumps(r, ensure_ascii=False)[:1500], flush=True)
+    return out
+
+
 # ---- Codex and opencode: tables trained on their start and typing into them ------------------
 
 def elf_of(cmd):
@@ -922,6 +982,8 @@ def main():
     if "cli" in PARTS or "cliquick" in PARTS:
         if "cliquick" in PARTS: os.environ["CLI_QUICK"] = "1"
         results["cli"] = clis()
+    if "xdesk" in PARTS:
+        results["xdesk"] = xdesk()
     if "apps" in PARTS:
         snippet = ('import ctypes,os\nl=ctypes.CDLL(None); l.mmap.restype=ctypes.c_void_p; l.mmap.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_long]\n'
                    'fd=os.open("/tmp/fv",os.O_RDWR|os.O_CREAT|os.O_TRUNC); os.write(fd,b"a"*16384); p=l.mmap(None,65536,1,1,fd,0)\n'
