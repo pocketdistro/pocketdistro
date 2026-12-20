@@ -2160,6 +2160,7 @@ static uint64_t sys_epoll_ctl(struct aoi_proc *p, struct aoi_proc_fd *f, int op,
             ep->e = ne; ep->cap = nc;
         }
         ep->e[ep->n].fd = fd; ep->e[ep->n].events = u32(ev); ep->e[ep->n].data = u64(ev + 8);
+        ep->e[ep->n].last = 0; ep->e[ep->n].seq = ~0ULL;
         ep->n++;
         return 0;
     case 2:                                                        /* EPOLL_CTL_DEL */
@@ -2169,6 +2170,7 @@ static uint64_t sys_epoll_ctl(struct aoi_proc *p, struct aoi_proc_fd *f, int op,
     case 3:                                                        /* EPOLL_CTL_MOD */
         if (k == ep->n) return err(L_ENOENT);
         ep->e[k].events = u32(ev); ep->e[k].data = u64(ev + 8);
+        ep->e[k].last = 0; ep->e[k].seq = ~0ULL;                 /* (MOD re-arms, as on Linux) */
         return 0;
     default: return err(L_EINVAL);
     }
@@ -2181,6 +2183,11 @@ static uint64_t sys_epoll_pwait(struct aoi_proc *p, struct aoi_proc_fd *f, uint6
     if (max <= 0) return err(L_EINVAL);
     for (k = 0; k < ep->n && n < max; k++) {
         uint32_t r = fd_ready(p, ep->e[k].fd, ep->e[k].events);
+        if (ep->e[k].events & 0x80000000u) {                       /* EPOLLET: only a new edge, or again after */
+            uint32_t now = r;                                      /* the process did I/O (it may have drained */
+            if (ep->e[k].seq == p->io_seq) r &= ~ep->e[k].last;    /* the fd and seen it fill again); a readiness */
+            ep->e[k].last = now; ep->e[k].seq = p->io_seq;         /* that only lasts no longer spins (Bun's loop) */
+        }
         if (r) {
             uint8_t ev[16];
             memset(ev, 0, sizeof ev);
@@ -5098,6 +5105,8 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     struct aoi_proc *p = c->host_ctx;
     uint64_t nr = c->x[8], a0 = c->x[0], a1 = c->x[1], a2 = c->x[2], a3 = c->x[3], a4 = c->x[4],
              a5 = c->x[5], r;
+    if (nr != 113 && nr != 22 && nr != 441 && nr != 98 && nr != 101 && nr != 115 && nr != 124 && nr != 169)
+        p->io_seq++;                                               /* (EPOLLET: see sys_epoll_pwait) */
     char g[AOI_PATH], h[AOI_PATH];
     struct aoi_proc_fd *f;
     struct stat st;

@@ -57,7 +57,9 @@ enum { AOI_FD_FILE = 0, AOI_FD_SOCKET, AOI_FD_LOGD, AOI_FD_UFFD, AOI_FD_PIPE, AO
        AOI_FD_SIGNALFD };           /* Linux mode: signalfd (its mask in count) */
 
 /* An epoll instance: level-triggered interest entries {fd, events, data}. */
-struct aoi_epoll { int refs, n, cap; struct { int fd; uint32_t events; uint64_t data; } *e; };
+/* An epoll interest list. EPOLLET entries keep what they last reported (last) and the
+ * process's io_seq then: reported again only on a new edge or after the process did I/O. */
+struct aoi_epoll { int refs, n, cap; struct { int fd; uint32_t events; uint64_t data; uint32_t last; uint64_t seq; } *e; };
 
 /* A file mapping, kept to name code addresses in diagnostics. */
 struct aoi_proc_map { uint64_t start, len, off; char path[160]; };
@@ -161,6 +163,7 @@ struct aoi_proc {
      * of it that are copies (not the file's own host pages), as Linux's page cache would (bbolt) */
     struct { uint64_t addr, len, off, dev, ino; } fview[32];
     int nfview;
+    uint64_t io_seq;                /* syscalls other than clocks, waits and futexes (EPOLLET) */
     volatile int stop_request;      /* set from another host thread: aoi_proc_run returns AOI_RUN */
     int one_resched;                /* one-thread build: its last turn ended with every thread waiting */
     unsigned wake_seen;             /* the aoi_wake_seq this process last saw */
