@@ -84,12 +84,18 @@ final class Desktop: ObservableObject {
         if let w = windows.popLast() { windows.insert(w, at: 0) }
     }
 
-    func focus(_ id: UUID) {
+    /// To the front. The keyboard comes with it only from a tap in the window's content (or
+    /// when it is up already): a tap on the title bar, its buttons, never opens it.
+    func focus(_ id: UUID, keyboard: Bool = true) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
-        let w = windows.remove(at: i)
-        windows.append(w)
-        focusShell()
+        if i != windows.count - 1 {
+            let w = windows.remove(at: i)
+            windows.append(w)
+        }
+        if keyboard || keyboardUp { focusShell() }
     }
+
+    var keyboardUp: Bool { Store.shared?.sessions.contains { $0.view.isFirstResponder } ?? false }
 
     /// The keyboard follows the front window: its shell takes it; any other window puts it away.
     func focusShell() {
@@ -127,7 +133,7 @@ final class Desktop: ObservableObject {
     func toggleMaximize(_ id: UUID) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
         windows[i].maximized.toggle()
-        focus(id)
+        focus(id, keyboard: false)
     }
 
     func move(_ id: UUID, to frame: CGRect) {
@@ -387,6 +393,8 @@ struct DesktopView: View {
     @State private var showPrograms = false
     @State private var showSettings = false
     @AppStorage("desktopHintShown") private var hintShown = false
+    @State private var keyboardShown = false
+    @Environment(\.verticalSizeClass) private var vSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -441,8 +449,12 @@ struct DesktopView: View {
                     .transition(.opacity)
                 }
             }
-            Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
+            if !(keyboardShown && vSize == .compact) {           // on its side with the keyboard up: every point for the windows
+                Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onChange(of: store.sessions.map(\.id)) { _, _ in desk.sync(with: store) }
@@ -639,6 +651,7 @@ struct DesktopWindowView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black)
+                .simultaneousGesture(TapGesture().onEnded { if !isFront { desk.focus(window.id) } else if case .shell = window.kind { desk.focusShell() } })
         }
         .clipShape(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10))
         .overlay(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
@@ -646,12 +659,11 @@ struct DesktopWindowView: View {
         .shadow(color: .black.opacity(isFront ? 0.55 : 0.3), radius: isFront ? 18 : 8, y: 6)
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
-        .simultaneousGesture(TapGesture().onEnded { if !isFront { desk.focus(window.id) } else if case .shell = window.kind { desk.focusShell() } })
     }
 
     private var titleBar: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 7) {
+            HStack(spacing: 2) {
                 dot(.red, "xmark") { desk.close(window.id) }
                 dot(.yellow, "minus") { desk.minimize(window.id) }
                 dot(.green, window.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { desk.toggleMaximize(window.id) }
@@ -676,13 +688,14 @@ struct DesktopWindowView: View {
                 }
         )
         .onTapGesture(count: 2) { desk.toggleMaximize(window.id) }
+        .onTapGesture { if !isFront { desk.focus(window.id, keyboard: false) } }   // (its buttons take their own taps)
     }
 
     private func dot(_ c: Color, _ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Circle().fill(c.opacity(0.9)).frame(width: 13, height: 13)
                 .overlay(Image(systemName: symbol).font(.system(size: 7, weight: .black)).foregroundStyle(.black.opacity(0.6)))
-                .frame(width: 22, height: 26).contentShape(Rectangle())
+                .frame(width: 28, height: 32).contentShape(Rectangle())   // (a finger's room)
         }
         .buttonStyle(.plain)
     }
