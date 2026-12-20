@@ -281,11 +281,11 @@ final class VSCode: ObservableObject {
     static let extensions: [String: String] = ["claude": "anthropic.claude-code", "codex": "openai.chatgpt"]
     private var pendingExtensions: [String] = []
 
-    /// A program's VS Code extension, installed by code-server in a shell you see
-    /// (VS Code itself first if it is not there yet).
+    /// A program's VS Code extension, unpacked by the app (VSCodeExtensions), VS Code itself
+    /// first if it is not there yet.
     func addExtension(_ ext: String, _ store: Store) {
         if installed {
-            store.runInterpreted("code-server --install-extension \(ext) && echo && echo 'Done: open VS Code on the desktop.'", in: .debian)
+            ProgramManager.shared.installExtension(ext)
         } else {
             if !pendingExtensions.contains(ext) { pendingExtensions.append(ext) }
             install()
@@ -295,9 +295,8 @@ final class VSCode: ObservableObject {
     /// VS Code finished installing: the extensions asked for meanwhile.
     func installedNow(_ store: Store) {
         guard installed, !pendingExtensions.isEmpty else { return }
-        let all = pendingExtensions.map { "code-server --install-extension \($0)" }.joined(separator: " && ")
+        for e in pendingExtensions { ProgramManager.shared.installExtension(e) }
         pendingExtensions = []
-        store.runInterpreted(all + " && echo && echo 'Done: open VS Code on the desktop.'", in: .debian)
     }
 
     @Published var starting = false
