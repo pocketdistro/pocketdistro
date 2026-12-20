@@ -27,7 +27,8 @@ final class Desktop: ObservableObject {
         var maximized = false
     }
 
-    @Published var windows: [Window] = []          // back to front
+    @Published var windows: [Window] = [] { didSet { if restored { saveLayout() } } }   // back to front
+    private var restored = false
     @Published var area = CGSize(width: 1024, height: 700)
     private var pages: [UUID: BrowserModel] = [:]
     private var cascade = 0
@@ -150,9 +151,50 @@ final class Desktop: ObservableObject {
         move(id, to: frame)
     }
 
+    // MARK: the layout kept between launches (windows, where they were, which in front)
+
+    private static let layoutKey = "desktopLayout"
+    private struct Saved: Codable { var kind: String; var arg: String; var x, y, w, h: Double; var min, max: Bool }
+
+    private func saveLayout() {
+        let list: [Saved] = windows.compactMap { w in
+            let (k, a): (String, String)
+            switch w.kind {
+            case .shell(let id): (k, a) = ("shell", id)
+            case .page(let u): (k, a) = ("page", u.absoluteString)
+            case .files(let p): (k, a) = ("files", p)
+            case .editor(let p): (k, a) = ("editor", p)
+            case .vscode: return nil                               // (its server is not running after a launch)
+            }
+            return Saved(kind: k, arg: a, x: w.frame.minX, y: w.frame.minY, w: w.frame.width, h: w.frame.height, min: w.minimized, max: w.maximized)
+        }
+        if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: Desktop.layoutKey) }
+    }
+
+    /// The windows as they were when the app last ran: tabs that are still open, pages, folders, files.
+    private func restoreLayout(_ ids: Set<String>) {
+        guard let d = UserDefaults.standard.data(forKey: Desktop.layoutKey), let list = try? JSONDecoder().decode([Saved].self, from: d) else { return }
+        for v in list {
+            let kind: Kind
+            switch v.kind {
+            case "shell" where ids.contains(v.arg): kind = .shell(v.arg)
+            case "page": guard let u = URL(string: v.arg) else { continue }; kind = .page(u)
+            case "files": kind = .files(v.arg)
+            case "editor": kind = .editor(v.arg)
+            default: continue
+            }
+            guard !windows.contains(where: { $0.kind == kind }) else { continue }
+            var f = CGRect(x: v.x, y: v.y, width: v.w, height: v.h)
+            f.size.width = max(260, min(f.width, area.width)); f.size.height = max(170, min(f.height, area.height))
+            f.origin.x = max(0, min(f.minX, area.width - f.width)); f.origin.y = max(0, min(f.minY, area.height - f.height))
+            windows.append(Window(kind: kind, frame: f, minimized: v.min, maximized: v.max || area.width < 700))
+        }
+    }
+
     /// A shell window for every open tab (entering the desktop), and none for closed tabs.
     func sync(with store: Store) {
         let ids = Set(store.sessions.map(\.id))
+        if !restored { restoreLayout(ids); restored = true }
         windows.removeAll { if case .shell(let id) = $0.kind { return !ids.contains(id) } else { return false } }
         for s in store.sessions where !windows.contains(where: { $0.kind == .shell(s.id) }) {
             open(.shell(s.id))
