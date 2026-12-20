@@ -564,7 +564,9 @@ struct Launcher: Identifiable {
                  command: "jupyter-lab --no-browser --allow-root --ip 127.0.0.1 --port 8888 --IdentityProvider.token= --ServerApp.password= /root", port: 8888, bin: "jupyter-lab"),
         Launcher(id: "claude", name: "Claude Code", symbol: "sparkle", command: "claude"),
         Launcher(id: "codex", name: "Codex", symbol: "brain", command: "codex"),
-        Launcher(id: "opencode", name: "opencode", symbol: "curlybraces", command: "opencode"),
+        // (its background server takes about a minute to start on the interpreter and the
+        // interface gives up first; with its own server it waits, and draws)
+        Launcher(id: "opencode", name: "opencode", symbol: "curlybraces", command: "opencode --standalone", bin: "opencode"),
         Launcher(id: "gemini", name: "Gemini CLI", symbol: "diamond", command: "gemini"),
         Launcher(id: "lazygit", name: "lazygit", symbol: "arrow.triangle.branch", command: "lazygit"),
         Launcher(id: "nvim", name: "Neovim", symbol: "pencil.and.outline", command: "nvim"),
