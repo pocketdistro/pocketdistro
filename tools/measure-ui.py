@@ -610,7 +610,7 @@ def cli_version(lx, cmd):
 def cli_session(lx, cmd, env):
     """Start it on the app's terminal, wait for its screen to settle, type a sentence: start and key times."""
     tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
-    t = tp.Term(["/usr/local/bin/" + cmd], env, "/root/work")
+    t = tp.Term(["/usr/local/bin/" + cmd] + os.environ.get("CLI_ARGS", "").split(), env, "/root/work")
     sc = Screen(t)
     def answer():                                             # (as the app's terminal does: cursor position, device attributes)
         seen = 0
@@ -671,7 +671,7 @@ def clis():
             r["version"] = cli_version("aot", cmd)
             r["before"] = cli_session("aot", cmd, env)
             print(f"== {pid} first look: version {r['version']!r} | alive {r['before'].get('alive')} bytes {r['before'].get('raw_bytes')} tail {r['before'].get('raw_tail')}", flush=True)
-            if os.environ.get("CLI_QUICK") and pid == "opencode":    # its server alone: how long until it answers
+            if os.environ.get("CLI_SERVE") and pid == "opencode":    # its server alone: how long until it answers
                 for sub in ("--help", "serve --help", "attach --help"):
                     q = subprocess.run([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", ROOT, "/bin/sh", "-c", f"/usr/local/bin/opencode {sub} 2>&1 | head -40"],
                                        capture_output=True, text=True, timeout=300)
@@ -685,6 +685,10 @@ def clis():
                 print(f"== opencode serve: answers {up} after {time.time() - t0:.1f} s, alive {q.poll() is None}", flush=True)
                 q.terminate(); lg.close()
                 print("    serve log: " + open("trace-opencode-serve.txt", errors="replace").read()[-1500:].replace("\n", "\n    "), flush=True)
+            if os.environ.get("CLI_QUICK") and pid == "opencode":
+                os.environ["CLI_ARGS"] = "--standalone"
+                rs = cli_session("aot", cmd, env); os.environ.pop("CLI_ARGS", None)
+                print(f"== opencode --standalone: start {rs.get('start_s')} s, alive {rs.get('alive')}, bytes {rs.get('raw_bytes')}, typing median {rs.get('type_median_s')} seen {rs.get('typed_seen')}\n    screen: " + " ".join(rs.get("start_screen", "").split())[:600], flush=True)
             if False and os.environ.get("CLI_QUICK") and pid == "opencode":    # where it waits: a syscall trace on a terminal
                 import pty
                 m, sl = pty.openpty()
