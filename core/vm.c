@@ -106,6 +106,8 @@ static int host_shared(const struct aoi_vm *vm, uint64_t a)
     return vm->shared[i >> 3] >> (i & 7) & 1;
 }
 
+int aoi_vm_host_shared(const struct aoi_vm *vm, uint64_t a) { return a < vm->size && vm->shared && host_shared(vm, a); }
+
 static void set_shared(struct aoi_vm *vm, uint64_t a, int on)
 {
     uint64_t i = a / HOST_PAGE;
