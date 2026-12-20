@@ -688,6 +688,18 @@ def main():
             for rep in range(2):
                 r = vscode(lx); results[f"vscode-{lx}-{rep}"] = r
                 print(f"== VS Code ({lx}#{rep}): " + json.dumps({k: v for k, v in r.items() if k != "log"}), flush=True)
+    if "keys" in PARTS:                                        # typing during a streamed answer: key wake + priority off / on
+        tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
+        srv = ThreadingHTTPServer(("127.0.0.1", 8765), API)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        for mode in ("off", "on", "off", "on"):
+            if mode == "on": os.environ["AOI_KEY_WAKE"] = "1"
+            else: os.environ.pop("AOI_KEY_WAKE", None)
+            for lx in ("interp", "aot"):
+                r = claude(lx); results.setdefault(f"keys-{mode}-{lx}", []).append(r)
+                d = r["type_during_stream_s"]
+                print(f"== keys {mode} {lx}: typing idle median {r['type_idle_median_s']} | during stream median {statistics.median(d) if d else None} max {max(d) if d else None} | pauses {r['pause_total_s']} s", flush=True)
+        os.environ.pop("AOI_KEY_WAKE", None)
     if "cli" in PARTS:
         results["cli"] = clis()
     if "apps" in PARTS:
