@@ -24,12 +24,15 @@ struct LxTermApp: App {
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    @AppStorage("desktop") private var desktopOn = ProcessInfo.processInfo.arguments.contains("-desktop")
+    @ObservedObject private var pro = Pro.shared
 
     var body: some View {
         switch store.phase {
         case .unpacking(let f): SetupView(progress: f)
         case .failed(let e): FailedView(error: e)
-        case .ready: MainView()
+        case .ready:
+            if desktopOn && Pro.shared.unlocked { DesktopView() } else { MainView() }
         }
     }
 }
@@ -250,9 +253,12 @@ struct TabStrip: View {
     @Binding var showSnippets: Bool
     @Binding var showPrograms: Bool
     @ObservedObject private var ports = Ports.shared
+    @ObservedObject private var pro = Pro.shared
     @Environment(\.horizontalSizeClass) private var hsize
     @Environment(\.verticalSizeClass) private var vsize
     @AppStorage("split") private var split = false
+    @AppStorage("desktop") private var desktopOn = false
+    @State private var showPro = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -265,39 +271,53 @@ struct TabStrip: View {
                 }
                 .padding(.horizontal, 10)
             }
-            Button {
-                if let v = store.current?.view { _ = v.isFirstResponder ? v.resignFirstResponder() : v.becomeFirstResponder() }
-            } label: { Image(systemName: "keyboard") }
-                .accessibilityLabel(Text("Show or hide the keyboard"))
-            Button { showPorts = true } label: {
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .overlay(alignment: .topTrailing) {
-                        if !ports.list.isEmpty {
-                            Text("\(ports.list.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                                .padding(.horizontal, 4).background(Capsule().fill(.green)).offset(x: 9, y: -7)
-                        }
+            HStack(spacing: 16) {
+                Button { showPrograms = true } label: { Image(systemName: "shippingbox") }
+                    .accessibilityLabel(Text("Programs"))
+                NewTabButton()
+                Menu {
+                    Button { if pro.unlocked { desktopOn = true } else { showPro = true } } label: {
+                        Label("Pocket Distro Desktop", systemImage: "macwindow.on.rectangle")
                     }
-            }
-            .accessibilityLabel(Text("Ports: servers running in the shells"))
-            if hsize == .regular || vsize == .compact {
-                Button { split.toggle() } label: { Image(systemName: split ? "rectangle" : "rectangle.split.2x1") }
-                    .accessibilityLabel(Text("Split View"))
-            }
-            Button { showPrograms = true } label: { Image(systemName: "shippingbox") }
-                .accessibilityLabel(Text("Programs"))
-            NewTabButton()
-            Menu {
-                Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
-                Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
-            } label: { Image(systemName: "ellipsis.circle") }
+                    if hsize == .regular || vsize == .compact {
+                        Button { split.toggle() } label: { Label("Split View", systemImage: split ? "rectangle" : "rectangle.split.2x1") }
+                    }
+                    Divider()
+                    Button { showPorts = true } label: {
+                        Label(ports.list.isEmpty ? String(localized: "Ports") : String(localized: "Ports (\(ports.list.count))"), systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
+                    Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
+                    Divider()
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .overlay(alignment: .topTrailing) {
+                            if !ports.list.isEmpty { Circle().fill(.green).frame(width: 8, height: 8).offset(x: 3, y: -2) }
+                        }
+                }
                 .accessibilityLabel(Text("More"))
-            Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                .accessibilityLabel(Text("Settings"))
-                .padding(.trailing, 12)
+            }
+            .padding(.horizontal, 14).frame(height: 36)
+            .modifier(GlassCapsule())
+            .padding(.trailing, 8)
         }
         .font(.system(size: 17, weight: .medium))
-        .frame(height: 44)
+        .frame(height: 48)
         .background(.bar)
+        .sheet(isPresented: $showPro) { ProView { desktopOn = true }.font(nil) }
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("-pro") { showPro = true } }   // (CI's screenshot)
+    }
+}
+
+/// iOS 26's Liquid Glass behind a group of buttons; a material before it.
+struct GlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            content.background(.thinMaterial, in: Capsule())
+        }
     }
 }
 
@@ -359,12 +379,13 @@ struct TabChip: View {
 /// The terminal view of a session (SwiftTerm), started the first time it is shown.
 struct TerminalHost: UIViewRepresentable {
     let session: Session
+    var focus = true                                               // (the desktop: only the window tapped)
 
     func makeUIView(context: Context) -> TerminalView {
         let v = session.view
         DispatchQueue.main.async {
             session.start()
-            _ = v.becomeFirstResponder()
+            if focus { _ = v.becomeFirstResponder() }
         }
         return v
     }

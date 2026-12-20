@@ -765,6 +765,8 @@ def main():
         for b in bins:
             os.chmod(b, 0o755)
             os.makedirs("/tmp/nativehome/.codex", exist_ok=True)
+            if os.environ.get("AS_DEEP"):
+              pass
             # where its time goes: a profile of 90 s (written on SIGTERM), resolved to functions
             q = subprocess.Popen([os.path.join(BUILD, "lxrun-interp"), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=dict(os.environ, LXRUN_PROF="/tmp/as.prof"))
@@ -783,12 +785,13 @@ def main():
             print(f"== app-server trace: {len(L)} lines; top: {cnt.most_common(12)}\n    first 200 after the read of stdin and last 80:", flush=True)
             k = next((i for i, l in enumerate(L) if " 63(0," in l), 0)
             print("    " + "\n    ".join(x[:200] for x in L[k:k + 200]) + "\n    ...\n    " + "\n    ".join(x[:200] for x in L[-80:]), flush=True)
-            for lx in ("native",):
+            for lx in ("native", "aot", "aot-noet"):
                 t0 = time.time()
                 argv = ([b, "app-server"] if lx == "native" else
-                        [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"])
+                        [os.path.join(BUILD, "lxrun-aot")] + (["-e", "X=1"] if lx == "aot" else []) + ["-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"])
                 q = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     env=dict(os.environ, HOME="/tmp/nativehome", CODEX_HOME="/tmp/nativehome/.codex", RUST_LOG="info") if lx == "native" else None)
+                                     env=dict(os.environ, HOME="/tmp/nativehome", CODEX_HOME="/tmp/nativehome/.codex", RUST_LOG="info") if lx == "native" else
+                                         dict(os.environ, AOI_NO_ET="1") if lx == "aot-noet" else None)
                 q.stdin.write(b'{"method":"initialize","id":0,"params":{"clientInfo":{"name":"pocket-test","title":"t","version":"0.0.1"}}}\n'); q.stdin.flush()
                 line = [None]
                 th = threading.Thread(target=lambda: line.__setitem__(0, q.stdout.readline()), daemon=True); th.start(); th.join(120)

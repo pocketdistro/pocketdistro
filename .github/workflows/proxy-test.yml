@@ -1,0 +1,38 @@
+# The app's VS Code file server (lxios/LxTerm/VSCodeProxy.swift) on a Mac in front of
+# code-server's macOS build: does VS Code keep its live connection through it?
+name: VS Code file server
+
+on:
+  push:
+    branches: [desktop]
+    paths: ['lxios/LxTerm/VSCodeProxy.swift', 'tests/proxy/**', '.github/workflows/proxy-test.yml']
+  workflow_dispatch:
+
+jobs:
+  proxy:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: code-server (macOS)
+        run: |
+          curl -fsSL -o cs.tgz https://github.com/coder/code-server/releases/download/v4.151.0/code-server-4.151.0-macos-arm64.tar.gz
+          mkdir -p cs && tar -xzf cs.tgz -C cs && mv cs/code-server-* /tmp/csroot
+          mkdir -p /tmp/work && printf "def greet(name):\n    return 'hi ' + name\n" > /tmp/work/hello.py
+          /tmp/csroot/bin/code-server --auth none --bind-addr 127.0.0.1:8080 --disable-telemetry --disable-update-check --disable-workspace-trust /tmp/work > cs.log 2>&1 &
+          for i in $(seq 120); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+      - name: The file server
+        run: |
+          swiftc -O -o proxy lxios/LxTerm/VSCodeProxy.swift tests/proxy/Stub.swift tests/proxy/main.swift
+          CS_ROOT=/tmp/csroot VSCODE_PROXY_LOG=1 ./proxy > proxy.log 2>&1 &
+          sleep 3; cat proxy.log
+      - name: VS Code through it
+        run: |
+          pip3 install --break-system-packages -q playwright 2>/dev/null || pip3 install -q playwright
+          python3 -m playwright install chromium > /dev/null
+          python3 tests/proxy/check.py; r=$?
+          echo "== proxy log (websocket lines and non-static requests)"; grep -E "upgrade=true|ws[<>]|ws state" proxy.log | head -60
+          exit $r
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: proxy-test, path: "proxy-*.png\ncs.log\nproxy.log" }

@@ -353,6 +353,7 @@ final class ProgramManager: ObservableObject {
         progress[k] = nil
         if let e, !cancelled { failure = "\(p.name): \(e.localizedDescription)" }
         revision += 1
+        if e == nil, p.id == "code-server", let store = Store.shared { VSCode.shared.installedNow(store) }
     }
 }
 
@@ -360,6 +361,7 @@ struct ProgramsView: View {
     @ObservedObject private var m = ProgramManager.shared
     @ObservedObject private var distros = DistroManager.shared
     @State private var distroID = UserDefaults.standard.string(forKey: "programsDistro") ?? "debian"
+    @State private var showPro = false
     @State private var query = ""
     @Environment(\.openURL) private var openURL
 
@@ -382,7 +384,7 @@ struct ProgramsView: View {
                 } footer: {
                     Text("Each program comes unchanged from its project's official site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.")
                 }
-                ForEach(Program.categories, id: \.0) { cat, title in
+                ForEach(Program.categories + (Pro.shared.unlocked ? [("desktop", "For the Desktop")] : []), id: \.0) { cat, title in
                     let list = shown(cat)
                     if !list.isEmpty {
                         Section(title) { ForEach(list) { row($0, d) } }
@@ -395,6 +397,7 @@ struct ProgramsView: View {
         .searchable(text: $query, prompt: Text("Search programs"))
         .onAppear { distros.refresh() }                            // (Debian may have been reset or unpacked since)
         .navigationTitle("Programs")
+        .sheet(isPresented: $showPro) { ProView() }
         .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(m.failure ?? "") }
@@ -420,6 +423,16 @@ struct ProgramsView: View {
                     }
                 }
                 Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                if let ext = VSCode.extensions[p.id], d.id == Distro.debian.id {
+                    Button {
+                        if Pro.shared.unlocked, let store = Store.shared { VSCode.shared.addExtension(ext, store); m.notice = String(localized: "The VS Code extension is installing in a new tab.") }
+                        else { showPro = true }
+                    } label: {
+                        Label(Pro.shared.unlocked ? "Also as a VS Code extension" : "VS Code extension · comes with the Desktop", systemImage: "chevron.left.forwardslash.chevron.right")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless).padding(.top, 2)
+                }
                 if let busy {
                     ProgressView(value: busy).padding(.top, 4)
                 } else if let v {

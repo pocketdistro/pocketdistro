@@ -168,6 +168,39 @@ struct Distro: Identifiable, Hashable {
             try? fm.removeItem(at: journal)
             try? fm.createSymbolicLink(atPath: journal.path, withDestinationPath: "systemctl")
         }
+        // notify (an iPhone notification), pbcopy (the iPhone's clipboard): through the terminal,
+        // so they work over ssh too; a program of the same name the person put there stays
+        var helpers: [(String, String)] = [
+            ("notify", "#!/bin/sh\n# Pocket Distro: an iPhone notification when the app is in the background. notify \"build done\"\n"
+                + "msg=\"${*:-Done}\"\nprintf '\\033]9;%s\\007' \"$msg\" > /dev/tty 2>/dev/null || printf '\\033]9;%s\\007' \"$msg\"\n"),
+            ("pbcopy", "#!/bin/sh\n# Pocket Distro: standard input to the iPhone's clipboard. echo hi | pbcopy\n"
+                + "d=$(base64 | tr -d '\\n')\nprintf '\\033]52;c;%s\\007' \"$d\" > /dev/tty 2>/dev/null || printf '\\033]52;c;%s\\007' \"$d\"\n"),
+            ("pbpaste", "#!/bin/sh\n# Pocket Distro: the iPhone's clipboard to standard output. pbpaste > notes.txt\n"
+                + "[ -t 0 ] || exec < /dev/tty\nold=$(stty -g 2>/dev/null); stty -echo 2>/dev/null\n"
+                + "printf '\\033]777;pbpaste\\007' > /dev/tty\nIFS= read -r line\n{ [ -n \"$old\" ] && stty \"$old\" 2>/dev/null; } || stty echo 2>/dev/null\n"
+                + "printf '%s' \"$line\" | base64 -d\n"),
+            ("xdg-open", "#!/bin/sh\n# Pocket Distro: a link opened on the iPhone (a server in Linux in the app, anything else in Safari)\n"
+                + "case \"$1\" in http://*|https://*) printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
+                + "*) echo \"Pocket Distro opens web links (http, https): $1\" >&2; exit 1 ;; esac\n"),
+        ]
+        // graphical programs need a display, which iOS does not give: a word instead of a crash
+        // (--headless goes to the real program, if there is one)
+        for name in ["firefox", "firefox-esr", "chromium", "chromium-browser", "google-chrome", "gimp", "libreoffice", "thunderbird"] {
+            helpers.append((name, "#!/bin/sh\n# Pocket Distro: graphical programs need a display server, which iOS does not have\n"
+                + "for a in \"$@\"; do case \"$a\" in --headless*) [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\" ;; esac; done\n"
+                + "echo '\(name) is a graphical program: it needs a display server, which iOS does not have, so it cannot open here.' >&2\n"
+                + "echo 'Terminal programs and anything with a web page work: open links with xdg-open, web servers show up as windows on the Desktop.' >&2\nexit 1\n"))
+        }
+        helpers += [("sensible-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n"),
+                    ("www-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n")]
+        for (name, text) in helpers {
+            let f = bin.appendingPathComponent(name)
+            let old = (try? String(contentsOf: f, encoding: .utf8))
+            if old == nil || (old != text && old!.contains("# Pocket Distro:")) {
+                try? fm.removeItem(at: f)
+                fm.createFile(atPath: f.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o755])
+            }
+        }
         let profile = root.appendingPathComponent("etc/profile.d", isDirectory: true)
         try? fm.createDirectory(at: profile, withIntermediateDirectories: true)
         let hook = profile.appendingPathComponent("lxterm-services.sh")
@@ -180,6 +213,9 @@ struct Distro: Identifiable, Hashable {
         let pathHook = profile.appendingPathComponent("pocketdistro-path.sh")
         let pathText = "# Pocket Distro: programs installed for this user (claude install, pip --user) are found at once\n"
             + "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) PATH=\"$HOME/.local/bin:$PATH\"; export PATH ;; esac\n"
+            + "[ -n \"$BROWSER\" ] || export BROWSER=/usr/local/bin/xdg-open\n"
+            + "# opencode's background server starts too slowly here for its interface: its own server instead\n"
+            + "opencode() { case \"$1\" in \"\"|-c|--continue|-s|--session|-p|--prompt|--auto|.|/*|./*) command opencode --standalone \"$@\" ;; *) command opencode \"$@\" ;; esac; }\n"
         if (try? String(contentsOf: pathHook, encoding: .utf8)) != pathText { try? Data(pathText.utf8).write(to: pathHook) }
         nameInHosts(root)
         installFastStart(root)

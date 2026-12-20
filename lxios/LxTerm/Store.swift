@@ -25,6 +25,14 @@ final class Store: ObservableObject {
 
     var current: Session? { sessions.indices.contains(selected) ? sessions[selected] : nil }
 
+    /// A command in a new tab on the interpreter (servers the app must see: Ports, VS Code).
+    func runInterpreted(_ command: String, in d: Distro) {
+        sessions.append(Session(accelerated: false, distro: d))
+        selected = sessions.count - 1
+        persist()
+        current?.typeWhenStarted(command + "\r")
+    }
+
     /// Shortcuts' Run Command in LxTerm: a new tab in `d` with the command typed into it.
     func run(_ command: String, in d: Distro) {
         newSession(d)
@@ -99,6 +107,7 @@ final class Store: ObservableObject {
         Examples.install(in: SharedFiles.shared.root)
         Ports.shared.start()
         Awake.shared.start(self)
+        Pro.shared.start()
         phase = .ready
         let ids = UserDefaults.standard.stringArray(forKey: Store.idsKey) ?? []
         let fast = Set(UserDefaults.standard.stringArray(forKey: Store.fastKey) ?? [])
@@ -113,7 +122,8 @@ final class Store: ObservableObject {
             sessions = [Session(accelerated: true)]
             if args.contains("-accel") { DispatchQueue.main.asyncAfter(deadline: .now() + 175) { self.newSession() } }   // a second tab in the same engine
         }
-        if sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }
+        let onDesktop = UserDefaults.standard.bool(forKey: "desktop") && Pro.shared.unlocked   // (the desktop may start with no shell)
+        if sessions.isEmpty, !onDesktop, let d = Distro.preferred { sessions = [makeSession(d)] }
         selected = max(0, min(UserDefaults.standard.integer(forKey: "selected"), sessions.count - 1))
         persist()
         if ProcessInfo.processInfo.arguments.contains("-shots") { Tour.run(self) }
@@ -133,11 +143,13 @@ final class Store: ObservableObject {
         persist()
     }
 
-    func close(_ s: Session) {
+    /// Closes a tab. The usual view always keeps one (the default distribution's); the desktop
+    /// may have none (keepOne false).
+    func close(_ s: Session, keepOne: Bool = true) {
         guard let i = sessions.firstIndex(where: { $0 === s }) else { return }
         s.close()
         sessions.remove(at: i)
-        if sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }   // (the default distribution's)
+        if keepOne, sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }   // (the default distribution's)
         selected = max(0, min(selected, sessions.count - 1))
         persist()
     }

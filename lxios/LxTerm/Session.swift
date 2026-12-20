@@ -1,6 +1,8 @@
 import Foundation
 import SwiftTerm
+import UserNotifications
 import UIKit
+import SafariServices
 
 /// One Debian shell: a terminal view (SwiftTerm) on one end, the core's session (a bash on
 /// a pty, in its own thread) on the other. The output of the last minutes is kept, so a
@@ -266,6 +268,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     private func output(_ p: UnsafeRawPointer, _ n: Int) {
         let bytes = UnsafeRawBufferPointer(start: p, count: n)
+        if bytes.contains(0x1b) || !oscCarry.isEmpty { scanNotifications(bytes) }
         lock.lock()
         pending.append(contentsOf: bytes)
         history.append(contentsOf: bytes)
@@ -357,6 +360,59 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         view.getTerminal().setCursorStyle(Settings.cursor)
     }
 
+    // MARK: notifications from programs (OSC 9, OSC 777;notify: `notify`, Claude Code)
+
+    private var oscCarry: [UInt8] = []                             // (a sequence split between reads)
+
+    /// ESC ] 9 ; text BEL, or ESC ] 777 ; notify ; title ; text BEL (also ending in ESC \):
+    /// an iPhone notification when Pocket Distro is not on the screen.
+    private func scanNotifications(_ bytes: UnsafeRawBufferPointer) {
+        var b = oscCarry; b.append(contentsOf: bytes); oscCarry = []
+        var i = 0
+        while i + 1 < b.count {
+            guard b[i] == 0x1b, b[i + 1] == 0x5d else { i += 1; continue }        // ESC ]
+            var j = i + 2, end = -1
+            while j < b.count { if b[j] == 0x07 { end = j; break }; if b[j] == 0x1b, j + 1 < b.count, b[j + 1] == 0x5c { end = j; break }; j += 1 }
+            if end < 0 { if b.count - i < 4096 { oscCarry = Array(b[i...]) }; return }
+            let body = String(decoding: b[(i + 2)..<end], as: UTF8.self)
+            if body.hasPrefix("9;"), !body.hasPrefix("9;4;") { notify(nil, String(body.dropFirst(2))) }   // (9;4: progress, not a note)
+            else if body == "777;pbpaste" {                                       // pbpaste: the clipboard as one line of base64
+                DispatchQueue.main.async { [weak self] in
+                    let text = UIPasteboard.general.string ?? ""
+                    self?.sendKeys(Array((Data(text.utf8).base64EncodedString() + "\r").utf8))
+                }
+            }
+            else if body.hasPrefix("777;open;") { let link = String(body.dropFirst(9)); DispatchQueue.main.async { Session.openLink(link) } }   // xdg-open
+            else if body.hasPrefix("777;notify;") {
+                let f = body.dropFirst(11).split(separator: ";", maxSplits: 1).map(String.init)
+                notify(f.first, f.count > 1 ? f[1] : "")
+            }
+            i = end + 1
+        }
+    }
+
+    /// (from the engine's thread: the tab's title is read on the main one)
+    private func notify(_ heading: String?, _ body: String) {
+        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+            let title = heading ?? self?.title ?? ""
+            if UIApplication.shared.applicationState == .active {      // (asked here, on screen: in the background iOS cannot ask)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+                return
+            }
+            let c = UNMutableNotificationContent()
+            c.title = title.isEmpty ? "Pocket Distro" : title
+            c.body = String(text.prefix(300))
+            c.sound = .default
+            let center = UNUserNotificationCenter.current()
+            center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
+                if ok { center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)) }
+            }
+        }
+    }
+
     // MARK: TerminalViewDelegate
 
     /// “ ” ‘ ’ — – from the iPhone keyboard's smart punctuation: what a shell expects.
@@ -391,7 +447,15 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     func setTerminalTitle(source: TerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func scrolled(source: TerminalView, position: Double) {}
-    func bell(source: TerminalView) { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    func bell(source: TerminalView) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        // in the background, a bell (Claude Code waiting for you, a build done) becomes a note, at most once a minute
+        if UIApplication.shared.applicationState != .active, Date().timeIntervalSince(lastBellNote) > 60 {
+            lastBellNote = Date()
+            notify(nil, String(localized: "Waiting for you"))
+        }
+    }
+    private var lastBellNote = Date.distantPast
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
 
@@ -399,10 +463,27 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if let s = String(data: content, encoding: .utf8) { UIPasteboard.general.string = s }
     }
 
-    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-        guard let u = URL(string: link), ["http", "https"].contains(u.scheme ?? "") else { return }
+    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) { Session.openLink(link) }
+
+    /// A link from Linux (a tap on it, or xdg-open): a server in Linux in the app's browser
+    /// (a window on the desktop), anything else in Safari.
+    static func openLink(_ link: String) {
+        guard let u = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
         if BrowserView.isLocal(u) { NotificationCenter.default.post(name: .lxOpenBrowser, object: u) }   // a server in Debian
-        else { UIApplication.shared.open(u) }
+        else { presentSafari(u) }
+    }
+
+    /// Safari inside the app: Pocket Distro stays on screen, so a sign-in that comes back to a
+    /// server in Linux (Codex's, gh's, on localhost) finds it running; Safari itself would
+    /// send the app to the background, where iOS pauses it.
+    static func presentSafari(_ u: URL) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { UIApplication.shared.open(u); return }
+        while let p = top.presentedViewController { top = p }
+        if top is SFSafariViewController { UIApplication.shared.open(u); return }
+        let vc = SFSafariViewController(url: u)
+        vc.dismissButtonStyle = .close
+        top.present(vc, animated: true)
     }
 }
 

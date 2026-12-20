@@ -2183,7 +2183,9 @@ static uint64_t sys_epoll_pwait(struct aoi_proc *p, struct aoi_proc_fd *f, uint6
     if (max <= 0) return err(L_EINVAL);
     for (k = 0; k < ep->n && n < max; k++) {
         uint32_t r = fd_ready(p, ep->e[k].fd, ep->e[k].events);
-        if (ep->e[k].events & 0x80000000u) {                       /* EPOLLET: only a new edge, or again after */
+        static int no_et = -1;
+        if (no_et < 0) no_et = getenv("AOI_NO_ET") != NULL;       /* (measuring: level-triggered as before) */
+        if ((ep->e[k].events & 0x80000000u) && !no_et) {          /* EPOLLET: only a new edge, or again after */
             uint32_t now = r;                                      /* the process did I/O (it may have drained */
             if (ep->e[k].seq == p->io_seq) r &= ~ep->e[k].last;    /* the fd and seen it fill again); a readiness */
             ep->e[k].last = now; ep->e[k].seq = p->io_seq;         /* that only lasts no longer spins (Bun's loop) */

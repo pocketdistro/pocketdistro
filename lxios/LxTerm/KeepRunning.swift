@@ -21,6 +21,9 @@ final class KeepRunning {
         "apt", "apt-get", "aptitude", "dpkg", "dnf", "dnf-3", "dnf5", "yum", "microdnf", "rpm", "pacman", "zypper", "apk",
         "pip", "pip3", "npm", "npx", "pnpm", "yarn", "make", "cmake", "ninja", "cargo", "rustc", "go", "gcc", "g++", "cc1",
         "clang", "ld", "curl", "wget", "git", "tar", "unzip", "xz", "gzip", "zstd", "rsync", "scp", "dd"]
+    /// Coding agents: working while they printed in the last minute (an answer can think quietly
+    /// for a while); a few minutes quiet, they wait for you: the task ends with a note.
+    private static let agents: Set<String> = ["claude", "codex", "opencode", "gemini", "aider", "crush", "goose", "qwen"]
 
     private var task: AnyObject?                                  // the running BGContinuedProcessingTask
     private var timer: Timer?
@@ -36,7 +39,8 @@ final class KeepRunning {
 
     /// The tabs whose command is working now.
     private func working(_ s: Store) -> [Session] {
-        s.sessions.filter { $0.runningProgram && ($0.secondsSinceOutput < 10 || KeepRunning.longTasks.contains($0.program)) }
+        s.sessions.filter { $0.runningProgram && ($0.secondsSinceOutput < 10 || KeepRunning.longTasks.contains($0.program)
+                                                  || KeepRunning.agents.contains($0.program) && $0.secondsSinceOutput < 60) }
     }
 
     /// The app is leaving the screen (scene active → inactive, still in the foreground, where
@@ -148,6 +152,15 @@ final class KeepRunning {
         lastTick = now
         if gap > 6 { log("no tick for \(Int(gap)) s: the app was paused") }
         if left.isEmpty && dl.isEmpty { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
+        if dl.isEmpty, !left.isEmpty, left.allSatisfy({ KeepRunning.agents.contains($0.program) && $0.secondsSinceOutput > 150 }) {
+            log("\(left.map(\.program).joined(separator: ", ")) waiting for input after \(Int(now.timeIntervalSince(started))) s")
+            let c = UNMutableNotificationContent()
+            c.title = left.map(\.title).joined(separator: ", ")
+            c.body = String(localized: "Done for now: waiting for you.")
+            c.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+            finish(success: true); return
+        }
         // How far a shell command is, nobody knows: the bar creeps towards the end and never
         // reaches it or goes back (it once jumped from 99 to 50%), and still moves by some
         // units every tick, because iOS ends first the tasks that show no progress.
