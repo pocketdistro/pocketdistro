@@ -689,11 +689,19 @@ def xdesk():
                 pg.screenshot(path=f"app-xdesk-{wm}-typed.png")
                 r["typed_s"] = round(time.time() - t2, 2)
                 b.close()
-        except Exception as e: r["novnc_error"] = str(e)[:300]
+        except Exception as e:
+            r["novnc_error"] = str(e)[:300]
+            try: pg.screenshot(path=f"app-xdesk-{wm}-timeout.png"); r["page_title"] = pg.title(); r["status"] = pg.evaluate("() => (document.querySelector('#noVNC_status')||{}).textContent")
+            except Exception: pass
         p.terminate()
         try: p.wait(30)
         except Exception: p.kill()
         r["tail"] = "".join(x for x in lines if not x.startswith("I/aoi"))[-500:]
+        for f in ("ws.log", "xvnc.log", "wm.log"):
+            try: r[f] = open(os.path.join(ROOT, "tmp", f), errors="replace").read()[-600:]
+            except Exception as e: r[f] = str(e)
+        try: r["http_6080"] = urllib.request.urlopen("http://127.0.0.1:6080/vnc.html", timeout=5).status
+        except Exception as e: r["http_6080"] = str(e)[:120]
         out[wm] = r
         print(f"== xdesk {wm}: " + json.dumps(r, ensure_ascii=False)[:1200], flush=True)
     return out
@@ -998,6 +1006,18 @@ def main():
     if "cli" in PARTS or "cliquick" in PARTS:
         if "cliquick" in PARTS: os.environ["CLI_QUICK"] = "1"
         results["cli"] = clis()
+    if "claudekeys" in PARTS:                                  # which engine setting the typed keys need
+        tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
+        for var in ("", "AOI_KEY_WAKE=1", "AOI_NO_ET=1", "AOI_NO_ET=1 AOI_KEY_WAKE=1"):
+            saved = {k: os.environ.get(k) for k in ("AOI_KEY_WAKE", "AOI_NO_ET")}
+            for kv in var.split(): k, v = kv.split("="); os.environ[k] = v
+            try:
+                r = claude("aot")
+                print(f"== claudekeys [{var or 'default'}]: ready {r['ready_s']} | first typing {r['type_first_s']} | idle median {r['type_idle_median_s']}", flush=True)
+            except Exception as e: print(f"== claudekeys [{var}] failed: {e}", flush=True)
+            for k, v in saved.items():
+                if v is None: os.environ.pop(k, None)
+                else: os.environ[k] = v
     if "xdesk" in PARTS:
         results["xdesk"] = xdesk()
     if "apps" in PARTS:
