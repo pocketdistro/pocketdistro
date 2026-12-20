@@ -434,8 +434,9 @@ def train():
     prof = os.path.abspath("build/train/prof"); os.makedirs(prof, exist_ok=True)
     # what the app's tables train on today: its start and short commands
     for k, args in enumerate(["--version", "--help", "-p hi", "doctor", "-p hi"]):
-        sh(f"LXRUN_PROF={prof}/start{k}.prof LXRUN_QUIET=1 timeout 900 {BUILD}/lxrun-interp -e HOME=/root -e DISABLE_AUTOUPDATER=1 "
-           f"-e ANTHROPIC_BASE_URL=http://127.0.0.1:8765 -e ANTHROPIC_API_KEY={KEY} {ROOT} {r['binary']} {args} < /dev/null > /dev/null 2>&1")
+        q = sh(f"LXRUN_PROF={prof}/start{k}.prof timeout 900 {BUILD}/lxrun-interp -e HOME=/root -e DISABLE_AUTOUPDATER=1 "
+               f"-e ANTHROPIC_BASE_URL=http://127.0.0.1:8765 -e ANTHROPIC_API_KEY={KEY} -C /root/work {ROOT} {r['binary']} {args} < /dev/null 2>&1 | tail -3", capture_output=True, text=True)
+        print("     ->", q.stdout.strip().replace("\n", " | ")[:300], "| prof:", os.path.exists(f"{prof}/start{k}.prof"), flush=True)
     # use: the UI test's session (typing into the prompt, a long streamed answer, typing during it), three times
     for k in range(3):
         os.environ["LXRUN_PROF"] = f"{prof}/use{k}.prof"
@@ -493,7 +494,8 @@ def build_tables(binary_rel, prefix, profs, covers=("0.90", "0.97")):
         names = []
         for seg in range(6):
             n = f"aot_{prefix}_t{tag}_s{seg}"
-            if sh(f"AOTGEN_SEGMENT={seg} build/aotgen {real} {n[4:]} {d}/{n}.c {ranges} > {d}/gen{seg}.log 2>&1").returncode != 0: continue
+            if sh(f"AOTGEN_SEGMENT={seg} build/aotgen {real} {n[4:]} {d}/{n}.c {ranges} > {d}/gen{seg}.log 2>&1").returncode != 0:
+                print("     aotgen:", open(f"{d}/gen{seg}.log", errors="replace").read()[-300:].replace("\n", " | "), flush=True); continue
             if sh(f"cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c {d}/{n}.c -o {d}/o/{n}.o").returncode == 0: names.append(n)
         zipped = sum(len(__import__("gzip").compress(open(o, "rb").read(), 9)) for o in glob.glob(d + "/o/*.o"))
         syms = [os.path.basename(f)[:-2] for f in base] + names
@@ -549,7 +551,7 @@ def web_app(name, setup, start, port, selector, lx="aot", wait=900):
     p.terminate()
     try: p.wait(30)
     except Exception: p.kill()
-    log.close(); r["log"] = open(f"app-{name}.log").read()[-600:]
+    log.close(); lg = open(f"app-{name}.log", errors="replace").read(); r["log_head"] = lg[:1500]; r["log"] = lg[-600:]
     return r
 
 
@@ -559,6 +561,7 @@ def apps():
         "cd /tmp && curl -fsSL -o fb.tgz https://github.com/filebrowser/filebrowser/releases/latest/download/linux-arm64-filebrowser.tar.gz && "
         "tar -xzf fb.tgz filebrowser && mv filebrowser /usr/local/bin/ && /usr/local/bin/filebrowser version",
         "exec /usr/local/bin/filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /root/.filebrowser.db", 8090, "#app, .breadcrumbs, #listing")
+    if "jupyter" not in PARTS: return out
     out["jupyterlab"] = web_app("jupyterlab",
         "apt-get update -qq && apt-get install -y -qq python3-pip python3-venv > /dev/null && python3 -m venv /opt/jl && "
         "/opt/jl/bin/pip install -q jupyterlab && /opt/jl/bin/jupyter lab --version",
@@ -589,6 +592,16 @@ def cli_session(lx, cmd, env):
     tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
     t = tp.Term(["/usr/local/bin/" + cmd], env, "/root/work")
     sc = Screen(t)
+    def answer():                                             # (as the app's terminal does: cursor position, device attributes)
+        seen = 0
+        while t.alive():
+            with t.lock: b = bytes(t.out[seen:]); n = len(t.out)
+            if b"\x1b[6n" in b: t.send("\x1b[1;1R")
+            if b"\x1b[c" in b or b"\x1b[0c" in b: t.send("\x1b[?62;22c")
+            if b"\x1b]11;?" in b: t.send("\x1b]11;rgb:0000/0000/0000\x1b\\")
+            if b"\x1b]10;?" in b: t.send("\x1b]10;rgb:ffff/ffff/ffff\x1b\\")
+            seen = max(seen, n - 8); time.sleep(0.05)
+    threading.Thread(target=answer, daemon=True).start()
     r = {"build": lx}
     t0 = time.time()
     last = (None, time.time())
