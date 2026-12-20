@@ -587,6 +587,11 @@ def elf_of(cmd):
     return best
 
 
+def cli_version(lx, cmd):
+    q = subprocess.run([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", ROOT, "/usr/local/bin/" + cmd, "--version"], capture_output=True, text=True, timeout=300)
+    return (q.stdout + q.stderr)[-800:]
+
+
 def cli_session(lx, cmd, env):
     """Start it on the app's terminal, wait for its screen to settle, type a sentence: start and key times."""
     tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
@@ -612,6 +617,8 @@ def cli_session(lx, cmd, env):
         time.sleep(0.2)
     r["start_s"] = round(last[1] - t0, 1)
     r["start_screen"] = sc.text()[-600:]
+    with t.lock: raw = bytes(t.out)
+    r["alive"] = t.alive(); r["raw_bytes"] = len(raw); r["raw_tail"] = repr(raw[-700:])
     typed, lat = "", []
     for c in "refactor the parser please":
         typed += c; t.send(c)
@@ -646,7 +653,10 @@ def clis():
             e = " ".join(f"-e {kv}" for kv in env)
             for k, args in enumerate(starts):
                 sh(f"LXRUN_PROF={prof}/start{k}.prof LXRUN_QUIET=1 timeout 600 {BUILD}/lxrun-interp -e HOME=/root {e} -C /root/work {ROOT} /usr/local/bin/{cmd} {args} < /dev/null > /dev/null 2>&1")
+            r["version"] = cli_version("aot", cmd)
             r["before"] = cli_session("aot", cmd, env)
+            print(f"== {pid} first look: version {r['version']!r} | alive {r['before'].get('alive')} bytes {r['before'].get('raw_bytes')} tail {r['before'].get('raw_tail')}", flush=True)
+            if os.environ.get("CLI_QUICK"): out[pid] = r; continue
             for k in range(2):
                 os.environ["LXRUN_PROF"] = f"{prof}/use{k}.prof"
                 try: cli_session("interp", cmd, env)
@@ -700,7 +710,8 @@ def main():
                 d = r["type_during_stream_s"]
                 print(f"== keys {mode} {lx}: typing idle median {r['type_idle_median_s']} | during stream median {statistics.median(d) if d else None} max {max(d) if d else None} | pauses {r['pause_total_s']} s", flush=True)
         os.environ.pop("AOI_KEY_WAKE", None)
-    if "cli" in PARTS:
+    if "cli" in PARTS or "cliquick" in PARTS:
+        if "cliquick" in PARTS: os.environ["CLI_QUICK"] = "1"
         results["cli"] = clis()
     if "apps" in PARTS:
         snippet = ('import ctypes,os\nl=ctypes.CDLL(None); l.mmap.restype=ctypes.c_void_p; l.mmap.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_long]\n'
