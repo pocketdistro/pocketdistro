@@ -780,6 +780,13 @@ const char *aoi_proc_exec(struct aoi_proc *p, const char *root, const char *path
     p->vm.hint = HIGH_START;
     p->mem.vm = &p->vm;
     for (i = 0; i < 3; i++) { p->fd[i].used = 1; p->fd[i].host = i; snprintf(p->fd[i].path, AOI_PATH, "/dev/tty"); }
+    {                                                              /* stdin a pipe or socket from the host (tools/lxrun under */
+        struct stat hs;                                            /* a script): non-blocking underneath like the guest's own, */
+        if (!fstat(0, &hs) && (S_ISFIFO(hs.st_mode) || S_ISSOCK(hs.st_mode))) {   /* so an empty read waits in its thread, */
+            p->fd[0].kind = AOI_FD_PIPE;                           /* not the whole process (its host stdout and stderr */
+            fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);     /* stay as they are) */
+        }
+    }
 
     if (argc >= AOI_ARGS) return "too many arguments";
     while (envp && envp[envc]) envc++;
