@@ -394,9 +394,11 @@ struct DesktopView: View {
                         if !w.minimized {
                             DesktopWindowView(window: w, area: proxy.size)
                                 .zIndex(Double(desk.windows.firstIndex(of: w) ?? 0))
+                                .transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))   // (opens, closes, minimizes like a Mac's)
                         }
                     }
                 }
+                .animation(.spring(duration: 0.28), value: desk.windows.map { "\($0.id)\($0.minimized)" })
                 .onAppear {
                     desk.area = proxy.size; desk.sync(with: store)
                     if ProcessInfo.processInfo.arguments.contains("-desktop"), desk.windows.count < 3 {   // (CI's screenshot)
