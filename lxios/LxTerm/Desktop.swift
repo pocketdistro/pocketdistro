@@ -630,6 +630,41 @@ struct DesktopIcons: View {
 }
 
 /// A desktop icon for a terminal program that is installed: it opens in its own window.
+/// Saved SSH servers (user@host or user@host:port): one tap opens a terminal window connected
+/// to it. Only the address is kept here; passwords are typed in the terminal, keys live in
+/// Linux (~/.ssh), made with My SSH Key.
+@MainActor final class SSHServers: ObservableObject {
+    static let shared = SSHServers()
+    @Published private(set) var list: [String] = UserDefaults.standard.stringArray(forKey: "sshServers") ?? []
+
+    /// Letters, digits and . _ - @ : [ ] only (an address, never shell syntax).
+    static func valid(_ s: String) -> Bool {
+        !s.isEmpty && s.count < 200 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-@:[]".contains($0)) } && s.first != "-"
+    }
+
+    func add(_ s: String) {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.valid(t), !list.contains(t) else { return }
+        list.append(t); UserDefaults.standard.set(list, forKey: "sshServers")
+    }
+
+    func remove(_ s: String) { list.removeAll { $0 == s }; UserDefaults.standard.set(list, forKey: "sshServers") }
+
+    private static let client = "command -v ssh >/dev/null 2>&1 || { echo 'Installing the SSH client…'; (apt-get install -y -qq openssh-client || dnf install -y -q openssh-clients || apk add -q openssh-client) >/dev/null 2>&1; }; "
+
+    static func command(_ s: String) -> String {
+        var target = s, port = "22"
+        if let r = s.range(of: #":(\d{1,5})$"#, options: .regularExpression), !s.hasSuffix("]") {
+            port = String(s[r].dropFirst()); target = String(s[..<r.lowerBound])
+        }
+        return client + "exec ssh -o ServerAliveInterval=30 -p \(port) \(target)"
+    }
+
+    static let keyCommand = client + "mkdir -p ~/.ssh && chmod 700 ~/.ssh; [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; "
+        + "echo; echo 'Your public key (add it to ~/.ssh/authorized_keys on the server, or to GitHub):'; echo; cat ~/.ssh/id_ed25519.pub; "
+        + "command -v pbcopy >/dev/null && pbcopy < ~/.ssh/id_ed25519.pub && echo && echo '(copied to the clipboard)'"
+}
+
 struct Launcher: Identifiable {
     let id: String
     let name: String
@@ -999,6 +1034,15 @@ struct Taskbar: View {
     @Binding var showSettings: Bool
     @State private var showAbout = false
     @State private var naming = false
+    @State private var addingServer = false
+    @State private var serverAddress = ""
+    @ObservedObject private var ssh = SSHServers.shared
+
+    private func runInWindow(_ command: String) {
+        guard let d = Distro.preferred else { return }
+        store.run(command, in: d)
+        if let s = store.current { desk.open(.shell(s.id)); desk.focusShell() }
+    }
     @State private var workspaceName = ""
 
     var body: some View {
@@ -1009,6 +1053,11 @@ struct Taskbar: View {
                     Button("Save") { desk.saveWorkspace(workspaceName); workspaceName = "" }
                     Button("Cancel", role: .cancel) { workspaceName = "" }
                 } message: { Text("The open windows and where they are. Open it again from Workspaces in the Pocket menu.") }
+                .alert("Add Server", isPresented: $addingServer) {
+                    TextField("user@host or user@host:port", text: $serverAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Add") { ssh.add(serverAddress); serverAddress = "" }
+                    Button("Cancel", role: .cancel) { serverAddress = "" }
+                } message: { Text("It opens in a terminal window. A password is typed there; with My SSH Key on the server, none is needed.") }
                 .alert("What Runs Here", isPresented: $showAbout) { Button("OK", role: .cancel) {} } message: {
                     Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.")
                 }
@@ -1040,6 +1089,18 @@ struct Taskbar: View {
                         } label: { Label("Delete", systemImage: "trash") }
                     }
                 } label: { Label("Workspaces", systemImage: "rectangle.3.group") }
+                Menu {
+                    ForEach(ssh.list, id: \.self) { h in
+                        Button { runInWindow(SSHServers.command(h)) } label: { Label(h, systemImage: "server.rack") }
+                    }
+                    Button { addingServer = true } label: { Label("Add Server…", systemImage: "plus") }
+                    Button { runInWindow(SSHServers.keyCommand) } label: { Label("My SSH Key", systemImage: "key") }
+                    if !ssh.list.isEmpty {
+                        Menu {
+                            ForEach(ssh.list, id: \.self) { h in Button(role: .destructive) { ssh.remove(h) } label: { Text(verbatim: h) } }
+                        } label: { Label("Delete", systemImage: "trash") }
+                    }
+                } label: { Label("SSH", systemImage: "network") }
                 Divider()
                 Button { showPrograms = true } label: { Label("Programs", systemImage: "shippingbox") }
                 Button { showAbout = true } label: { Label("What Runs Here", systemImage: "info.circle") }
