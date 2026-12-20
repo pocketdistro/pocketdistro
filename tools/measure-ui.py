@@ -776,17 +776,28 @@ def main():
             rr = subprocess.run(["python3", "tests/linux/prof_resolve.py", "/tmp/as.prof", ROOT, "40"], capture_output=True, text=True)
             print("== app-server profile:\n    " + (rr.stdout + rr.stderr)[-5000:].replace("\n", "\n    "), flush=True)
             tr = open("trace-appserver.txt", "w")
-            q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-t", "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=tr)
+            q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-t", "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-e", "RUST_LOG=debug", "-e", "NO_COLOR=1",
+                                  "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=tr, env=dict(os.environ, AOI_TRACE_TIME="1"))
             q.stdin.write(b'{"method":"initialize","id":0,"params":{"clientInfo":{"name":"pocket-test","title":"t","version":"0.0.1"}}}\n'); q.stdin.flush()
-            time.sleep(45); q.kill(); q.wait(); tr.close()
+            time.sleep(150); q.kill(); q.wait(); tr.close()
             L = open("trace-appserver.txt", errors="replace").read().splitlines()
-            import collections
-            cnt = collections.Counter(" ".join(l.split()[:3]).split("(")[0] for l in L if l.startswith("[sys"))
-            print(f"== app-server trace: {len(L)} lines; top: {cnt.most_common(12)}\n    first 200 after the read of stdin and last 80:", flush=True)
-            k = next((i for i, l in enumerate(L) if " 63(0," in l), 0)
-            print("    " + "\n    ".join(x[:200] for x in L[k:k + 200]) + "\n    ...\n    " + "\n    ".join(x[:200] for x in L[-80:]), flush=True)
-            for lx in ("native", "aot"):
+            prev, gaps = 0.0, []
+            for i, l in enumerate(L):
+                try: t = float(l.split()[0])
+                except Exception: continue
+                if t - prev > 0.5: gaps.append((round(t - prev, 2), i))
+                prev = t
+            print(f"== app-server timed trace: {len(L)} lines, last stamp {prev}; gaps > 0.5 s: {len(gaps)}", flush=True)
+            for g, i in sorted(gaps, reverse=True)[:8]:
+                print(f"   gap {g} s before line {i}:\n      " + "\n      ".join(x[:170] for x in L[max(0, i - 12):i + 4]), flush=True)
+            # time per 10 s window: how many syscalls
+            w = {}
+            for l in L:
+                try: w[int(float(l.split()[0]) // 10)] = w.get(int(float(l.split()[0]) // 10), 0) + 1
+                except Exception: pass
+            print("   syscalls per 10 s:", sorted(w.items()), flush=True)
+            for lx in ():
                 t0 = time.time()
                 argv = ([b, "app-server"] if lx == "native" else
                         [os.path.join(BUILD, "lxrun-aot"), "-e", "RUST_LOG=debug", "-e", "NO_COLOR=1"] + ["-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"])
