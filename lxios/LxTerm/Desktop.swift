@@ -561,7 +561,7 @@ struct Launcher: Identifiable {
         Launcher(id: "filebrowser", name: "File Browser", symbol: "externaldrive.connected.to.line.below",
                  command: "filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /root/.filebrowser.db", port: 8090, bin: "filebrowser"),
         Launcher(id: "jupyter", name: "JupyterLab", symbol: "book.pages",
-                 command: "jupyter lab --no-browser --allow-root --ip 127.0.0.1 --port 8888 --IdentityProvider.token= --ServerApp.password= /root", port: 8888, bin: "jupyter-lab"),
+                 command: "jupyter-lab --no-browser --allow-root --ip 127.0.0.1 --port 8888 --IdentityProvider.token= --ServerApp.password= /root", port: 8888, bin: "jupyter-lab"),
         Launcher(id: "claude", name: "Claude Code", symbol: "sparkle", command: "claude"),
         Launcher(id: "codex", name: "Codex", symbol: "brain", command: "codex"),
         Launcher(id: "opencode", name: "opencode", symbol: "curlybraces", command: "opencode"),
