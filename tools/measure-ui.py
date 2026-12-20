@@ -755,6 +755,21 @@ def main():
                 d = r["type_during_stream_s"]
                 print(f"== keys {mode} {lx}: typing idle median {r['type_idle_median_s']} | during stream median {statistics.median(d) if d else None} max {max(d) if d else None} | pauses {r['pause_total_s']} s", flush=True)
         os.environ.pop("AOI_KEY_WAKE", None)
+    if "vsix" in PARTS:                                        # the Codex extension: where its 13 min install goes
+        meta = json.load(urllib.request.urlopen("https://open-vsx.org/api/openai/chatgpt/linux-arm64/latest", timeout=60))
+        t0 = time.time(); urllib.request.urlretrieve(meta["files"]["download"], os.path.join(ROOT, "tmp/c.vsix"))
+        print(f"== vsix download (native) {time.time() - t0:.1f} s, {os.path.getsize(os.path.join(ROOT, 'tmp/c.vsix')) >> 20} MiB", flush=True)
+        import zipfile
+        zi = zipfile.ZipFile(os.path.join(ROOT, "tmp/c.vsix")).infolist()
+        print(f"   {len(zi)} files, {sum(z.file_size for z in zi) >> 20} MiB unpacked; biggest:", sorted(((z.file_size >> 20, z.filename) for z in zi), reverse=True)[:5], flush=True)
+        for name, cmd in (("python zipfile", "python3 -c \"import zipfile; zipfile.ZipFile('/tmp/c.vsix').extractall('/tmp/cx1')\""),
+                          ("unzip", "command -v unzip && unzip -q /tmp/c.vsix -d /tmp/cx2 || echo no unzip"),
+                          ("bsdtar", "command -v bsdtar && bsdtar -xf /tmp/c.vsix -C /tmp/cx3 || echo no bsdtar"),
+                          ("code-server", "/bin/sh /opt/pocketdistro/code-server/bin/code-server --install-extension /tmp/c.vsix")):
+            t0 = time.time()
+            q = subprocess.run([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", "-C", "/root", ROOT, "/bin/sh", "-c", "mkdir -p /tmp/cx3; " + cmd],
+                               capture_output=True, text=True, timeout=3000)
+            print(f"== {name}: {time.time() - t0:.1f} s | " + (q.stdout + q.stderr).strip().replace("\n", " | ")[-300:], flush=True)
     if "appserver" in PARTS:                                   # the Codex extension's app-server alone: its first answer
         import zipfile
         meta = json.load(urllib.request.urlopen("https://open-vsx.org/api/openai/chatgpt/linux-arm64/latest", timeout=60))
