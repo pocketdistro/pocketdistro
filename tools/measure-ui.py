@@ -656,6 +656,15 @@ def clis():
             r["version"] = cli_version("aot", cmd)
             r["before"] = cli_session("aot", cmd, env)
             print(f"== {pid} first look: version {r['version']!r} | alive {r['before'].get('alive')} bytes {r['before'].get('raw_bytes')} tail {r['before'].get('raw_tail')}", flush=True)
+            if os.environ.get("CLI_QUICK") and pid == "opencode":    # where it waits: a syscall trace on a terminal
+                import pty
+                m, sl = pty.openpty()
+                tr = open(f"trace-{pid}.txt", "w")
+                q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-t", "-e", "HOME=/root", "-e", "TERM=xterm-256color", *sum((["-e", kv] for kv in env), []),
+                                      "-C", "/root/work", ROOT, "/usr/local/bin/" + cmd], stdin=sl, stdout=sl, stderr=tr)
+                time.sleep(90); q.kill(); tr.close(); os.close(m); os.close(sl)
+                lines = open(f"trace-{pid}.txt", errors="replace").read().splitlines()
+                print(f"== {pid} trace: {len(lines)} lines; last 120:\n    " + "\n    ".join(l[:220] for l in lines[-120:]), flush=True)
             if os.environ.get("CLI_QUICK"): out[pid] = r; continue
             for k in range(2):
                 os.environ["LXRUN_PROF"] = f"{prof}/use{k}.prof"
