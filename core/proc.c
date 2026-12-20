@@ -5794,6 +5794,18 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (!(f = fd_get(p, a0)) || f->kind != AOI_FD_EPOLL) { r = err(f ? L_EINVAL : L_EBADF); break; }
         r = sys_epoll_pwait(p, f, a1, (int)a2, (int)a3);
         break;
+    case 441: {                                                    /* epoll_pwait2: the timeout a timespec (opencode, Bun) */
+        int ms = -1;
+        if (!(f = fd_get(p, a0)) || f->kind != AOI_FD_EPOLL) { r = err(f ? L_EINVAL : L_EBADF); break; }
+        if (a3) {
+            int64_t ts[2];
+            if (!get(p, a3, ts, 16)) { r = err(L_EFAULT); break; }
+            if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000) { r = err(L_EINVAL); break; }
+            ms = ts[0] > 2000000 ? 2000000000 : (int)(ts[0] * 1000 + (ts[1] + 999999) / 1000000);
+        }
+        r = sys_epoll_pwait(p, f, a1, (int)a2, ms);
+        break;
+    }
     case NR_ppoll:
         r = sys_ppoll(p, a0, a1, a2);
         break;
