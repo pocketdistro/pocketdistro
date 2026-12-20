@@ -761,6 +761,7 @@ def main():
         zipfile.ZipFile("/tmp/codex.vsix").extractall(dst)
         bins = [f for f in glob.glob(dst + "/**/codex", recursive=True) if os.path.isfile(f)]
         print("== binaries", [b[len(ROOT):] for b in bins], flush=True)
+        os.makedirs(os.path.join(ROOT, "root/.codex"), exist_ok=True)
         for b in bins:
             os.chmod(b, 0o755)
             for lx in ("aot", "interp"):
