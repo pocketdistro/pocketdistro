@@ -242,7 +242,7 @@ final class VSCode: ObservableObject {
     static let shared = VSCode()
     static let port = 8080
     /// Through the app's file server (VSCodeProxy) once it listens; code-server itself before.
-    /// The app's file server: off until it keeps VS Code's live connection (build 113 lost it).
+    /// (build 113 lost VS Code's live connection through it: its WebSocket was not recognised)
     static let useProxy = true             // (a Mac test checks it: tests/proxy, .github/workflows/proxy-test.yml)
 
     static var url: URL {
