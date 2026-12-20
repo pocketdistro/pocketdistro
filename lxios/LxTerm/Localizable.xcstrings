@@ -5172,6 +5172,28 @@
         }
       }
     },
+    "Show keyboard": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klavyeyi göster"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示键盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示鍵盤"
+          }
+        }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

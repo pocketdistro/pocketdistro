@@ -104,7 +104,7 @@ final class Desktop: ObservableObject {
             for t in Store.shared?.sessions ?? [] where t.view.isFirstResponder { _ = t.view.resignFirstResponder() }
             return
         }
-        DispatchQueue.main.async { _ = s.view.becomeFirstResponder() }
+        DispatchQueue.main.async { s.showKeyboard() }
     }
 
     /// A phone held upright: one window at a time, filling the desktop.
@@ -670,6 +670,12 @@ struct DesktopWindowView: View {
             Image(systemName: desk.icon(window)).font(.caption).foregroundStyle(.secondary)
             Text(verbatim: desk.title(window, store)).font(.footnote.weight(.semibold)).lineLimit(1)
             Spacer(minLength: 0)
+            if case .shell = window.kind {                         // the keyboard, on purpose (a tap on the title never opens it)
+                Button { desk.focus(window.id) } label: {
+                    Image(systemName: "keyboard").font(.footnote).foregroundStyle(.secondary).frame(width: 34, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel(Text("Show keyboard"))
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: 32)

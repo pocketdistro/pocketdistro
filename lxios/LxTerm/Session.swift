@@ -85,8 +85,26 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     }
 
     /// A tap on the terminal brings the keyboard back after it was hidden.
-    @objc private func tapped() {
-        if !view.isFirstResponder { _ = view.becomeFirstResponder() }
+    @objc private func tapped() { showKeyboard() }
+
+    /// The keyboard for this tab, also when the view still holds the focus but the keyboard
+    /// went away (after Safari's sheet for a sign-in, say): then it is asked for again.
+    func showKeyboard() {
+        Session.watchKeyboard()
+        if view.isFirstResponder {
+            if Session.keyboardVisible { return }
+            _ = view.resignFirstResponder()
+        }
+        _ = view.becomeFirstResponder()
+    }
+
+    nonisolated(unsafe) static var keyboardVisible = false        // (main thread only)
+    nonisolated(unsafe) private static var watching = false
+    static func watchKeyboard() {
+        guard !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { _ in keyboardVisible = true }
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { _ in keyboardVisible = false }
     }
 
     /// The last `n` bytes of output as text (screenshot tour).
