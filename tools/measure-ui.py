@@ -688,7 +688,7 @@ def clis():
             if os.environ.get("CLI_QUICK") and pid == "opencode":
                 os.environ["CLI_ARGS"] = "--standalone"
                 rs = cli_session("aot", cmd, env); os.environ.pop("CLI_ARGS", None)
-                print(f"== opencode --standalone: start {rs.get('start_s')} s, alive {rs.get('alive')}, bytes {rs.get('raw_bytes')}, typing median {rs.get('type_median_s')} seen {rs.get('typed_seen')}\n    screen: " + " ".join(rs.get("start_screen", "").split())[:600], flush=True)
+                print(f"== opencode --standalone: start {rs.get('start_s')} s, alive {rs.get('alive')}, bytes {rs.get('raw_bytes')}, typing median {rs.get('type_median_s')} seen {rs.get('typed_seen')}\n    raw: {rs.get('raw_tail')}\n    screen: " + " ".join(rs.get("start_screen", "").split())[:600], flush=True)
             if False and os.environ.get("CLI_QUICK") and pid == "opencode":    # where it waits: a syscall trace on a terminal
                 import pty
                 m, sl = pty.openpty()
