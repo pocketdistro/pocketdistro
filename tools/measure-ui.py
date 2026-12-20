@@ -671,7 +671,21 @@ def clis():
             r["version"] = cli_version("aot", cmd)
             r["before"] = cli_session("aot", cmd, env)
             print(f"== {pid} first look: version {r['version']!r} | alive {r['before'].get('alive')} bytes {r['before'].get('raw_bytes')} tail {r['before'].get('raw_tail')}", flush=True)
-            if os.environ.get("CLI_QUICK") and pid == "opencode":    # where it waits: a syscall trace on a terminal
+            if os.environ.get("CLI_QUICK") and pid == "opencode":    # its server alone: how long until it answers
+                for sub in ("--help", "serve --help", "attach --help"):
+                    q = subprocess.run([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", ROOT, "/bin/sh", "-c", f"/usr/local/bin/opencode {sub} 2>&1 | head -40"],
+                                       capture_output=True, text=True, timeout=300)
+                    print(f"== opencode {sub}:\n    " + q.stdout.replace("\n", "\n    ")[:2500], flush=True)
+                lg = open("trace-opencode-serve.txt", "w")
+                t0 = time.time()
+                q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", *sum((["-e", kv] for kv in env), []), "-C", "/root/work", ROOT,
+                                      "/usr/local/bin/opencode", "serve", "--port", "4096", "--hostname", "127.0.0.1"], stdout=lg, stderr=subprocess.STDOUT)
+                while time.time() - t0 < 300 and q.poll() is None and not http_ok("http://127.0.0.1:4096/"): time.sleep(0.5)
+                up = http_ok("http://127.0.0.1:4096/")
+                print(f"== opencode serve: answers {up} after {time.time() - t0:.1f} s, alive {q.poll() is None}", flush=True)
+                q.terminate(); lg.close()
+                print("    serve log: " + open("trace-opencode-serve.txt", errors="replace").read()[-1500:].replace("\n", "\n    "), flush=True)
+            if False and os.environ.get("CLI_QUICK") and pid == "opencode":    # where it waits: a syscall trace on a terminal
                 import pty
                 m, sl = pty.openpty()
                 tr = open(f"trace-{pid}.txt", "w")
