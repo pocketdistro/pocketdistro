@@ -20,6 +20,7 @@
 #include "../core/lxfast.h"
 #include "../core/aot.h"
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <termios.h>
 
