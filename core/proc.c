@@ -1614,6 +1614,9 @@ static uint64_t self_cpu_ns(struct aoi_proc *p)
 static void trace_sys(struct aoi_proc *p, uint64_t nr, uint64_t r)
 {
     if (!p->trace) return;
+    static int stamp = -1; static int64_t t0;
+    if (stamp < 0) { stamp = getenv("AOI_TRACE_TIME") != NULL; t0 = now_ns(); }
+    if (stamp) fprintf(p->trace, "%8.3f ", (double)(now_ns() - t0) / 1e9);   /* (where a wait goes) */
     fprintf(p->trace, "[sys %d] %3llu(%#llx, %#llx, %#llx, %#llx) = %lld\n", p->th[p->cur].tid, (unsigned long long)nr,
             (unsigned long long)p->cpu.x[0], (unsigned long long)p->cpu.x[1],
             (unsigned long long)p->cpu.x[2], (unsigned long long)p->cpu.x[3], (long long)r);
