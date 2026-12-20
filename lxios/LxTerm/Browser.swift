@@ -7,7 +7,7 @@ import WebKit
 struct BrowserPage: Identifiable { let id = UUID(); let url: URL }
 
 @MainActor
-final class BrowserModel: ObservableObject {
+final class BrowserModel: NSObject, ObservableObject, WKUIDelegate {
     @Published var title = ""
     @Published var url: URL?
     @Published var canBack = false
@@ -17,8 +17,15 @@ final class BrowserModel: ObservableObject {
     let web: WKWebView
     private var watch: [NSKeyValueObservation] = []
 
-    init() {
-        web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    override init() {
+        let c = WKWebViewConfiguration()
+        // Safari's own name for the engine it is: sign-ins (Google's) refuse a page that
+        // calls itself an app's web view, and sites give their full version to Safari
+        let v = UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
+        c.applicationNameForUserAgent = "Version/\(v) Mobile/15E148 Safari/604.1"
+        web = WKWebView(frame: .zero, configuration: c)
+        super.init()
+        web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         watch = [
             web.observe(\.title) { [weak self] w, _ in Task { @MainActor in self?.title = w.title ?? "" } },
@@ -27,6 +34,35 @@ final class BrowserModel: ObservableObject {
             web.observe(\.canGoForward) { [weak self] w, _ in Task { @MainActor in self?.canForward = w.canGoForward } },
             web.observe(\.isLoading) { [weak self] w, _ in Task { @MainActor in self?.loading = w.isLoading } },
         ]
+    }
+
+    /// A page's own window (window.open: a "Continue with Google" sign-in) as a sheet, with
+    /// its opener kept, so the sign-in reports back to the page that asked; it closes itself.
+    private var popups: [UIViewController] = []
+
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let p = WKWebView(frame: .zero, configuration: c)
+        p.uiDelegate = self
+        let vc = UIViewController()
+        vc.view = p
+        let nav = UINavigationController(rootViewController: vc)
+        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self, weak nav] _ in
+            nav?.dismiss(animated: true); self?.popups.removeAll { $0 === nav }
+        })
+        vc.title = action.request.url?.host
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { return nil }
+        while let q = top.presentedViewController { top = q }
+        popups.append(nav)
+        top.present(nav, animated: true)
+        return p
+    }
+
+    func webViewDidClose(_ w: WKWebView) {
+        guard w !== web, let i = popups.firstIndex(where: { ($0 as? UINavigationController)?.viewControllers.first?.view === w }) else { return }
+        popups[i].dismiss(animated: true)
+        popups.remove(at: i)
     }
 
     func load(_ u: URL) {
