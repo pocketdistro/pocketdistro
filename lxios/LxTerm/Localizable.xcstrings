@@ -5150,6 +5150,28 @@
         }
       }
     },
+    "The VS Code extension is ready. If VS Code is open, reload its page.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code eklentisi hazır. VS Code açıksa sayfasını yenileyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 扩展已就绪。如果 VS Code 已打开，请重新加载其页面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code 擴充功能已就緒。如果 VS Code 已開啟，請重新載入其頁面。"
+          }
+        }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

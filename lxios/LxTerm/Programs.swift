@@ -284,6 +284,79 @@ enum ProgramInstaller {
     }
 }
 
+/// A VS Code extension from Open VSX, unpacked by the app itself and registered in
+/// code-server's extensions.json. (code-server's own installer, a JavaScript unzip under the
+/// interpreter, took over ten minutes for Codex's 440 MB, 18,000 files; this takes seconds
+/// once it is downloaded.)
+enum VSCodeExtensions {
+    private struct Meta: Decodable { let version: String; let targetPlatform: String?; let files: [String: String] }
+
+    static let guestDir = "/root/.local/share/code-server/extensions"
+
+    static func install(_ ext: String, into d: Distro, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let parts = ext.split(separator: ".", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { throw ProgramInstaller.Failure.missing(ext) }
+        var meta: Meta?
+        for path in ["\(parts[0])/\(parts[1])/linux-arm64/latest", "\(parts[0])/\(parts[1])/latest"] {   // (its build for this machine, else the one for all)
+            guard let u = URL(string: "https://open-vsx.org/api/" + path) else { continue }
+            let (data, r) = try await URLSession.shared.data(from: u)
+            if (r as? HTTPURLResponse)?.statusCode == 200, let m = try? JSONDecoder().decode(Meta.self, from: data), m.files["download"] != nil { meta = m; break }
+        }
+        guard let meta, let dl = meta.files["download"].flatMap({ URL(string: $0) }) else { throw ProgramInstaller.Failure.http(404) }
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("ext-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let tmp = try await ProgramInstaller.Downloader.shared.get(dl, size: 0) { progress(0.85 * $0) }
+        let app = await UIApplication.shared                       // (unpacking: a little time in the background)
+        let bg = await app.beginBackgroundTask(withName: "extension", expirationHandler: nil)
+        defer { Task { @MainActor in app.endBackgroundTask(bg) } }
+        let x = work.appendingPathComponent("x", isDirectory: true)
+        try fm.createDirectory(at: x, withIntermediateDirectories: true)
+        var n: UInt = 0
+        let failed = lx_unzip(tmp.path, x.path, &n)
+        try? fm.removeItem(at: tmp)
+        if let failed { throw ProgramInstaller.Failure.unpack(String(cString: failed)) }
+        progress(0.95)
+        let src = x.appendingPathComponent("extension", isDirectory: true)
+        guard fm.fileExists(atPath: src.appendingPathComponent("package.json").path) else { throw ProgramInstaller.Failure.missing("package.json") }
+
+        let id = ext.lowercased()
+        let platform = meta.targetPlatform.flatMap { $0 == "universal" || $0.isEmpty ? nil : $0 }
+        let folder = "\(id)-\(meta.version)" + (platform.map { "-" + $0 } ?? "")
+        let dir = d.root.appendingPathComponent(String(guestDir.dropFirst()), isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let json = dir.appendingPathComponent("extensions.json")
+        var list = ((try? Data(contentsOf: json)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]) ?? []
+        func same(_ e: [String: Any]) -> Bool { ((e["identifier"] as? [String: Any])?["id"] as? String)?.lowercased() == id }
+        for old in list where same(old) {                          // an older version: its folder goes too
+            if let rel = old["relativeLocation"] as? String, rel != folder, !rel.isEmpty, !rel.contains("/"), !rel.contains("..") {
+                try? fm.removeItem(at: dir.appendingPathComponent(rel))
+            }
+        }
+        list.removeAll(where: same)
+        let dest = dir.appendingPathComponent(folder, isDirectory: true)
+        try? fm.removeItem(at: dest)
+        try fm.moveItem(at: src, to: dest)
+        if let e = fm.enumerator(at: dest.appendingPathComponent("bin"), includingPropertiesForKeys: [.isRegularFileKey]) {
+            for case let u as URL in e where (try? u.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.path)   // (its programs run, whatever the zip kept)
+            }
+        }
+        list.append([
+            "identifier": ["id": id],
+            "version": meta.version,
+            "location": ["$mid": 1, "path": guestDir + "/" + folder, "scheme": "file"],
+            "relativeLocation": folder,
+            "metadata": ["installedTimestamp": Int(Date().timeIntervalSince1970 * 1000), "source": "gallery",
+                         "targetPlatform": platform ?? "undefined", "pinned": false, "isApplicationScoped": false,
+                         "isMachineScoped": false, "isBuiltin": false, "preRelease": false, "updated": false, "private": false] as [String: Any],
+        ])
+        try JSONSerialization.data(withJSONObject: list).write(to: json, options: .atomic)
+        progress(1)
+    }
+}
+
 /// Downloads in progress, for the Programs screen.
 @MainActor
 final class ProgramManager: ObservableObject {
@@ -295,6 +368,23 @@ final class ProgramManager: ObservableObject {
     private var tasks: [String: Task<Void, Never>] = [:]
 
     func key(_ p: Program, _ d: Distro) -> String { d.id + "/" + p.id }
+    func extKey(_ ext: String) -> String { "debian/ext:" + ext }
+
+    /// A VS Code extension (VSCodeExtensions), its progress on the program's row.
+    func installExtension(_ ext: String) {
+        let key = extKey(ext)
+        guard tasks[key] == nil else { return }
+        progress[key] = 0
+        tasks[key] = Task {
+            do {
+                try await VSCodeExtensions.install(ext, into: .debian) { v in Task { @MainActor in if self.progress[key] != nil { self.progress[key] = v } } }
+                notice = String(localized: "The VS Code extension is ready. If VS Code is open, reload its page.")
+            } catch is CancellationError {
+            } catch { failure = error.localizedDescription }
+            progress[key] = nil
+            tasks[key] = nil
+        }
+    }
 
     /// "Claude Code" for "debian/claude" (KeepRunning's Live Activity).
     nonisolated static func name(_ key: String) -> String {
@@ -425,13 +515,15 @@ struct ProgramsView: View {
                 Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 if let ext = VSCode.extensions[p.id], d.id == Distro.debian.id {
                     Button {
-                        if Pro.shared.unlocked, let store = Store.shared { VSCode.shared.addExtension(ext, store); m.notice = String(localized: "The VS Code extension is installing in a new tab.") }
+                        if Pro.shared.unlocked, let store = Store.shared { VSCode.shared.addExtension(ext, store) }
                         else { showPro = true }
                     } label: {
                         Label(Pro.shared.unlocked ? "Also as a VS Code extension" : "VS Code extension · comes with the Desktop", systemImage: "chevron.left.forwardslash.chevron.right")
                             .font(.caption)
                     }
                     .buttonStyle(.borderless).padding(.top, 2)
+                    .disabled(m.progress[m.extKey(ext)] != nil)
+                    if let x = m.progress[m.extKey(ext)] { ProgressView(value: x).padding(.top, 4) }
                 }
                 if let busy {
                     ProgressView(value: busy).padding(.top, 4)
