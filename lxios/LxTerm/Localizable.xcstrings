@@ -6426,6 +6426,28 @@
         }
       }
     },
+    "Done for now: waiting for you.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdilik bitti: seni bekliyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时完成：正在等你。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫時完成：正在等你。"
+          }
+        }
+      }
+    },
     "Disk usage": {
       "localizations": {
         "tr": {
