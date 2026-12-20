@@ -119,6 +119,7 @@ def claude(lx):
     r["type_first_s"] = first_lat
     for _ in ft: t.send("\x7f")
     t.settle(2.0, 60); r["start_screen"] = sc.text()[-900:]
+    print(f"== claude screen after first typing ({lx}):\n" + sc.text(), flush=True)
     # typing into an idle prompt: until the typed text shows on the screen
     typed, lat = "", []
     for c in "explain this folder please":
