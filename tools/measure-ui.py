@@ -752,6 +752,27 @@ def main():
                 d = r["type_during_stream_s"]
                 print(f"== keys {mode} {lx}: typing idle median {r['type_idle_median_s']} | during stream median {statistics.median(d) if d else None} max {max(d) if d else None} | pauses {r['pause_total_s']} s", flush=True)
         os.environ.pop("AOI_KEY_WAKE", None)
+    if "appserver" in PARTS:                                   # the Codex extension's app-server alone: its first answer
+        import zipfile
+        meta = json.load(urllib.request.urlopen("https://open-vsx.org/api/openai/chatgpt/linux-arm64/latest", timeout=60))
+        url = meta["files"]["download"]; print("== vsix", meta.get("version"), url, flush=True)
+        urllib.request.urlretrieve(url, "/tmp/codex.vsix")
+        dst = os.path.join(ROOT, "opt/codexext"); shutil.rmtree(dst, ignore_errors=True)
+        zipfile.ZipFile("/tmp/codex.vsix").extractall(dst)
+        bins = [f for f in glob.glob(dst + "/**/codex", recursive=True) if os.path.isfile(f)]
+        print("== binaries", [b[len(ROOT):] for b in bins], flush=True)
+        for b in bins:
+            os.chmod(b, 0o755)
+            for lx in ("aot", "interp"):
+                t0 = time.time()
+                q = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-C", "/root", ROOT, b[len(ROOT):], "app-server"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                q.stdin.write(b'{"method":"initialize","id":0,"params":{"clientInfo":{"name":"pocket-test","title":"t","version":"0.0.1"}}}\n'); q.stdin.flush()
+                line = [None]
+                th = threading.Thread(target=lambda: line.__setitem__(0, q.stdout.readline()), daemon=True); th.start(); th.join(120)
+                dt = time.time() - t0
+                q.kill(); err = q.stderr.read()[-800:] if q.poll() is not None else b""
+                print(f"== app-server ({lx}): first answer after {dt:.1f} s: {str(line[0])[:300]} | stderr {err!r}", flush=True)
     if "cli" in PARTS or "cliquick" in PARTS:
         if "cliquick" in PARTS: os.environ["CLI_QUICK"] = "1"
         results["cli"] = clis()
