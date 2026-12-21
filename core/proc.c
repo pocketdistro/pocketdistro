@@ -6597,6 +6597,35 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             for (i = 0; i < AOI_PROC_THREADS && (uint64_t)moved < a3; i++)
                 if (p->th[i].state == AOI_T_FUTEX && p->th[i].futex_addr == addr) { p->th[i].futex_addr = addr2; moved++; }
             r = (uint64_t)(woken + moved);
+        } else if (op == 5) {                                      /* WAKE_OP (Qt's wait conditions) */
+            /* The word at uaddr2 changes by the encoded op (atomically, on the host memory);
+             * up to a2 waiters on uaddr wake, and up to a3 on uaddr2 if its old value passes
+             * the encoded compare. */
+            uint64_t addr2 = a4 & 0x00ffffffffffffffULL;
+            uint32_t v3 = (uint32_t)a5, o = (v3 >> 28) & 7, cmp = (v3 >> 24) & 15, old, nv;
+            int32_t oparg = (int32_t)(v3 << 8) >> 20, cmparg = (int32_t)(v3 << 20) >> 20, so;
+            uint8_t *hp = (addr2 & 3) ? NULL : aoi_vm_ptr(&p->vm, addr2, 4, AOI_PROT_R | AOI_PROT_W);
+            uint32_t *wp = (uint32_t *)(void *)hp;
+            int n1 = (int)(a2 > 0x7fffffff ? 0x7fffffff : a2), n2 = (int)(a3 > 0x7fffffff ? 0x7fffffff : a3), woken, ok;
+            if (!wp) { r = err(L_EFAULT); break; }
+            if ((v3 >> 28) & 8) oparg = (oparg & 31) ? 1 << (oparg & 31) : 1;
+            if (o > 4 || cmp > 5) { r = err(L_ENOSYS); break; }
+            old = __atomic_load_n(wp, __ATOMIC_SEQ_CST);
+            do {
+                nv = o == 0 ? (uint32_t)oparg : o == 1 ? old + (uint32_t)oparg : o == 2 ? old | (uint32_t)oparg
+                   : o == 3 ? old & ~(uint32_t)oparg : old ^ (uint32_t)oparg;
+            } while (!__atomic_compare_exchange_n(wp, &old, nv, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+            so = (int32_t)old;
+            ok = cmp == 0 ? so == cmparg : cmp == 1 ? so != cmparg : cmp == 2 ? so < cmparg
+               : cmp == 3 ? so <= cmparg : cmp == 4 ? so > cmparg : so >= cmparg;
+            woken = futex_wake(p, addr, n1, ~0u);
+            if (!(a1 & 128) && woken < n1) woken += futex_wake_shared(p, addr, n1 - woken, ~0u);
+            if (ok) {
+                int w2 = futex_wake(p, addr2, n2, ~0u);
+                if (!(a1 & 128) && w2 < n2) w2 += futex_wake_shared(p, addr2, n2 - w2, ~0u);
+                woken += w2;
+            }
+            r = (uint64_t)woken;
         } else if (op == 6 || op == 13 || op == 8 || op == 7) {     /* LOCK_PI, LOCK_PI2, TRYLOCK_PI, UNLOCK_PI */
             /* Priority-inheriting mutexes (APR's process-shared ones: httpd). The word holds the
              * owner's tid (and FUTEX_WAITERS); it may be in memory shared with other processes,
