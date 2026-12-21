@@ -697,8 +697,10 @@ def xapps():
         except Exception: mib = None
         qcmd = cmd.replace("'", "'\\''")
         script = f"""
+rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 Xtigervnc :1 -geometry 1170x1100 -depth 24 -SecurityTypes None -localhost yes -rfbport 5901 > /tmp/xv.log 2>&1 &
-sleep 2; DISPLAY=:1 jwm > /tmp/wm.log 2>&1 & sleep 6
+n=0; while [ ! -S /tmp/.X11-unix/X1 ] && [ $n -lt 60 ]; do sleep 0.5; n=$((n+1)); done
+DISPLAY=:1 jwm > /tmp/wm.log 2>&1 & sleep 6
 export DISPLAY=:1 NO_AT_BRIDGE=1
 t0=$(date +%s.%N)
 sh -c '{qcmd}' > /tmp/app.log 2>&1 & pid=$!
@@ -712,7 +714,7 @@ t1=$(date +%s.%N)
 echo "WINDOW $up $(echo "$t0 $t1" | awk '{{printf "%.1f", $2-$1}}')"
 sleep 5; xwininfo -root -tree 2>/dev/null | grep -v '^ *$' | grep '"' | head -8
 echo "--- app log"; tail -5 /tmp/app.log
-kill $pid 2>/dev/null; sleep 2; pkill -f Xtigervnc; pkill jwm; sleep 1
+kill $pid 2>/dev/null; sleep 2; pkill jwm; pkill -f Xtigervnc; sleep 2; rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 """
         t, rc2, out = lx(script, 900)
         win = next((l for l in out.splitlines() if l.startswith("WINDOW")), "WINDOW ?")
