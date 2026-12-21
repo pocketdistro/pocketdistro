@@ -12,6 +12,9 @@ on:
         description: "claude vscode ext train cstrain apps cli (empty: cstrain)"
         default: ""
 
+permissions:
+  contents: write
+
 jobs:
   measure:
     runs-on: ubuntu-24.04-arm
@@ -34,6 +37,20 @@ jobs:
           path: aot-programs
           key: aot-programs-${{ hashFiles('lxios/LxTerm/programs.json', 'rootfs-debian.tar.gz', 'tools/aot-build-programs.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
           restore-keys: aot-programs-
+      - name: Linux apps (ready-made archives)
+        if: contains(inputs.parts, 'linuxapps')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          only=$(echo "${{ inputs.parts }}" | tr ' ' '\n' | grep '^only:' | sed 's/^only://' | tr ',' ' ')
+          sudo python3 tools/linux-apps.py rootfs-debian.tar.gz out $only 2>&1 | tee linuxapps-build.txt
+          tag=$(echo "${{ inputs.parts }}" | tr ' ' '\n' | grep '^tag:' | sed 's/^tag://')
+          if [ -n "$tag" ]; then
+            gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --title "Linux apps ($tag)" --prerelease \
+              --notes "Ready-made Debian 13 arm64 packages for Pocket Distro's Linux Apps (tools/linux-apps.py). The sources of these Debian packages are at https://sources.debian.org and https://snapshot.debian.org."
+            gh release upload "$tag" out/*.tar.gz out/linuxapps.json --clobber
+          fi
+          cp out/linuxapps.json linuxapps.json
       - name: Interpreters
         run: |
           CORE=$(sed -n 's/^CORE *:= //p' Makefile)
@@ -62,4 +79,4 @@ jobs:
           sudo python3 tools/measure-ui.py "$RUNNER_TEMP/deb" build ${{ inputs.parts }} 2>&1 | tee measure-ui.txt
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: measure-ui, path: "measure-ui.*\nvscode-*\next-*\napp-*\ntrace-*" }
+        with: { name: measure-ui, path: "measure-ui.*\nvscode-*\next-*\napp-*\ntrace-*\nlinuxapps*" }
