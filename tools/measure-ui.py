@@ -1202,7 +1202,7 @@ def main():
         os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
         tp.install(next(x for x in tp.PROGRAMS if x["id"] == "codex"))
         shutil.rmtree(os.path.join(ROOT, "root/.codex/log"), ignore_errors=True)
-        for lx in ("aot", "aot"):
+        for lx in ("aot",):
             tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
             t = tp.Term(["/usr/local/bin/codex"], ["OPENAI_API_KEY=sk-test-" + "x" * 40, "CODEX_HOME=/root/.codex", "RUST_LOG=debug"], "/root/work")
             sc = Screen(t)
@@ -1223,10 +1223,11 @@ def main():
                 if "Waiting for startup" in sx and seen_wait is None: seen_wait = time.time() - t0
                 if seen_wait is not None and "Waiting for startup" not in sx: gone = time.time() - t0; break
                 time.sleep(0.2)
-            print(f"== codexstart ({lx}): typed at {typed}, waiting shown at {seen_wait}, gone at {gone}\n    screen: " + sc.text()[-700:].replace("\n", "\n    "), flush=True)
+            with t.lock: raw = bytes(t.out)
+            print(f"== codexstart ({lx}): typed at {typed}, waiting shown at {seen_wait}, gone at {gone}, alive {t.alive()}, {len(raw)} bytes\n    raw head: {raw[:600]!r}\n    raw tail: {raw[-900:]!r}\n    screen: " + sc.text()[-700:].replace("\n", "\n    "), flush=True)
             for _ in range(3): t.send("\x03"); time.sleep(1)
             t.close(())
-        lg = subprocess.run(f"cat {ROOT}/root/.codex/log/*.log 2>/dev/null | grep -v ' TRACE ' | head -250", shell=True, capture_output=True, text=True).stdout
+        lg = subprocess.run(f"ls -la {ROOT}/root/.codex {ROOT}/root/.codex/log 2>&1 | head -30; cat {ROOT}/root/.codex/log/*.log 2>/dev/null | grep -v ' TRACE ' | head -250", shell=True, capture_output=True, text=True).stdout
         print("== codexstart log:\n    " + lg.replace("\n", "\n    ")[:30000], flush=True)
     if "cli" in PARTS or "cliquick" in PARTS:
         if "cliquick" in PARTS: os.environ["CLI_QUICK"] = "1"
