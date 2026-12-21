@@ -1198,6 +1198,36 @@ def main():
                 print(f"== app-server log ({lx}): {len(lines)} lines\n    " + "\n    ".join(x[:220] for x in lines[:60]) + "\n    ...\n    " + "\n    ".join(x[:220] for x in lines[-25:]), flush=True)
                 err = b""
                 print(f"== app-server ({lx}): first answer after {dt:.1f} s: {str(line[0])[:300]} | stderr {err!r}", flush=True)
+    if "codexstart" in PARTS:                                  # how long Codex's "Waiting for startup" lasts, and what it waits on
+        os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
+        tp.install(next(x for x in tp.PROGRAMS if x["id"] == "codex"))
+        shutil.rmtree(os.path.join(ROOT, "root/.codex/log"), ignore_errors=True)
+        for lx in ("aot", "aot"):
+            tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
+            t = tp.Term(["/usr/local/bin/codex"], ["OPENAI_API_KEY=sk-test-" + "x" * 40, "CODEX_HOME=/root/.codex", "RUST_LOG=debug"], "/root/work")
+            sc = Screen(t)
+            def answer():
+                seen = 0
+                while t.alive():
+                    with t.lock: bb = bytes(t.out[seen:]); n = len(t.out)
+                    if b"\x1b[6n" in bb: t.send("\x1b[1;1R")
+                    if b"\x1b[c" in bb or b"\x1b[0c" in bb: t.send("\x1b[?62;22c")
+                    if b"\x1b]11;?" in bb: t.send("\x1b]11;rgb:0000/0000/0000\x1b\\")
+                    if b"\x1b]10;?" in bb: t.send("\x1b]10;rgb:ffff/ffff/ffff\x1b\\")
+                    seen = max(seen, n - 8); time.sleep(0.05)
+            threading.Thread(target=answer, daemon=True).start()
+            t0 = time.time(); typed = False; seen_wait = None; gone = None; marks = []
+            while time.time() - t0 < 240:
+                sx = sc.text()
+                if not typed and "Codex" in sx: t.send("test123"); time.sleep(0.3); t.send("\r"); typed = time.time() - t0
+                if "Waiting for startup" in sx and seen_wait is None: seen_wait = time.time() - t0
+                if seen_wait is not None and "Waiting for startup" not in sx: gone = time.time() - t0; break
+                time.sleep(0.2)
+            print(f"== codexstart ({lx}): typed at {typed}, waiting shown at {seen_wait}, gone at {gone}\n    screen: " + sc.text()[-700:].replace("\n", "\n    "), flush=True)
+            for _ in range(3): t.send("\x03"); time.sleep(1)
+            t.close(())
+        lg = subprocess.run(f"cat {ROOT}/root/.codex/log/*.log 2>/dev/null | grep -v ' TRACE ' | head -250", shell=True, capture_output=True, text=True).stdout
+        print("== codexstart log:\n    " + lg.replace("\n", "\n    ")[:30000], flush=True)
     if "cli" in PARTS or "cliquick" in PARTS:
         if "cliquick" in PARTS: os.environ["CLI_QUICK"] = "1"
         results["cli"] = clis()
