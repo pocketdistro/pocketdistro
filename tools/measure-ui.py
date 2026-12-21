@@ -683,6 +683,64 @@ XAPPS3 = [  # tools
 ]
 
 
+def xwin():
+    """One Linux program per Pocket window: its own X server, matchbox keeping it full size, noVNC."""
+    pk = "tigervnc-standalone-server x11-utils matchbox-window-manager novnc python3-websockify fonts-dejavu-core python3-tk mtpaint"
+    du = "du -sm /usr /etc /var 2>/dev/null | awk '{s+=$1} END {print s}'"
+    b = lx(du, 600)[2].split()
+    dt, rc, o = lx(f"apt-get update -qq && apt-get install -y -qq --no-install-recommends {pk} > /tmp/xw.log 2>&1; echo rc=$?", 3600)
+    a = lx(du, 600)[2].split()
+    try: mib = int(a[-1]) - int(b[-1])
+    except Exception: mib = None
+    print(f"== xwin install: {dt} s {o.strip()[-10:]} +{mib} MiB (base without the two test programs is smaller)", flush=True)
+    apps = {"tk": ("python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); t.Text(r).pack(fill='both', expand=1); r.mainloop()\"", "PocketTk"),
+            "mtpaint": ("mtpaint", "mtPaint")}
+    for name, (cmd, title) in apps.items():
+        r = {}
+        qcmd = cmd.replace("'", "'\\''")
+        script = ("t0=$(date +%s.%N); st() { echo \"T $1 $(awk \"BEGIN{print $(date +%s.%N) - $t0}\")\"; }; "
+                  "rm -rf /tmp/.X2-lock /tmp/.X11-unix/X2; "
+                  "Xtigervnc :2 -geometry 800x1000 -depth 24 -SecurityTypes None -localhost -rfbport 5902 -AlwaysShared > /tmp/xvnc.log 2>&1 & "
+                  "websockify --web /usr/share/novnc 6082 localhost:5902 > /tmp/ws.log 2>&1 & "
+                  "for i in $(seq 600); do xdpyinfo -display :2 > /dev/null 2>&1 && break; sleep 0.2; done; st xserver; "
+                  "DISPLAY=:2 matchbox-window-manager -use_titlebar no > /tmp/wm.log 2>&1 & sleep 1; st wm; "
+                  f"DISPLAY=:2 sh -c '{qcmd}' > /tmp/app.log 2>&1 & "
+                  f"for i in $(seq 900); do xwininfo -display :2 -name '{title}' > /dev/null 2>&1 && break; sleep 0.2; done; st window; "
+                  "while true; do sleep 5; echo \"G $(xwininfo -display :2 -name '" + title + "' 2>/dev/null | awk '/Width|Height/{printf \"%s \", $2}') S $(xdpyinfo -display :2 | awk '/dimensions/{print $2}')\"; done")
+        log = open(f"app-xwin-{name}.log", "w")
+        p = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", ROOT, "/bin/sh", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        t0 = time.time(); lines = []
+        def rd():
+            for ln in p.stdout: lines.append(ln); log.write(ln); log.flush()
+        threading.Thread(target=rd, daemon=True).start()
+        while time.time() - t0 < 300 and not any(l.startswith("T window") for l in lines) and p.poll() is None: time.sleep(0.5)
+        for l in list(lines):
+            if l.startswith("T "): k, v = l.split()[1:3]; r[k + "_s"] = float(v)
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                br = pw.chromium.launch(); pg = br.new_page(viewport={"width": 800, "height": 1000})
+                t1 = time.time()
+                pg.goto("http://127.0.0.1:6082/vnc.html?autoconnect=true&resize=remote&reconnect=true", timeout=120000)
+                pg.wait_for_function("() => { const c = document.querySelector('#noVNC_container canvas'); return c && c.width > 100 && !/Disconnected|Connecting/.test(document.title); }", timeout=120000)
+                r["novnc_s"] = round(time.time() - t1, 2)
+                time.sleep(4); pg.screenshot(path=f"app-xwin-{name}-1.png")
+                r["geometry_1"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
+                pg.mouse.click(300, 300); pg.keyboard.type("hello from pocket"); time.sleep(3)
+                pg.screenshot(path=f"app-xwin-{name}-2-typed.png")
+                pg.set_viewport_size({"width": 1100, "height": 700}); time.sleep(8)   # the Pocket window resized
+                pg.screenshot(path=f"app-xwin-{name}-3-resized.png")
+                r["geometry_2"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
+                br.close()
+        except Exception as e:
+            r["error"] = str(e)[:300]
+        p.terminate()
+        try: p.wait(30)
+        except Exception: p.kill()
+        r["tail"] = "".join(x for x in lines if not x.startswith(("I/aoi", "G "))) [-400:]
+        print(f"== xwin {name}: " + json.dumps(r), flush=True)
+
+
 def xapps():
     """Real programs on the light desktop: install time, size, and how long until their window is up."""
     base = "tigervnc-standalone-server x11-utils jwm fonts-dejavu-core dbus-x11"
@@ -1105,6 +1163,8 @@ def main():
                 else: os.environ[k] = v
     if "xdesk" in PARTS:
         results["xdesk"] = xdesk()
+    if "xwin" in PARTS:
+        xwin()
     if any(x in PARTS for x in ("xapps", "xapps2", "xapps3", "xapps4")):
         xapps()
     if "apps" in PARTS:
