@@ -688,7 +688,7 @@ def xdesk():
                 b = pw.chromium.launch(); pg = b.new_page(viewport={"width": 390, "height": 760})
                 t1 = time.time()
                 pg.goto("http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&reconnect=true", timeout=120000)
-                pg.wait_for_function("() => document.querySelector('#noVNC_container canvas') && document.title && !/noVNC|Disconnected/.test(document.title)", timeout=120000)
+                pg.wait_for_function("() => { const c = document.querySelector('#noVNC_container canvas'); return c && c.width > 100 && !/Disconnected|Connecting/.test(document.title); }", timeout=120000)
                 r["novnc_connected_s"] = round(time.time() - t1, 2)
                 time.sleep(3); pg.screenshot(path=f"app-xdesk-{wm}.png")
                 t2 = time.time()
