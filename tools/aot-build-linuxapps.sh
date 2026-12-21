@@ -72,6 +72,7 @@ cc -O2 -g -std=c11 -Icore -DAOI_AOT -o build/lxrun-xaot tools/lxrun.c $CORE buil
 z=0; for o in build/xaot/o/*.o; do z=$((z + $(gzip -9 -c "$o" | wc -c))); done
 echo "== tables: $(echo $names | wc -w), about $((z / 1024)) KiB zipped"
 bad=0
+LXRUN_QUIET=1 timeout 600 build/lxrun "$R" /bin/sh -c 'fc-cache -f > /dev/null 2>&1; fc-list > /dev/null 2>&1' < /dev/null   # (the font cache made first: both runs read it)
 for c in "fc-list | sort | head -20" "python3 -c 'import tkinter; print(tkinter.TkVersion)'" "Xtigervnc -version 2>&1 | head -2" \
          "python3 -c 'import gi' 2>&1 | head -1; echo ok" "xdpyinfo -version 2>&1 | head -1"; do
     for b in lxrun lxrun-xaot; do

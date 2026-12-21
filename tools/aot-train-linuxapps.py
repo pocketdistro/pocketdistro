@@ -50,7 +50,7 @@ for _ in range(300):
     if os.path.exists(f"{ROOT}/tmp/.X11-unix/X1"): break
     time.sleep(0.2)
 wm = run("jwm", ["/usr/bin/jwm", "-f", "/root/.config/pocket-x/jwmrc"])
-ws = run("websockify", ["/usr/bin/websockify", "--web", "/usr/share/novnc", "6080", "localhost:5901"])
+ws = run("websockify", ["/usr/bin/python3", "/usr/bin/websockify", "--web", "/usr/share/novnc", "6080", "localhost:5901"])
 import socket
 t0 = time.time()
 while time.time() - t0 < 300:                                     # (Python, interpreted: up to minutes)

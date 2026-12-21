@@ -1205,7 +1205,7 @@ def main():
         sh(f"tar -xzf /tmp/xb.tgz -C {ROOT}")
         for lx in ("aot", "interp"):
             t0 = time.time()
-            q = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", ROOT, "/usr/bin/websockify", "--web", "/usr/share/novnc", "6090", "localhost:5901"],
+            q = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", ROOT, "/usr/bin/python3", "/usr/bin/websockify", "--web", "/usr/share/novnc", "6090", "localhost:5901"],
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             ok = None
             while time.time() - t0 < 240 and q.poll() is None:
