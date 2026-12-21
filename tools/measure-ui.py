@@ -1198,6 +1198,22 @@ def main():
                 print(f"== app-server log ({lx}): {len(lines)} lines\n    " + "\n    ".join(x[:220] for x in lines[:60]) + "\n    ...\n    " + "\n    ".join(x[:220] for x in lines[-25:]), flush=True)
                 err = b""
                 print(f"== app-server ({lx}): first answer after {dt:.1f} s: {str(line[0])[:300]} | stderr {err!r}", flush=True)
+    if "wscheck" in PARTS:                                     # the ready-made x-base: does websockify (files only) answer?
+        import socket
+        man = json.load(urllib.request.urlopen("https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/linuxapps.json", timeout=60))
+        urllib.request.urlretrieve("https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/x-base.tar.gz", "/tmp/xb.tgz")
+        sh(f"tar -xzf /tmp/xb.tgz -C {ROOT}")
+        for lx in ("aot", "interp"):
+            t0 = time.time()
+            q = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", ROOT, "/usr/bin/websockify", "--web", "/usr/share/novnc", "6090", "localhost:5901"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            ok = None
+            while time.time() - t0 < 240 and q.poll() is None:
+                try: socket.create_connection(("127.0.0.1", 6090), 2).close(); ok = round(time.time() - t0, 1); break
+                except OSError: time.sleep(0.5)
+            alive = q.poll() is None
+            q.kill(); out = q.stdout.read().decode(errors="replace")
+            print(f"== wscheck ({lx}): answers after {ok}, alive {alive}\n    " + out[-2500:].replace("\n", "\n    "), flush=True)
     if "codexstart" in PARTS:                                  # how long Codex's "Waiting for startup" lasts, and what it waits on
         os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
         tp.install(next(x for x in tp.PROGRAMS if x["id"] == "codex"))
