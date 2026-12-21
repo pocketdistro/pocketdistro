@@ -325,7 +325,7 @@ struct GlassCapsule: ViewModifier {
 /// iOS 26's Liquid Glass in a shape, lightly tinted; before iOS 26 the given fill.
 struct PocketGlass<S: Shape>: ViewModifier {
     var shape: S
-    var tint: Color? = nil
+    var tint: SwiftUI.Color? = nil
     var interactive = false
     var fallback: AnyShapeStyle = AnyShapeStyle(.thinMaterial)
 
