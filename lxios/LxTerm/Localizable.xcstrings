@@ -5634,6 +5634,50 @@
         }
       }
     },
+    "Get": {
+      "localizations": {
+        "tr": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "İndir"
+            }
+          },
+        "zh-Hans": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "获取"
+            }
+          },
+        "zh-Hant": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "取得"
+            }
+          }
+      }
+    },
+    "Linux programs with windows. The first open downloads the program (a few minutes); after that it opens in seconds, as a window on the Desktop.": {
+      "localizations": {
+        "tr": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Pencereli Linux programları. İlk açılışta program indirilir (birkaç dakika); sonra saniyeler içinde masaüstünde bir pencere olarak açılır."
+            }
+          },
+        "zh-Hans": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "带窗口的 Linux 程序。首次打开时会下载程序（几分钟）；之后几秒即可在桌面上以窗口打开。"
+            }
+          },
+        "zh-Hant": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "具視窗的 Linux 程式。首次開啟時會下載程式（幾分鐘）；之後幾秒即可在桌面上以視窗開啟。"
+            }
+          }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

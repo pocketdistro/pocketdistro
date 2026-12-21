@@ -137,6 +137,27 @@ final class Desktop: ObservableObject {
         focus(id, keyboard: false)
     }
 
+    /// A full-size window dragged down by its title: back to a window's size, under the finger.
+    func unmaximize(_ id: UUID, under x: CGFloat) {
+        guard let i = windows.firstIndex(where: { $0.id == id }), windows[i].maximized else { return }
+        var f = windows[i].frame
+        if f.width >= area.width - 10 || f.height >= area.height - 10 { f.size = CGSize(width: max(480, area.width * 0.6), height: max(320, area.height * 0.7)) }
+        f.origin = CGPoint(x: min(max(0, x - f.width / 2), max(0, area.width - f.width)), y: 0)
+        windows[i].frame = f
+        windows[i].maximized = false
+    }
+
+    /// A phone: a swipe on the title goes to the next window (left) or the one before (right).
+    func cycle(from id: UUID, forward: Bool) {
+        let shown = windows.filter { !$0.minimized }
+        guard shown.count > 1, let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        if forward {
+            let w = windows.remove(at: i); windows.insert(w, at: 0)     // this one to the back: the next comes up
+        } else if let back = shown.first {
+            focus(back.id, keyboard: false)                             // the backmost to the front
+        }
+    }
+
     func move(_ id: UUID, to frame: CGRect) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
         var f = frame
@@ -287,11 +308,17 @@ final class Desktop: ObservableObject {
             let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
             if Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
             webPorts.insert(port)
+            let installing = l.id.hasPrefix("x-") && !l.linuxAppInstalled   // (its first open: apt in front, so the wait is seen)
             store.runInterpreted(l.command, in: d)
-            if let s = store.sessions.last { openBehind(.shell(s.id)) }
+            let shell = store.sessions.last?.id
+            if let shell { installing ? open(.shell(shell)) : openBehind(.shell(shell)) }
             Task { @MainActor in
-                for _ in 0..<600 {
-                    if Ports.shared.list.contains(where: { $0.port == port }) { self.open(.page(url)); return }
+                for _ in 0..<(installing ? 2400 : 600) {
+                    if Ports.shared.list.contains(where: { $0.port == port }) {
+                        self.open(.page(url))
+                        if l.id.hasPrefix("x-"), let shell, let w = self.windows.first(where: { $0.kind == .shell(shell) }) { self.minimize(w.id) }
+                        return
+                    }
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
@@ -604,18 +631,31 @@ struct DesktopIcons: View {
             icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
             icon("folder", "Home") { desk.open(.files("/root")) }
             icon("shippingbox", "Programs") { showPrograms = true }
+            icon("macwindow.on.rectangle", "Linux Apps") { showLinuxApps = true }
             ForEach(launchers) { l in
                 icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
             }
+            ForEach(linuxApps) { l in                              // the Linux apps installed: their own icons
+                icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
+            }
         }
+        .sheet(isPresented: $showLinuxApps) { LinuxAppsView { l in showLinuxApps = false; desk.launch(l, store) } }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { launchers = Launcher.installed() }
-        .onChange(of: programs.revision) { _, _ in launchers = Launcher.installed() }
-        .onChange(of: store.sessions.count) { _, _ in launchers = Launcher.installed() }   // (installed from a shell)
+        .onAppear { refresh() }
+        .onChange(of: programs.revision) { _, _ in refresh() }
+        .onChange(of: store.sessions.count) { _, _ in refresh() }   // (installed from a shell)
+        .onChange(of: desk.windows.count) { _, _ in refresh() }     // (a Linux app's window came: it is installed)
+    }
+
+    private func refresh() {
+        launchers = Launcher.installed()
+        linuxApps = Launcher.linuxApps.filter(\.linuxAppInstalled)
     }
 
     @State private var launchers: [Launcher] = []
+    @State private var linuxApps: [Launcher] = []
+    @State private var showLinuxApps = false
     @ObservedObject private var programs = ProgramManager.shared
 
     private func icon(_ name: String, _ title: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
@@ -694,6 +734,7 @@ struct Launcher: Identifiable {
     var port: Int? = nil                                           // a web program: its page opens as a window
     var bin: String? = nil                                         // (the command it is installed as, if not the first word)
     var path: String = ""                                          // (its page's path and query, after the port)
+    var xprog: String? = nil                                       // (a Linux app: its program, there once installed)
 
     /// Linux programs with windows (X11): each on a display of its own, shown through noVNC as
     /// a window on the Desktop (pocket-x, Distros.swift). Measured in CI on 2026-12-21: each one's
@@ -701,7 +742,8 @@ struct Launcher: Identifiable {
     static func linuxApp(_ k: Int, _ id: String, _ name: String, _ symbol: String, _ packages: String, _ command: String) -> Launcher {
         let port = 7010 + k
         return Launcher(id: "x-" + id, name: name, symbol: symbol, command: "pocket-x \(port) '\(packages)' \(command)", port: port,
-                        path: "vnc.html?autoconnect=true&resize=remote&reconnect=true&reconnect_delay=1000")
+                        path: "vnc.html?autoconnect=true&resize=remote&reconnect=true&reconnect_delay=1000",
+                        xprog: String(command.split(separator: " ").first ?? ""))
     }
 
     static let linuxApps: [Launcher] = [
@@ -724,6 +766,13 @@ struct Launcher: Identifiable {
         linuxApp(16, "pcmanfm", "PCManFM", "folder", "pcmanfm", "pcmanfm /root"),
         linuxApp(17, "dillo", "Dillo", "globe", "dillo", "dillo"),
     ]
+
+    /// A Linux app's program file is in the distribution (its packages are installed).
+    var linuxAppInstalled: Bool {
+        guard let prog = xprog, let root = Distro.preferred?.root else { return false }
+        let path = prog.hasPrefix("/") ? String(prog.dropFirst()) : "usr/bin/" + prog
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+    }
 
     static let known: [Launcher] = [
         Launcher(id: "filebrowser", name: "File Browser", symbol: "externaldrive.connected.to.line.below",
@@ -755,6 +804,42 @@ struct Launcher: Identifiable {
     }
 }
 
+/// Every Linux app with a window, installed or not: one tap opens it (the first time it is
+/// downloaded with apt, in a terminal window in front, then its own window comes).
+struct LinuxAppsView: View {
+    let open: (Launcher) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Launcher.linuxApps) { l in
+                        Button { open(l) } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: l.symbol).font(.title3).frame(width: 34, height: 34)
+                                    .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.1)))
+                                Text(verbatim: l.name).foregroundStyle(.primary)
+                                Spacer()
+                                if l.linuxAppInstalled {
+                                    Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                                } else {
+                                    Label("Get", systemImage: "arrow.down.circle").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Linux programs with windows. The first open downloads the program (a few minutes); after that it opens in seconds, as a window on the Desktop.")
+                }
+            }
+            .navigationTitle("Linux Apps")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
 // MARK: - a window
 
 struct DesktopWindowView: View {
@@ -763,6 +848,7 @@ struct DesktopWindowView: View {
     let window: Desktop.Window
     let area: CGSize
     @State private var drag: CGSize = .zero
+    @State private var dragBase: CGSize = .zero                    // (where a full-size window became a window)
     @State private var resize: CGSize = .zero
 
     private var frame: CGRect {
@@ -792,12 +878,15 @@ struct DesktopWindowView: View {
         .shadow(color: .black.opacity(drag != .zero ? 0.65 : isFront ? 0.55 : 0.3), radius: drag != .zero ? 28 : isFront ? 18 : 8, y: drag != .zero ? 12 : 6)
         .animation(.spring(duration: 0.3, bounce: 0.25), value: drag == .zero)
         .frame(width: frame.width, height: frame.height)
-        .offset(x: frame.minX, y: frame.minY)
+        .offset(x: frame.minX + (fixedPlace ? drag.width : 0), y: frame.minY + (fixedPlace ? drag.height : 0))
     }
+
+    /// Windows that fill the desktop or a half of it: a drag only hints (swipe, put away).
+    private var fixedPlace: Bool { desk.compact || desk.halves }
 
     private var titleBar: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 2) {
+            HStack(spacing: 0) {
                 dot(.red, "xmark") { desk.close(window.id) }
                 dot(.yellow, "minus") { desk.minimize(window.id) }
                 dot(.green, window.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { desk.toggleMaximize(window.id) }
@@ -812,18 +901,37 @@ struct DesktopWindowView: View {
                 .buttonStyle(.plain).accessibilityLabel(Text("Show keyboard"))
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 32)
+        .padding(.horizontal, 6)
+        .frame(height: desk.compact ? 40 : 36)
         .modifier(PocketGlass(shape: Rectangle(), tint: Color(white: isFront ? 0.22 : 0.12).opacity(0.75),
                               fallback: AnyShapeStyle(isFront ? Color(white: 0.2) : Color(white: 0.14))))
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2)
-                .onChanged { v in if !window.maximized && !desk.compact && !desk.halves { drag = v.translation } }
+                .onChanged { v in
+                    if fixedPlace {                                // follows the finger a little: a swipe, or down to put it away
+                        drag = CGSize(width: v.translation.width * 0.3, height: max(0, v.translation.height) * 0.3)
+                        return
+                    }
+                    if window.maximized {                          // pulled down: a window again, under the finger
+                        if v.translation.height > 28 { desk.unmaximize(window.id, under: v.location.x); dragBase = v.translation }
+                        return
+                    }
+                    drag = CGSize(width: v.translation.width - dragBase.width, height: v.translation.height - dragBase.height)
+                }
                 .onEnded { v in
-                    if window.maximized || desk.compact || desk.halves { return }
+                    defer { dragBase = .zero }
+                    if fixedPlace {
+                        withAnimation(.spring(duration: 0.32, bounce: 0.2)) {
+                            if v.translation.height > 90 && abs(v.translation.height) > abs(v.translation.width) { desk.minimize(window.id) }
+                            else if abs(v.translation.width) > 70 { desk.cycle(from: window.id, forward: v.translation.width < 0) }
+                            drag = .zero
+                        }
+                        return
+                    }
+                    if window.maximized { drag = .zero; return }
                     withAnimation(.spring(duration: 0.3)) {
-                        desk.drop(window.id, at: v.location, in: area, to: window.frame.offsetBy(dx: v.translation.width, dy: v.translation.height))
+                        desk.drop(window.id, at: v.location, in: area, to: window.frame.offsetBy(dx: drag.width, dy: drag.height))
                         drag = .zero
                     }
                 }
@@ -834,9 +942,9 @@ struct DesktopWindowView: View {
 
     private func dot(_ c: Color, _ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Circle().fill(c.opacity(0.9)).frame(width: 13, height: 13)
-                .overlay(Image(systemName: symbol).font(.system(size: 7, weight: .black)).foregroundStyle(.black.opacity(0.6)))
-                .frame(width: 28, height: 32).contentShape(Rectangle())   // (a finger's room)
+            Circle().fill(c.opacity(0.9)).frame(width: 16, height: 16)
+                .overlay(Image(systemName: symbol).font(.system(size: 8, weight: .black)).foregroundStyle(.black.opacity(0.6)))
+                .frame(width: 40, height: 40).contentShape(Rectangle())   // (a finger's room: 40 points)
         }
         .buttonStyle(.plain)
     }
