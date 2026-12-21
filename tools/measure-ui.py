@@ -259,11 +259,12 @@ def vscode(lx, port=8080):
     log = open(f"vscode-{lx}.log", "w")
     t0 = time.time()
     p = subprocess.Popen([os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "LANG=C.UTF-8", "-C", "/root/work", ROOT, "/bin/sh", "-c",
-                          "exec /opt/pocketdistro/code-server/bin/code-server --auth none --bind-addr 127.0.0.1:8080 "
+                          ("VSCODE_CLI=1 " if "vscli" in PARTS else "") + "exec /opt/pocketdistro/code-server/bin/code-server --auth none --bind-addr 127.0.0.1:8080 "
                           "--disable-telemetry --disable-update-check --disable-workspace-trust /root/work"],
                          stdout=log, stderr=subprocess.STDOUT)
     while time.time() - t0 < 600 and p.poll() is None and not http_ok("http://127.0.0.1:8080/healthz"): time.sleep(0.2)
     r["server_ready_s"] = round(time.time() - t0, 1) if http_ok("http://127.0.0.1:8080/healthz") else None
+    r["vscli"] = "vscli" in PARTS
     if r["server_ready_s"] is None:
         p.kill(); log.close(); r["log"] = open(f"vscode-{lx}.log").read()[-2000:]; return r
     from playwright.sync_api import sync_playwright
@@ -306,7 +307,9 @@ def vscode(lx, port=8080):
     try: p.wait(60)
     except Exception: p.kill(); p.wait()
     log.close()
-    r["log"] = open(f"vscode-{lx}.log").read()[-800:]
+    full = open(f"vscode-{lx}.log").read()
+    r["shell_env_timeouts"] = full.count("Unable to resolve your shell environment")
+    r["log"] = full[-800:]
     if port == 8081:
         disk = [x for x in PROXY_LOG if x[0] == "disk"]; node = [x for x in PROXY_LOG if x[0] == "node"]
         r["from_disk"] = len(disk); r["disk_bytes"] = sum(x[2] for x in disk); r["to_node"] = len(node)
