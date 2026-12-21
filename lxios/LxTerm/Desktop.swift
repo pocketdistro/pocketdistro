@@ -391,7 +391,7 @@ final class VSCode: ObservableObject {
         VSCode.writeDefaults()
         starting = true
         startedAt = Date()
-        store.runInterpreted("code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
+        store.runInterpreted("VSCODE_CLI=1 code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
         if let s = store.current {
             serverSession = s.id
             Desktop.shared.openBehind(.shell(s.id))
