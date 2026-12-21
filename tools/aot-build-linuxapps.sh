@@ -49,7 +49,7 @@ PROF_EXCLUDE='^_*(mem(cpy|move|set|chr|cmp)|rawmemchr|str(len|nlen|chr|chrnul|rc
 
 echo "== translated"
 # (Debian's tables have these: tools/aot-build-debian.sh)
-SKIP='^(libc\.so|ld-linux|libstdc\+\+|libz\.so|liblzma|libzstd|python3|libpython|bash|libgcc_s|libapt|dpkg|liblz4|libxxhash)'
+SKIP='^(libLLVM|libgallium|libc\.so|ld-linux|libstdc\+\+|libz\.so|liblzma|libzstd|python3|libpython|bash|libgcc_s|libapt|dpkg|liblz4|libxxhash)'
 names=""
 for rf in build/xaot/ranges/*.ranges; do
     b=$(basename "$rf" .ranges)

@@ -51,7 +51,12 @@ for _ in range(300):
     time.sleep(0.2)
 wm = run("jwm", ["/usr/bin/jwm", "-f", "/root/.config/pocket-x/jwmrc"])
 ws = run("websockify", ["/usr/bin/websockify", "--web", "/usr/share/novnc", "6080", "localhost:5901"])
-time.sleep(5)
+import socket
+t0 = time.time()
+while time.time() - t0 < 300:                                     # (Python, interpreted: up to minutes)
+    try: socket.create_connection(("127.0.0.1", 6080), 2).close(); break
+    except OSError: time.sleep(1)
+print(f"== websockify answers after {time.time() - t0:.0f} s", flush=True)
 
 from playwright.sync_api import sync_playwright
 with sync_playwright() as pw:
@@ -63,7 +68,7 @@ with sync_playwright() as pw:
         a = run(f"app-{app}", ["/bin/sh", "-c", "exec " + " ".join(cmd)] if not cmd[0].startswith("/") else cmd)
         pg = br.new_page(viewport={"width": 900, "height": 1000})
         try:
-            pg.goto("http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=remote&reconnect=true", timeout=120000)
+            pg.goto("http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=remote&reconnect=true", timeout=180000)
             pg.wait_for_function("() => { const c = document.querySelector('#noVNC_container canvas'); return c && c.width > 100 && !/Disconnected|Connecting/.test(document.title); }", timeout=120000)
             for _ in range(240):                                    # its window (up to 2 minutes, interpreted)
                 if named_windows() > base: break
@@ -80,6 +85,7 @@ with sync_playwright() as pw:
             print(f"== trained {app}: window after {up:.1f} s", flush=True)
         except Exception as e:
             print(f"== trained {app}: {str(e)[:200]}", flush=True)
+            time.sleep(60)                                          # (it still runs a while: its start is sampled)
         pg.close()
         stop(a)
     br.close()
