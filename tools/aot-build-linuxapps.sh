@@ -44,6 +44,7 @@ echo "== training (interpreted, sampled)"
 pip3 install --break-system-packages -q playwright > /dev/null 2>&1 && python3 -m playwright install --with-deps chromium > /dev/null 2>&1 || { echo "no chromium"; exit 1; }
 rm -rf build/xaot; mkdir -p build/xaot/prof build/xaot/ranges build/xaot/c build/xaot/o
 python3 tools/aot-train-linuxapps.py "$R" build/lxrun build/xaot/prof $APPS
+ls -la build/xaot/prof; cp /tmp/train-*.log . 2>/dev/null; for f in xserver jwm websockify; do echo "   $f log:"; tail -5 /tmp/train-$f.log; done
 PROF_EXCLUDE='^_*(mem(cpy|move|set|chr|cmp)|rawmemchr|str(len|nlen|chr|chrnul|rchr|cmp|ncmp|cpy)|stpcpy)(_|$)' \
     python3 tests/linux/prof_funcs.py "$R" $COVER build/xaot/ranges build/xaot/prof/*.prof > /dev/null 2>&1
 

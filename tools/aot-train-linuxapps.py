@@ -82,12 +82,15 @@ with sync_playwright() as pw:
             pg.set_viewport_size({"width": 1200, "height": 700}); time.sleep(8)
             pg.set_viewport_size({"width": 700, "height": 1100}); time.sleep(8)
             pg.keyboard.press("Escape"); time.sleep(2)
-            print(f"== trained {app}: window after {up:.1f} s", flush=True)
+            print(f"== trained {app}: window after {up:.1f} s (windows {base} -> {named_windows()})", flush=True)
+            try: pg.screenshot(path=f"linuxapps-train-{app}.png")
+            except Exception: pass
         except Exception as e:
             print(f"== trained {app}: {str(e)[:200]}", flush=True)
             time.sleep(60)                                          # (it still runs a while: its start is sampled)
         pg.close()
         stop(a)
+        print(f"   {app} log: " + open(f"/tmp/train-app-{app}.log", errors="replace").read()[-1200:].replace("\n", "\n      "), flush=True)
     br.close()
 for p in (ws, wm, x): stop(p)
 print("== profiles:", sorted(os.listdir(PROF)), flush=True)
