@@ -391,7 +391,7 @@ final class VSCode: ObservableObject {
         VSCode.writeDefaults()
         starting = true
         startedAt = Date()
-        store.runInterpreted("code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
+        store.runInterpreted("VSCODE_CLI=1 code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
         if let s = store.current {
             serverSession = s.id
             Desktop.shared.openBehind(.shell(s.id))
@@ -438,6 +438,21 @@ final class VSCode: ObservableObject {
         let machine = Distro.debian.root.appendingPathComponent("root/.local/share/code-server/Machine", isDirectory: true)
         try? FileManager.default.createDirectory(at: machine, withIntermediateDirectories: true)
         if let d = try? JSONSerialization.data(withJSONObject: defaults, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: machine.appendingPathComponent("settings.json")) }
+        patchStartupNote()
+    }
+
+    /// code-server's page says "The editor failed to load" when VS Code is not up after 10 s;
+    /// on a phone the first start takes a minute or more, so it showed every time while it was
+    /// still loading. It says so instead (the file as installed; again after an update).
+    static func patchStartupNote() {
+        let page = Distro.debian.root.appendingPathComponent("opt/pocketdistro/code-server/lib/vscode/out/vs/code/browser/workbench/workbench.html")
+        guard var html = try? String(contentsOf: page, encoding: .utf8), html.contains("The editor failed to load") else { return }
+        html = html.replacingOccurrences(of: "<h1>The editor failed to load</h1>", with: "<h1>Opening VS Code…</h1>")
+        if let a = html.range(of: "<p>A proxy, browser extension"), let b = html.range(of: "</p>", range: a.upperBound..<html.endIndex) {
+            html.replaceSubrange(a.lowerBound..<b.upperBound, with: "<p>The first start on a phone takes a minute or two. It opens here by itself.</p>")
+        }
+        html = html.replacingOccurrences(of: "vscode-startup-fallback-reveal 0s linear 10s forwards", with: "vscode-startup-fallback-reveal 0s linear 2s forwards")
+        try? html.write(to: page, atomically: true, encoding: .utf8)
     }
     var serverSessionID: String? { serverSession }
 
@@ -517,9 +532,14 @@ struct DesktopView: View {
                     .transition(.opacity)
                 }
             }
-            if !(keyboardShown && vSize == .compact) {           // on its side with the keyboard up: every point for the windows
-                Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
-            }
+            // on its side with the keyboard up: every point for the windows. Folded away, not removed:
+            // its question boxes (a workspace's name, a server's address) stay open while typing.
+            let folded = keyboardShown && vSize == .compact
+            Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
+                .frame(maxHeight: folded ? 0 : nil)
+                .opacity(folded ? 0 : 1)
+                .clipped()
+                .allowsHitTesting(!folded)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """One training run for code-server's tables (tools/aot-build-codeserver.sh): the server
 started under LXRUN_PROF, VS Code opened in Chromium (the page, the extension host, a file
-and the terminal panel), then the server stopped so lxrun writes the profile.
+and the terminal panel; with TRAIN_EXT=1 also the Claude Code and Codex extension panels,
+installed as the app installs them), then the server stopped so lxrun writes the profile.
 usage: aot-train-codeserver.py ROOT LXRUN PROFILE"""
-import os, subprocess, sys, time, urllib.request
+import json, os, shutil, subprocess, sys, time, urllib.request, zipfile
 
 root, lxrun, prof = sys.argv[1], sys.argv[2], sys.argv[3]
 
@@ -15,6 +16,42 @@ def up():
         return False
 
 
+EXT = os.environ.get("TRAIN_EXT") == "1"
+
+
+def install_extensions():
+    """Open VSX's linux-arm64 builds, unpacked and listed as Programs.swift VSCodeExtensions does."""
+    gdir = "/root/.local/share/code-server/extensions"; hdir = root + gdir; os.makedirs(hdir, exist_ok=True)
+    lst = []
+    for ext in ("openai.chatgpt", "anthropic.claude-code"):
+        ns, nm = ext.split(".")
+        meta = None
+        for path in (f"{ns}/{nm}/linux-arm64/latest", f"{ns}/{nm}/latest"):
+            try: meta = json.load(urllib.request.urlopen("https://open-vsx.org/api/" + path, timeout=60)); break
+            except Exception: pass
+        if not meta: print("   no", ext, flush=True); continue
+        urllib.request.urlretrieve(meta["files"]["download"], "/tmp/e.vsix")
+        plat = meta.get("targetPlatform"); plat = None if plat in (None, "", "universal") else plat
+        folder = f"{ext}-{meta['version']}" + (f"-{plat}" if plat else "")
+        shutil.rmtree("/tmp/ex", ignore_errors=True); zipfile.ZipFile("/tmp/e.vsix").extractall("/tmp/ex")
+        shutil.rmtree(os.path.join(hdir, folder), ignore_errors=True); shutil.move("/tmp/ex/extension", os.path.join(hdir, folder))
+        for dp, _, fs in os.walk(os.path.join(hdir, folder, "bin")):
+            for f in fs: os.chmod(os.path.join(dp, f), 0o755)
+        lst.append({"identifier": {"id": ext}, "version": meta["version"], "location": {"$mid": 1, "path": gdir + "/" + folder, "scheme": "file"},
+                    "relativeLocation": folder, "metadata": {"installedTimestamp": int(time.time() * 1000), "source": "gallery", "targetPlatform": plat or "undefined",
+                    "pinned": False, "isApplicationScoped": False, "isMachineScoped": False, "isBuiltin": False, "preRelease": False, "updated": False, "private": False}})
+        print(f"   extension {ext} {meta['version']}", flush=True)
+    json.dump(lst, open(os.path.join(hdir, "extensions.json"), "w"))
+    json.dump({"hasCompletedOnboarding": True, "projects": {"/root/work": {"hasTrustDialogAccepted": True}}}, open(os.path.join(root, "root/.claude.json"), "w"))
+
+
+def command(pg, name):
+    pg.keyboard.press("F1"); time.sleep(1.0)
+    pg.keyboard.type(name); time.sleep(2.0)
+    pg.keyboard.press("Enter")
+
+
+if EXT and not os.path.exists(os.path.join(root, "root/.local/share/code-server/extensions/extensions.json")): install_extensions()
 os.makedirs(os.path.join(root, "root/work"), exist_ok=True)
 open(os.path.join(root, "root/work/hello.py"), "w").write("def greet(name):\n    return 'hi ' + name\n\nprint(greet('pocket'))\n")
 p = subprocess.Popen([lxrun, "-e", "HOME=/root", "-e", "LANG=C.UTF-8", "-C", "/root/work", root, "/bin/sh", "-c",
@@ -37,6 +74,10 @@ if up():
             pg.keyboard.press("Control+Backquote")
             pg.wait_for_selector(".terminal-wrapper .xterm", timeout=300000)
             time.sleep(20)
+            if EXT:                                                 # the extension host's code: the panels opened
+                command(pg, "Claude Code: Open in New Tab"); time.sleep(90)
+                command(pg, "Codex: Open Codex Sidebar"); time.sleep(90)
+                print(f"   extension panels after {time.time() - t0:.0f} s", flush=True)
         except Exception as e:
             print("   training page:", str(e)[:200], flush=True)
         b.close()
