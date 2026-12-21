@@ -357,6 +357,8 @@ final class Desktop: ObservableObject {
     func title(_ w: Window, _ store: Store) -> String {
         switch w.kind {
         case .shell(let id): return store.sessions.first { $0.id == id }?.title ?? "Shell"
+        case .page(let u) where u.path.hasSuffix("vnc.html"):   // a Linux app: its name, not noVNC's page title
+            return Launcher.linuxApps.first { $0.port == u.port }?.name ?? "Linux"
         case .page(let u): return pages[w.id]?.title.isEmpty == false ? pages[w.id]!.title : (u.host ?? "") + (u.port.map { ":\($0)" } ?? "")
         case .vscode: return "VS Code"
         case .files(let p): return p == "/root" ? String(localized: "Home") : (p as NSString).lastPathComponent
@@ -1026,8 +1028,7 @@ struct DesktopWindowView: View {
 struct DesktopPage: View {
     @ObservedObject var model: BrowserModel
 
-    var body: some View {
-        VStack(spacing: 0) {
+    private var addressRow: some View {
             HStack(spacing: 12) {
                 Button { model.web.goBack() } label: { Image(systemName: "chevron.backward") }.disabled(!model.canBack)
                 Button { model.web.reload() } label: { Image(systemName: "arrow.clockwise") }
@@ -1038,6 +1039,11 @@ struct DesktopPage: View {
             .buttonStyle(.plain).font(.footnote)
             .padding(.horizontal, 10).frame(height: 26)
             .background(Color(white: 0.11))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if model.url?.path.hasSuffix("vnc.html") != true { addressRow }   // (a Linux app: its window only, no address)
             DesktopWeb(model: model)
                 .overlay {
                     if let f = model.failed {
