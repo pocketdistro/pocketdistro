@@ -1198,6 +1198,44 @@ def main():
                 print(f"== app-server log ({lx}): {len(lines)} lines\n    " + "\n    ".join(x[:220] for x in lines[:60]) + "\n    ...\n    " + "\n    ".join(x[:220] for x in lines[-25:]), flush=True)
                 err = b""
                 print(f"== app-server ({lx}): first answer after {dt:.1f} s: {str(line[0])[:300]} | stderr {err!r}", flush=True)
+    if "agentsdk" in PARTS:                                    # Claude Code driven as an app would (stream-json): its start and turns
+        tp.install(next(x for x in tp.PROGRAMS if x["id"] == "claude"))
+        os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
+        json.dump({"hasCompletedOnboarding": True, "customApiKeyResponses": {"approved": [KEY[-20:]], "rejected": []},
+                   "projects": {"/root/work": {"hasTrustDialogAccepted": True}}}, open(os.path.join(ROOT, "root/.claude.json"), "w"))
+        for lx in ("aot", "aot", "interp"):
+            argv = [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "DISABLE_AUTOUPDATER=1", "-e", "DISABLE_TELEMETRY=1",
+                    "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "-e", "ANTHROPIC_BASE_URL=http://127.0.0.1:8765", "-e", "ANTHROPIC_API_KEY=" + KEY,
+                    "-C", "/root/work", ROOT, "/bin/sh", "-c", "exec /usr/local/bin/claude -p --verbose --input-format stream-json --output-format stream-json --permission-mode acceptEdits"]
+            t0 = time.time()
+            q = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            events = []
+            def reader():
+                for line in q.stdout:
+                    events.append((time.time(), line.decode(errors="replace").strip()))
+            threading.Thread(target=reader, daemon=True).start()
+            def send(text):
+                q.stdin.write((json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n").encode()); q.stdin.flush()
+            def wait(pred, limit):
+                t = time.time()
+                while time.time() - t < limit:
+                    for ts, l in list(events):
+                        if pred(l): return ts
+                    if q.poll() is not None: return None
+                    time.sleep(0.02)
+                return None
+            r = {}
+            send("hello")
+            ti = wait(lambda l: '"subtype":"init"' in l, 300); r["init_s"] = round(ti - t0, 2) if ti else None
+            ta = wait(lambda l: '"type":"assistant"' in l, 300); r["first_answer_s"] = round(ta - t0, 2) if ta else None
+            tr = wait(lambda l: '"type":"result"' in l, 300); r["first_result_s"] = round(tr - t0, 2) if tr else None
+            n = len(events); t1 = time.time(); send("and again")
+            tr2 = wait(lambda l, n=n: '"type":"result"' in l and events.index(next(e for e in events if e[1] == l)) >= n, 300)
+            r["second_turn_s"] = round(tr2 - t1, 2) if tr2 else None
+            q.stdin.close()
+            try: q.wait(20)
+            except Exception: q.kill()
+            print(f"== agentsdk ({lx}): {r} | events {len(events)}: " + " || ".join(l[:160] for _, l in events[:4]), flush=True)
     if "wscheck" in PARTS:                                     # the ready-made x-base: does websockify (files only) answer?
         import socket
         man = json.load(urllib.request.urlopen("https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/linuxapps.json", timeout=60))
