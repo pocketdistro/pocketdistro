@@ -644,6 +644,53 @@ def lx(cmd, timeout=1800, build="aot"):
     return round(time.time() - t0, 1), q.returncode, (q.stdout + q.stderr)
 
 
+XAPPS = [  # (packages, command, a word of its window's title)
+    ("python3-tk", "python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); t.Label(r, text='hello').pack(); r.mainloop()\"", "PocketTk"),
+    ("mousepad", "mousepad", "Mousepad"),
+    ("geany", "geany", "Geany"),
+    ("pcmanfm", "pcmanfm /root", "root"),
+    ("gimp", "gimp", "GIMP"),
+    ("libreoffice-writer libreoffice-gtk3", "libreoffice --writer", "LibreOffice"),
+    ("firefox-esr", "firefox-esr about:blank", "Firefox"),
+]
+
+
+def xapps():
+    """Real programs on the light desktop: install time, size, and how long until their window is up."""
+    base = "tigervnc-standalone-server x11-utils jwm fonts-dejavu-core dbus-x11"
+    print("== xapps base:", lx(f"apt-get update -qq && apt-get install -y -qq --no-install-recommends {base} > /tmp/xb.log 2>&1; echo rc=$?", 3600)[:2], flush=True)
+    du = "du -sm /usr /etc /var 2>/dev/null | awk '{s+=$1} END {print s}'"
+    for pk, cmd, title in XAPPS:
+        b = lx(du, 600)[2].split()
+        dt, rc, o = lx(f"apt-get install -y -qq --no-install-recommends {pk} > /tmp/xa.log 2>&1; echo rc=$?; tail -2 /tmp/xa.log", 3600)
+        a = lx(du, 600)[2].split()
+        try: mib = int(a[-1]) - int(b[-1])
+        except Exception: mib = None
+        qcmd = cmd.replace("'", "'\\''")
+        script = f"""
+Xtigervnc :1 -geometry 1170x1100 -depth 24 -SecurityTypes None -localhost yes -rfbport 5901 > /tmp/xv.log 2>&1 &
+sleep 2; DISPLAY=:1 jwm > /tmp/wm.log 2>&1 & sleep 6
+export DISPLAY=:1 NO_AT_BRIDGE=1
+t0=$(date +%s.%N)
+sh -c '{qcmd}' > /tmp/app.log 2>&1 & pid=$!
+n=0; up=no
+while [ $n -lt 900 ]; do
+  if xwininfo -root -tree 2>/dev/null | grep -qi '{title}'; then up=yes; break; fi
+  kill -0 $pid 2>/dev/null || break
+  sleep 0.5; n=$((n+1))
+done
+t1=$(date +%s.%N)
+echo "WINDOW $up $(echo "$t0 $t1" | awk '{{printf "%.1f", $2-$1}}')"
+sleep 5; xwininfo -root -tree 2>/dev/null | grep -v '^ *$' | grep '"' | head -8
+echo "--- app log"; tail -5 /tmp/app.log
+kill $pid 2>/dev/null; sleep 2; pkill -f Xtigervnc; pkill jwm; sleep 1
+"""
+        t, rc2, out = lx(script, 900)
+        win = next((l for l in out.splitlines() if l.startswith("WINDOW")), "WINDOW ?")
+        print(f"== xapp {cmd.split()[0]}: install {dt} s rc {o.strip().splitlines()[0] if o.strip() else '?'} +{mib} MiB | {win}", flush=True)
+        print("    " + "\n    ".join(l[:160] for l in out.splitlines() if not l.startswith("I/aoi") and not l.startswith("WINDOW"))[-1500:], flush=True)
+
+
 def xdesk():
     out = {}
     wms = {"jwm": "jwm", "icewm": "icewm-session", "fluxbox": "fluxbox"}
@@ -1027,6 +1074,8 @@ def main():
                 else: os.environ[k] = v
     if "xdesk" in PARTS:
         results["xdesk"] = xdesk()
+    if "xapps" in PARTS:
+        xapps()
     if "apps" in PARTS:
         snippet = ('import ctypes,os\nl=ctypes.CDLL(None); l.mmap.restype=ctypes.c_void_p; l.mmap.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_long]\n'
                    'fd=os.open("/tmp/fv",os.O_RDWR|os.O_CREAT|os.O_TRUNC); os.write(fd,b"a"*16384); p=l.mmap(None,65536,1,1,fd,0)\n'
