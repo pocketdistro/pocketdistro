@@ -32,6 +32,9 @@ WORDS = ("Here is a careful walk through the folder and what each part does. " *
 STREAM_GAP = 0.02                                   # seconds between streamed pieces (~50 words/s)
 
 
+REQS = []
+
+
 class API(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -41,9 +44,10 @@ class API(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
-    def do_GET(self): self._json({})
+    def do_GET(self): REQS.append((time.time(), "GET " + self.path)); self._json({})
 
     def do_POST(self):
+        REQS.append((time.time(), "POST " + self.path))
         n = int(self.headers.get("content-length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}") if n else {}
         if not self.path.startswith("/v1/messages") or self.path.startswith("/v1/messages/count_tokens"):
@@ -1203,8 +1207,8 @@ def main():
         os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
         json.dump({"hasCompletedOnboarding": True, "customApiKeyResponses": {"approved": [KEY[-20:]], "rejected": []},
                    "projects": {"/root/work": {"hasTrustDialogAccepted": True}}}, open(os.path.join(ROOT, "root/.claude.json"), "w"))
-        for lx in ("aot", "aot", "interp"):
-            argv = [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "DISABLE_AUTOUPDATER=1", "-e", "DISABLE_TELEMETRY=1",
+        for lx in ("aot",):
+            argv = [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "DISABLE_AUTOUPDATER=1", "-e", "ANTHROPIC_LOG=debug", "-e", "DEBUG=1", "-e", "DISABLE_TELEMETRY=1",
                     "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "-e", "ANTHROPIC_BASE_URL=http://127.0.0.1:8765", "-e", "ANTHROPIC_API_KEY=" + KEY,
                     "-C", "/root/work", ROOT, "/bin/sh", "-c", "exec /usr/local/bin/claude -p --verbose --input-format stream-json --output-format stream-json --permission-mode acceptEdits"]
             t0 = time.time()
@@ -1235,7 +1239,8 @@ def main():
             q.stdin.close()
             try: q.wait(20)
             except Exception: q.kill()
-            print(f"== agentsdk ({lx}): {r} | events {len(events)}: " + " || ".join(l[:160] for _, l in events[:4]), flush=True)
+            print(f"== agentsdk ({lx}): {r} | events {len(events)}:\n    " + "\n    ".join(f"{ts - t0:7.2f} {l[:260]}" for ts, l in events), flush=True)
+            print("== api requests:\n    " + "\n    ".join(f"{t - t0:7.2f} {x}" for t, x in REQS), flush=True)
     if "wscheck" in PARTS:                                     # the ready-made x-base: does websockify (files only) answer?
         import socket
         man = json.load(urllib.request.urlopen("https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/linuxapps.json", timeout=60))
