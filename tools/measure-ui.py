@@ -662,6 +662,16 @@ XAPPS2 = [  # light, quick ones for learning and making things
     ("sgt-puzzles", "for g in /usr/games/sgt-mines /usr/games/mines; do [ -x $g ] && exec $g; done", "Mines"),
     ("xaos", "xaos", "XaoS"),
 ]
+XAPPS4 = [  # working tools
+    ("filezilla", "filezilla", "FileZilla"),
+    ("meld", "meld", "Meld"),
+    ("qalculate-gtk", "qalculate-gtk", "Qalculate"),
+    ("wxmaxima", "wxmaxima", "wxMaxima"),
+    ("librecad", "librecad", "LibreCAD"),
+    ("ghex", "ghex", "GHex"),
+    ("dia", "dia", "Dia"),
+    ("xdot graphviz", "printf 'digraph{a->b;b->c;a->c}' > /tmp/g.dot && xdot /tmp/g.dot", "xdot"),
+]
 XAPPS3 = [  # tools
     ("mtpaint", "mtpaint", "mtPaint"),
     ("galculator", "galculator", "galculator"),
@@ -678,7 +688,7 @@ def xapps():
     base = "tigervnc-standalone-server x11-utils jwm fonts-dejavu-core dbus-x11"
     print("== xapps base:", lx(f"apt-get update -qq && apt-get install -y -qq --no-install-recommends {base} > /tmp/xb.log 2>&1; echo rc=$?", 3600)[:2], flush=True)
     du = "du -sm /usr /etc /var 2>/dev/null | awk '{s+=$1} END {print s}'"
-    todo = (XAPPS if "xapps" in PARTS else []) + (XAPPS2 if "xapps2" in PARTS else []) + (XAPPS3 if "xapps3" in PARTS else [])
+    todo = (XAPPS if "xapps" in PARTS else []) + (XAPPS2 if "xapps2" in PARTS else []) + (XAPPS3 if "xapps3" in PARTS else []) + (XAPPS4 if "xapps4" in PARTS else [])
     for pk, cmd, title in todo:
         b = lx(du, 600)[2].split()
         dt, rc, o = lx(f"apt-get install -y -qq --no-install-recommends {pk} > /tmp/xa.log 2>&1; echo rc=$?; tail -2 /tmp/xa.log", 3600)
@@ -1093,7 +1103,7 @@ def main():
                 else: os.environ[k] = v
     if "xdesk" in PARTS:
         results["xdesk"] = xdesk()
-    if any(x in PARTS for x in ("xapps", "xapps2", "xapps3")):
+    if any(x in PARTS for x in ("xapps", "xapps2", "xapps3", "xapps4")):
         xapps()
     if "apps" in PARTS:
         snippet = ('import ctypes,os\nl=ctypes.CDLL(None); l.mmap.restype=ctypes.c_void_p; l.mmap.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_long]\n'
