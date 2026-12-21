@@ -1162,6 +1162,10 @@ def main():
         zipfile.ZipFile("/tmp/codex.vsix").extractall(dst)
         bins = [f for f in glob.glob(dst + "/**/codex", recursive=True) if os.path.isfile(f)]
         print("== binaries", [b[len(ROOT):] for b in bins], flush=True)
+        if "waitgrep" in PARTS:                                    # where its "Waiting for ..." words come from
+            g = subprocess.run(f"grep -rhoaiE '.{{0,160}}waiting for (start|.{{0,20}}start).{{0,160}}' {dst}/extension --include=*.js | head -20", shell=True, capture_output=True, text=True).stdout
+            print("== waitgrep:\n    " + g.replace("\n", "\n    ")[:6000], flush=True)
+            bins = []
         os.makedirs(os.path.join(ROOT, "root/.codex"), exist_ok=True)
         for b in bins:
             os.chmod(b, 0o755)
