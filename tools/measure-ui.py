@@ -741,6 +741,30 @@ def xwin():
         print(f"== xwin {name}: " + json.dumps(r), flush=True)
 
 
+def qtdiag():
+    """Why Qt programs never show a window: one under lxrun -t, its syscalls summed up."""
+    print("== qtdiag install:", lx("apt-get update -qq && apt-get install -y -qq --no-install-recommends tigervnc-standalone-server x11-utils jwm fonts-dejavu-core featherpad qt6-qpa-plugins > /tmp/q.log 2>&1; echo rc=$?", 3600)[:2], flush=True)
+    srv = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", ROOT, "/bin/sh", "-c",
+                            "rm -f /tmp/.X1-lock /tmp/.X11-unix/X1; Xtigervnc :1 -geometry 1000x800 -depth 24 -SecurityTypes None -localhost yes -rfbport 5901 > /tmp/xv.log 2>&1 & "
+                            "sleep 3; DISPLAY=:1 jwm > /tmp/wm.log 2>&1 & sleep 600"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(12)
+    for label, env in (("default", []), ("no-shm", ["QT_X11_NO_MITSHM=1"]), ("glib-off", ["QT_NO_GLIB=1"])):
+        tr = open(f"app-qtdiag-{label}.trace", "w")
+        q = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-t", "-e", "HOME=/root", "-e", "DISPLAY=:1", "-e", "QT_DEBUG_PLUGINS=1", "-e", "QT_LOGGING_RULES=qt.qpa.*=true"]
+                             + sum((["-e", e] for e in env), []) + [ROOT, "/usr/bin/featherpad"], stdout=tr, stderr=subprocess.STDOUT)
+        time.sleep(90); q.kill(); q.wait(); tr.close()
+        lines = open(f"app-qtdiag-{label}.trace", errors="replace").read().splitlines()
+        import collections, re as _r
+        tail = lines[-30000:]
+        hist = collections.Counter(m.group(1) for l in tail for m in [_r.match(r"\[sys \d+\] +(\d+)\(", l)] if m)
+        win = subprocess.run([os.path.join(BUILD, "lxrun-aot"), ROOT, "/bin/sh", "-c", "DISPLAY=:1 xwininfo -root -tree | grep '\"' | head"], capture_output=True, text=True).stdout
+        print(f"== qtdiag {label}: {len(lines)} trace lines; last-30000 syscall counts {hist.most_common(12)}\n   windows: {win.strip()[:300]}", flush=True)
+        notsys = [l for l in lines if not l.startswith("[sys")][-25:]
+        print("   messages:\n     " + "\n     ".join(x[:200] for x in notsys), flush=True)
+        print("   last syscalls:\n     " + "\n     ".join(x[:160] for x in lines[-40:]), flush=True)
+    srv.kill()
+
+
 def xapps():
     """Real programs on the light desktop: install time, size, and how long until their window is up."""
     base = "tigervnc-standalone-server x11-utils jwm fonts-dejavu-core dbus-x11"
@@ -1163,6 +1187,8 @@ def main():
                 else: os.environ[k] = v
     if "xdesk" in PARTS:
         results["xdesk"] = xdesk()
+    if "qtdiag" in PARTS:
+        qtdiag()
     if "xwin" in PARTS:
         xwin()
     if any(x in PARTS for x in ("xapps", "xapps2", "xapps3", "xapps4")):
