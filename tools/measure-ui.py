@@ -653,6 +653,24 @@ XAPPS = [  # (packages, command, a word of its window's title)
     ("libreoffice-writer libreoffice-gtk3", "libreoffice --writer", "LibreOffice"),
     ("firefox-esr", "firefox-esr about:blank", "Firefox"),
 ]
+XAPPS2 = [  # light, quick ones for learning and making things
+    ("thonny", "thonny", "Thonny"),
+    ("idle", "idle", "IDLE"),
+    ("python3-matplotlib python3-tk", "python3 -c \"import matplotlib; matplotlib.use('TkAgg'); import matplotlib.pyplot as p; p.plot([1,4,2,5]); p.show()\"", "Figure"),
+    ("gnumeric", "gnumeric", "Gnumeric"),
+    ("abiword", "abiword", "AbiWord"),
+    ("sgt-puzzles", "for g in /usr/games/sgt-mines /usr/games/mines; do [ -x $g ] && exec $g; done", "Mines"),
+    ("xaos", "xaos", "XaoS"),
+]
+XAPPS3 = [  # tools
+    ("mtpaint", "mtpaint", "mtPaint"),
+    ("galculator", "galculator", "galculator"),
+    ("featherpad", "featherpad", "FeatherPad"),
+    ("dillo", "dillo", "Dillo"),
+    ("netsurf-gtk", "netsurf-gtk3 || netsurf-gtk || netsurf", "NetSurf"),
+    ("git gitk", "mkdir -p /tmp/g && cd /tmp/g && git init -q && git -c user.name=a -c user.email=a@b commit -q --allow-empty -m first && gitk", "gitk"),
+    ("sqlitebrowser", "sqlitebrowser", "DB Browser"),
+]
 
 
 def xapps():
@@ -660,7 +678,8 @@ def xapps():
     base = "tigervnc-standalone-server x11-utils jwm fonts-dejavu-core dbus-x11"
     print("== xapps base:", lx(f"apt-get update -qq && apt-get install -y -qq --no-install-recommends {base} > /tmp/xb.log 2>&1; echo rc=$?", 3600)[:2], flush=True)
     du = "du -sm /usr /etc /var 2>/dev/null | awk '{s+=$1} END {print s}'"
-    for pk, cmd, title in XAPPS:
+    todo = (XAPPS if "xapps" in PARTS else []) + (XAPPS2 if "xapps2" in PARTS else []) + (XAPPS3 if "xapps3" in PARTS else [])
+    for pk, cmd, title in todo:
         b = lx(du, 600)[2].split()
         dt, rc, o = lx(f"apt-get install -y -qq --no-install-recommends {pk} > /tmp/xa.log 2>&1; echo rc=$?; tail -2 /tmp/xa.log", 3600)
         a = lx(du, 600)[2].split()
@@ -1074,7 +1093,7 @@ def main():
                 else: os.environ[k] = v
     if "xdesk" in PARTS:
         results["xdesk"] = xdesk()
-    if "xapps" in PARTS:
+    if any(x in PARTS for x in ("xapps", "xapps2", "xapps3")):
         xapps()
     if "apps" in PARTS:
         snippet = ('import ctypes,os\nl=ctypes.CDLL(None); l.mmap.restype=ctypes.c_void_p; l.mmap.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_long]\n'
