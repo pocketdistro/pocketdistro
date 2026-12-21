@@ -51,6 +51,11 @@ jobs:
             gh release upload "$tag" out/*.tar.gz out/linuxapps.json --clobber
           fi
           cp out/linuxapps.json linuxapps.json
+          if echo "${{ inputs.parts }}" | grep -qw xaot; then
+            mkdir -p "$RUNNER_TEMP/xr" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/xr"
+            sudo sh tools/aot-build-linuxapps.sh "$RUNNER_TEMP/xr" out linuxapps-aot 2>&1 | tee linuxapps-aot.txt
+            sudo rm -rf "$RUNNER_TEMP/xr"
+          fi
       - name: Interpreters
         run: |
           CORE=$(sed -n 's/^CORE *:= //p' Makefile)
@@ -79,4 +84,4 @@ jobs:
           sudo python3 tools/measure-ui.py "$RUNNER_TEMP/deb" build ${{ inputs.parts }} 2>&1 | tee measure-ui.txt
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: measure-ui, path: "measure-ui.*\nvscode-*\next-*\napp-*\ntrace-*\nlinuxapps*" }
+        with: { name: measure-ui, path: "measure-ui.*\nvscode-*\next-*\napp-*\ntrace-*\nlinuxapps*\nlinuxapps-aot/*" }
