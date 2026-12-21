@@ -133,7 +133,13 @@ final class Desktop: ObservableObject {
 
     func toggleMaximize(_ id: UUID) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
-        windows[i].maximized.toggle()
+        if windows[i].maximized {                                  // a window again: its own size, or a smaller one if it had none
+            let f = windows[i].frame
+            unmaximize(id, under: f.width >= area.width - 10 ? area.width / 2 : f.midX)
+            if f.width < area.width - 10 && f.height < area.height - 10 { windows[i].frame = f }
+        } else {
+            windows[i].maximized = true
+        }
         focus(id, keyboard: false)
     }
 
@@ -141,7 +147,10 @@ final class Desktop: ObservableObject {
     func unmaximize(_ id: UUID, under x: CGFloat) {
         guard let i = windows.firstIndex(where: { $0.id == id }), windows[i].maximized else { return }
         var f = windows[i].frame
-        if f.width >= area.width - 10 || f.height >= area.height - 10 { f.size = CGSize(width: max(480, area.width * 0.6), height: max(320, area.height * 0.7)) }
+        if f.width >= area.width - 10 || f.height >= area.height - 10 {
+            f.size = compact ? CGSize(width: area.width * 0.92, height: max(260, area.height * 0.62))
+                             : CGSize(width: max(480, area.width * 0.6), height: max(320, area.height * 0.7))
+        }
         f.origin = CGPoint(x: min(max(0, x - f.width / 2), max(0, area.width - f.width)), y: 0)
         windows[i].frame = f
         windows[i].maximized = false
@@ -304,6 +313,14 @@ final class Desktop: ObservableObject {
 
     func launch(_ l: Launcher, _ store: Store) {
         guard let d = Distro.preferred else { return }
+        let apps = LinuxAppStore.shared
+        if l.id.hasPrefix("x-"), !l.linuxAppInstalled, apps.ready(String(l.id.dropFirst(2))) {
+            // its ready-made archive: downloaded and unpacked by iOS (a minute or two), then opened
+            Task { @MainActor in
+                if await apps.install(String(l.id.dropFirst(2)), into: d), l.linuxAppInstalled { self.launch(l, store) }
+            }
+            return
+        }
         if let port = l.port {                                     // a web program: its server behind, its page in front
             let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
             if Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
@@ -499,6 +516,7 @@ struct DesktopView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var desk = Desktop.shared
     @ObservedObject private var ports = Ports.shared
+    @ObservedObject private var linuxApps = LinuxAppStore.shared
     @AppStorage("desktop") private var desktopOn = false
     @State private var showPrograms = false
     @State private var showSettings = false
@@ -543,6 +561,11 @@ struct DesktopView: View {
                 }
             }
             .animation(.spring(duration: 0.3), value: ports.announced)
+            .overlay(alignment: .top) { LinuxAppProgress().padding(.top, 8) }
+            .animation(.spring(duration: 0.3), value: linuxApps.progress.isEmpty)
+            .alert("It could not be downloaded", isPresented: Binding(get: { linuxApps.failure != nil }, set: { if !$0 { linuxApps.failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(verbatim: linuxApps.failure ?? "") }
             .overlay(alignment: .bottomLeading) {                  // the first time: where the menu and the way out are
                 if !hintShown {
                     HStack(spacing: 10) {
@@ -809,6 +832,7 @@ struct Launcher: Identifiable {
 struct LinuxAppsView: View {
     let open: (Launcher) -> Void
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var store = LinuxAppStore.shared
 
     var body: some View {
         NavigationStack {
@@ -821,16 +845,23 @@ struct LinuxAppsView: View {
                                     .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.1)))
                                 Text(verbatim: l.name).foregroundStyle(.primary)
                                 Spacer()
-                                if l.linuxAppInstalled {
+                                if let f = store.progress[String(l.id.dropFirst(2))] {
+                                    ProgressView(value: f).frame(width: 80)
+                                } else if l.linuxAppInstalled {
                                     Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
                                 } else {
-                                    Label("Get", systemImage: "arrow.down.circle").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Label("Get", systemImage: "arrow.down.circle").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                                        if let d = Distro.preferred, store.ready(String(l.id.dropFirst(2))) {
+                                            Text(verbatim: "\(store.megabytes(String(l.id.dropFirst(2)), d)) MB").font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 } footer: {
-                    Text("Linux programs with windows. The first open downloads the program (a few minutes); after that it opens in seconds, as a window on the Desktop.")
+                    Text("Linux programs with windows, ready-made: Get downloads one (a minute or two on Wi-Fi) and opens it as a window on the Desktop.")
                 }
             }
             .navigationTitle("Linux Apps")
@@ -852,7 +883,7 @@ struct DesktopWindowView: View {
     @State private var resize: CGSize = .zero
 
     private var frame: CGRect {
-        if window.maximized || desk.compact { return CGRect(origin: .zero, size: area) }
+        if window.maximized { return CGRect(origin: .zero, size: area) }      // (a phone too: green makes it a window you move)
         if desk.halves {                                           // a phone on its side: the front window right, the one before it left
             let w = (area.width - 6) / 2
             return CGRect(x: desk.rightHalf(window.id) ? w + 6 : 0, y: 0, width: w, height: area.height)
@@ -871,18 +902,18 @@ struct DesktopWindowView: View {
                 .background(Color.black)
                 .simultaneousGesture(TapGesture().onEnded { if !isFront { desk.focus(window.id) } else if case .shell = window.kind { desk.focusShell() } })
         }
-        .clipShape(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10))
-        .overlay(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
-        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.compact && !desk.halves { resizeHandle } }
+        .clipShape(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10))
+        .overlay(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
+        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.halves { resizeHandle } }
         .scaleEffect(drag == .zero ? 1 : 1.015)                  // lifted while it moves, set down with a little spring
         .shadow(color: .black.opacity(drag != .zero ? 0.65 : isFront ? 0.55 : 0.3), radius: drag != .zero ? 28 : isFront ? 18 : 8, y: drag != .zero ? 12 : 6)
         .animation(.spring(duration: 0.3, bounce: 0.25), value: drag == .zero)
         .frame(width: frame.width, height: frame.height)
-        .offset(x: frame.minX + (fixedPlace ? drag.width : 0), y: frame.minY + (fixedPlace ? drag.height : 0))
+        .offset(x: frame.minX + (fixedPlace || window.maximized ? drag.width : 0), y: frame.minY + (fixedPlace ? drag.height : 0))
     }
 
-    /// Windows that fill the desktop or a half of it: a drag only hints (swipe, put away).
-    private var fixedPlace: Bool { desk.compact || desk.halves }
+    /// A phone on its side (two halves): a drag only hints (a swipe to the next window, down to put it away).
+    private var fixedPlace: Bool { desk.halves }
 
     private var titleBar: some View {
         HStack(spacing: 8) {
@@ -914,7 +945,8 @@ struct DesktopWindowView: View {
                         return
                     }
                     if window.maximized {                          // pulled down: a window again, under the finger
-                        if v.translation.height > 28 { desk.unmaximize(window.id, under: v.location.x); dragBase = v.translation }
+                        if v.translation.height > 28 && v.translation.height > abs(v.translation.width) { desk.unmaximize(window.id, under: v.location.x); dragBase = v.translation }
+                        else if desk.compact { drag = CGSize(width: v.translation.width * 0.3, height: 0) }   // (a phone: sideways to the next window)
                         return
                     }
                     drag = CGSize(width: v.translation.width - dragBase.width, height: v.translation.height - dragBase.height)
@@ -929,7 +961,13 @@ struct DesktopWindowView: View {
                         }
                         return
                     }
-                    if window.maximized { drag = .zero; return }
+                    if window.maximized {
+                        withAnimation(.spring(duration: 0.32, bounce: 0.2)) {
+                            if desk.compact && abs(v.translation.width) > 70 && abs(v.translation.width) > v.translation.height { desk.cycle(from: window.id, forward: v.translation.width < 0) }
+                            drag = .zero
+                        }
+                        return
+                    }
                     withAnimation(.spring(duration: 0.3)) {
                         desk.drop(window.id, at: v.location, in: area, to: window.frame.offsetBy(dx: drag.width, dy: drag.height))
                         drag = .zero

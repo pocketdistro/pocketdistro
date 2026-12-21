@@ -5656,24 +5656,68 @@
           }
       }
     },
-    "Linux programs with windows. The first open downloads the program (a few minutes); after that it opens in seconds, as a window on the Desktop.": {
+    "Linux programs with windows, ready-made: Get downloads one (a minute or two on Wi-Fi) and opens it as a window on the Desktop.": {
       "localizations": {
         "tr": {
             "stringUnit": {
               "state": "translated",
-              "value": "Pencereli Linux programları. İlk açılışta program indirilir (birkaç dakika); sonra saniyeler içinde masaüstünde bir pencere olarak açılır."
+              "value": "Pencereli Linux programları, hazır: İndir'e dokununca program iner (Wi-Fi'da bir iki dakika) ve masaüstünde bir pencere olarak açılır."
             }
           },
         "zh-Hans": {
             "stringUnit": {
               "state": "translated",
-              "value": "带窗口的 Linux 程序。首次打开时会下载程序（几分钟）；之后几秒即可在桌面上以窗口打开。"
+              "value": "带窗口的 Linux 程序，已预先准备好：点“获取”即可下载（Wi-Fi 下一两分钟），并在桌面上以窗口打开。"
             }
           },
         "zh-Hant": {
             "stringUnit": {
               "state": "translated",
-              "value": "具視窗的 Linux 程式。首次開啟時會下載程式（幾分鐘）；之後幾秒即可在桌面上以視窗開啟。"
+              "value": "具視窗的 Linux 程式，已預先準備好：點「取得」即可下載（Wi-Fi 下一兩分鐘），並在桌面上以視窗開啟。"
+            }
+          }
+      }
+    },
+    "Getting %@…": {
+      "localizations": {
+        "tr": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "%@ indiriliyor…"
+            }
+          },
+        "zh-Hans": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "正在获取 %@…"
+            }
+          },
+        "zh-Hant": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "正在取得 %@…"
+            }
+          }
+      }
+    },
+    "It could not be downloaded": {
+      "localizations": {
+        "tr": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "İndirilemedi"
+            }
+          },
+        "zh-Hans": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "无法下载"
+            }
+          },
+        "zh-Hant": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "無法下載"
             }
           }
       }

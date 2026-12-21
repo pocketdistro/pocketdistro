@@ -208,6 +208,12 @@ struct Distro: Identifiable, Hashable {
                 apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing || { echo "It could not be installed."; exit 1; }
                 apt-get clean
             fi
+            if [ -f /var/lib/pocketdistro/post-needed ]; then   # ready-made archives just unpacked: the caches they share
+                rm -f /var/lib/pocketdistro/post-needed
+                ldconfig 2> /dev/null
+                [ -d /usr/share/glib-2.0/schemas ] && glib-compile-schemas /usr/share/glib-2.0/schemas 2> /dev/null
+                [ -d /usr/share/icons/hicolor ] && gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2> /dev/null
+            fi
             rc=/root/.config/pocket-x/jwmrc
             mkdir -p /root/.config/pocket-x
             [ -f $rc ] || printf '%s\\n' '<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group><Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>' > $rc
