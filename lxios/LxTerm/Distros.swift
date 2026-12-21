@@ -211,6 +211,10 @@ struct Distro: Identifiable, Hashable {
             rc=/root/.config/pocket-x/jwmrc
             mkdir -p /root/.config/pocket-x
             [ -f $rc ] || printf '%s\\n' '<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group><Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>' > $rc
+            if [ -S /tmp/.X11-unix/X$n ] && xdpyinfo -display :$n > /dev/null 2>&1; then
+                export DISPLAY=:$n NO_AT_BRIDGE=1
+                exec "$@"
+            fi
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
             Xtigervnc :$n -geometry 1024x768 -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
             x=$!
