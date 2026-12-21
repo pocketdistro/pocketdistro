@@ -26,6 +26,8 @@ NODE=$R/opt/pocketdistro/code-server/lib/node
 pip3 install --break-system-packages -q playwright > /dev/null 2>&1 && python3 -m playwright install --with-deps chromium > /dev/null 2>&1 || { echo "no chromium"; exit 1; }
 rm -rf build/csaot; mkdir -p build/csaot/prof build/csaot/ranges build/csaot/c build/csaot/o
 for k in 1 2; do python3 tools/aot-train-codeserver.py "$R" build/lxrun build/csaot/prof/$k.prof; done
+# and with the Claude Code and Codex panels (measured 2026-12-20: the Claude panel 59 -> 37-50 s, the workbench ~15 s sooner)
+for k in 3 4; do TRAIN_EXT=1 python3 tools/aot-train-codeserver.py "$R" build/lxrun build/csaot/prof/$k.prof; done
 python3 tests/linux/prof_funcs.py "$R" $COVER build/csaot/ranges build/csaot/prof/*.prof > /dev/null 2>&1
 f=build/csaot/ranges/node.ranges
 [ -s "$f" ] || { echo "no samples"; ls build/csaot/ranges; exit 1; }
