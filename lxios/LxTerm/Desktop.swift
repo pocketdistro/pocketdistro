@@ -710,7 +710,7 @@ struct Launcher: Identifiable {
         linuxApp(2, "abiword", "AbiWord", "doc.richtext", "abiword", "abiword"),
         linuxApp(3, "writer", "LibreOffice Writer", "doc.text", "libreoffice-writer libreoffice-gtk3", "/usr/bin/libreoffice --writer"),
         linuxApp(4, "gimp", "GIMP", "paintbrush", "gimp", "/usr/bin/gimp"),
-        linuxApp(5, "mtpaint", "mtPaint", "paintpalette", "mtpaint", "mtpaint"),
+        linuxApp(5, "sqlitebrowser", "DB Browser for SQLite", "cylinder.split.1x2", "sqlitebrowser", "sqlitebrowser"),   // (Qt: opens since the futex WAKE_OP fix)
         linuxApp(6, "mousepad", "Mousepad", "note.text", "mousepad", "mousepad"),
         linuxApp(7, "geany", "Geany", "curlybraces.square", "geany", "geany"),
         linuxApp(8, "meld", "Meld", "rectangle.split.2x1", "meld", "meld"),
