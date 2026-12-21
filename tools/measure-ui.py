@@ -694,14 +694,26 @@ def xwin():
     except Exception: mib = None
     print(f"== xwin install: {dt} s {o.strip()[-10:]} +{mib} MiB (base without the two test programs is smaller)", flush=True)
     apps = {"tk": ("python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); t.Text(r).pack(fill='both', expand=1); r.mainloop()\"", "PocketTk"),
+            "tktext": ("python3 /root/tktext.py", "PocketTk"),
             "tknoim": ("python3 -c \"import tkinter as t; r=t.Tk(); r.tk.call('tk','useinputmethods','0'); r.title('PocketTk'); x=t.Text(r); x.pack(fill='both', expand=1); x.focus_force(); r.mainloop()\"", "PocketTk"),
             "tkentry": ("python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); e=t.Entry(r); e.pack(fill='x'); e.focus_set(); r.bind_all('<Key>', lambda ev: print('KEY', ev.keysym, flush=True)); r.mainloop()\"", "PocketTk"),
             "xterm": ("xterm -T PocketXterm", "PocketXterm")}
     jwmrc = ('<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group>'
              '<Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>')
     open(os.path.join(ROOT, "root/.pocket-jwmrc"), "w").write(jwmrc)
+    open(os.path.join(ROOT, "root/tktext.py"), "w").write(
+        "import tkinter as t, sys\n"
+        "r = t.Tk(); r.title('PocketTk')\n"
+        "x = t.Text(r); x.pack(fill='both', expand=1); x.insert('1.0', 'preset text\\n'); x.focus_set()\n"
+        "print('TK', r.tk.call('info', 'patchlevel'), r.tk.call('tk', 'windowingsystem'), flush=True)\n"
+        "def rep():\n"
+        "    print('GET', repr(x.get('1.0', 'end')[:60]), 'BBOX', x.bbox('1.0'), 'DLINE', x.dlineinfo('1.0'), 'FOCUS', r.focus_get(), 'MAPPED', x.winfo_ismapped(), x.winfo_width(), x.winfo_height(), flush=True)\n"
+        "    r.after(3000, rep)\n"
+        "r.after(1500, rep)\n"
+        "r.mainloop()\n")
     wmcmds = {"jwm": "jwm -f /root/.pocket-jwmrc"}
-    for (name, (cmd, title)), wmname in [(x, w) for x in apps.items() for w in wmcmds]:
+    only = [n for n in apps if n in PARTS]
+    for (name, (cmd, title)), wmname in [(x, w) for x in apps.items() for w in wmcmds if not only or x[0] in only]:
         r = {"wm": wmname}
         qcmd = cmd.replace("'", "'\\''")
         script = ("t0=$(date +%s.%N); st() { echo \"T $1 $(awk \"BEGIN{print $(date +%s.%N) - $t0}\")\"; }; "
