@@ -1207,8 +1207,10 @@ def main():
         os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
         json.dump({"hasCompletedOnboarding": True, "customApiKeyResponses": {"approved": [KEY[-20:]], "rejected": []},
                    "projects": {"/root/work": {"hasTrustDialogAccepted": True}}}, open(os.path.join(ROOT, "root/.claude.json"), "w"))
-        for lx in ("aot",):
-            argv = [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "DISABLE_AUTOUPDATER=1", "-e", "ANTHROPIC_LOG=debug", "-e", "DEBUG=1", "-e", "DISABLE_TELEMETRY=1",
+        srv = ThreadingHTTPServer(("127.0.0.1", 8765), API)        # (the API's stand-in: the turns' time is Claude Code's own)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        for lx in ("aot", "aot", "interp"):
+            argv = [os.path.join(BUILD, "lxrun-" + lx), "-e", "HOME=/root", "-e", "DISABLE_AUTOUPDATER=1", "-e", "DISABLE_TELEMETRY=1",
                     "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "-e", "ANTHROPIC_BASE_URL=http://127.0.0.1:8765", "-e", "ANTHROPIC_API_KEY=" + KEY,
                     "-C", "/root/work", ROOT, "/bin/sh", "-c", "exec /usr/local/bin/claude -p --verbose --input-format stream-json --output-format stream-json --permission-mode acceptEdits"]
             t0 = time.time()
@@ -1239,8 +1241,9 @@ def main():
             q.stdin.close()
             try: q.wait(20)
             except Exception: q.kill()
-            print(f"== agentsdk ({lx}): {r} | events {len(events)}:\n    " + "\n    ".join(f"{ts - t0:7.2f} {l[:260]}" for ts, l in events), flush=True)
-            print("== api requests:\n    " + "\n    ".join(f"{t - t0:7.2f} {x}" for t, x in REQS), flush=True)
+            print(f"== agentsdk ({lx}): {r} | events {len(events)}:\n    " + "\n    ".join(f"{ts - t0:7.2f} {l[:200]}" for ts, l in events if not l.startswith("[aoiproc]"))[:3000], flush=True)
+            print("== api requests:\n    " + "\n    ".join(f"{t - t0:7.2f} {x}" for t, x in REQS if t >= t0), flush=True)
+        srv.shutdown(); srv.server_close()
     if "wscheck" in PARTS:                                     # the ready-made x-base: does websockify (files only) answer?
         import socket
         man = json.load(urllib.request.urlopen("https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/linuxapps.json", timeout=60))
