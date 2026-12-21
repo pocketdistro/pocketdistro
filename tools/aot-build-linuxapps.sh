@@ -79,7 +79,7 @@ for c in "fc-list | sort | head -20" "python3 -c 'import tkinter; print(tkinter.
     for b in lxrun lxrun-xaot; do
         LXRUN_QUIET=1 timeout 600 build/$b "$R" /bin/sh -c "$c" < /dev/null > /tmp/o.$b 2>&1
     done
-    cmp -s /tmp/o.lxrun /tmp/o.lxrun-xaot && echo "   same: $c" || { echo "   DIFFERENT: $c"; bad=1; }
+    cmp -s /tmp/o.lxrun /tmp/o.lxrun-xaot && echo "   same: $c" || { echo "   DIFFERENT: $c"; diff /tmp/o.lxrun /tmp/o.lxrun-xaot | head -20; bad=1; }
 done
 [ $bad = 0 ] || { echo "outputs differ: no tables"; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT" && cp build/xaot/c/aot_*.c "$OUT/" && ls -l "$OUT" | tail -n +2 | awk '{s+=$5} END {print "== C sources:", s/1048576, "MiB"}'
