@@ -694,8 +694,9 @@ def xwin():
     except Exception: mib = None
     print(f"== xwin install: {dt} s {o.strip()[-10:]} +{mib} MiB (base without the two test programs is smaller)", flush=True)
     apps = {"tk": ("python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); t.Text(r).pack(fill='both', expand=1); r.mainloop()\"", "PocketTk"),
-            "xterm": ("xterm -T PocketXterm", "PocketXterm"),
-            "mtpaint": ("mtpaint", "mtPaint")}
+            "tknoim": ("python3 -c \"import tkinter as t; r=t.Tk(); r.tk.call('tk','useinputmethods','0'); r.title('PocketTk'); x=t.Text(r); x.pack(fill='both', expand=1); x.focus_force(); r.mainloop()\"", "PocketTk"),
+            "tkentry": ("python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); e=t.Entry(r); e.pack(fill='x'); e.focus_set(); r.bind_all('<Key>', lambda ev: print('KEY', ev.keysym, flush=True)); r.mainloop()\"", "PocketTk"),
+            "xterm": ("xterm -T PocketXterm", "PocketXterm")}
     jwmrc = ('<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group>'
              '<Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>')
     open(os.path.join(ROOT, "root/.pocket-jwmrc"), "w").write(jwmrc)
@@ -735,6 +736,8 @@ def xwin():
                 pg.screenshot(path=f"app-xwin-{name}-{wmname}-2-typed.png")
                 subprocess.run([os.path.join(BUILD, "lxrun-aot"), ROOT, "/bin/sh", "-c", "DISPLAY=:2 xdotool type --delay 50 ' direct-x'"], capture_output=True, timeout=60); time.sleep(3)
                 pg.screenshot(path=f"app-xwin-{name}-{wmname}-2b-direct.png")
+                try: r["applog"] = open(os.path.join(ROOT, "tmp/app.log"), errors="replace").read()[-500:]
+                except Exception as e: r["applog"] = str(e)
                 r["windows"] = subprocess.run([os.path.join(BUILD, "lxrun-aot"), ROOT, "/bin/sh", "-c", "xwininfo -display :2 -root -tree | grep '\"' | head -12"], capture_output=True, text=True, timeout=60).stdout[-600:]
                 r["focus_after_click"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
                 pg.set_viewport_size({"width": 1100, "height": 700}); time.sleep(8)   # the Pocket window resized
