@@ -685,7 +685,7 @@ XAPPS3 = [  # tools
 
 def xwin():
     """One Linux program per Pocket window: its own X server, matchbox keeping it full size, noVNC."""
-    pk = "tigervnc-standalone-server x11-utils matchbox-window-manager novnc python3-websockify fonts-dejavu-core python3-tk mtpaint"
+    pk = "tigervnc-standalone-server x11-utils matchbox-window-manager jwm xdotool novnc python3-websockify fonts-dejavu-core python3-tk mtpaint"
     du = "du -sm /usr /etc /var 2>/dev/null | awk '{s+=$1} END {print s}'"
     b = lx(du, 600)[2].split()
     dt, rc, o = lx(f"apt-get update -qq && apt-get install -y -qq --no-install-recommends {pk} > /tmp/xw.log 2>&1; echo rc=$?", 3600)
@@ -695,19 +695,23 @@ def xwin():
     print(f"== xwin install: {dt} s {o.strip()[-10:]} +{mib} MiB (base without the two test programs is smaller)", flush=True)
     apps = {"tk": ("python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); t.Text(r).pack(fill='both', expand=1); r.mainloop()\"", "PocketTk"),
             "mtpaint": ("mtpaint", "mtPaint")}
-    for name, (cmd, title) in apps.items():
-        r = {}
+    jwmrc = ('<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group>'
+             '<Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>')
+    open(os.path.join(ROOT, "root/.pocket-jwmrc"), "w").write(jwmrc)
+    wmcmds = {"matchbox": "matchbox-window-manager -use_titlebar no", "jwm": "jwm -f /root/.pocket-jwmrc"}
+    for (name, (cmd, title)), wmname in [(x, w) for x in apps.items() for w in wmcmds]:
+        r = {"wm": wmname}
         qcmd = cmd.replace("'", "'\\''")
         script = ("t0=$(date +%s.%N); st() { echo \"T $1 $(awk \"BEGIN{print $(date +%s.%N) - $t0}\")\"; }; "
                   "rm -rf /tmp/.X2-lock /tmp/.X11-unix/X2; "
                   "Xtigervnc :2 -geometry 800x1000 -depth 24 -SecurityTypes None -localhost -rfbport 5902 -AlwaysShared > /tmp/xvnc.log 2>&1 & "
                   "websockify --web /usr/share/novnc 6082 localhost:5902 > /tmp/ws.log 2>&1 & "
                   "for i in $(seq 600); do xdpyinfo -display :2 > /dev/null 2>&1 && break; sleep 0.2; done; st xserver; "
-                  "DISPLAY=:2 matchbox-window-manager -use_titlebar no > /tmp/wm.log 2>&1 & sleep 1; st wm; "
+                  f"DISPLAY=:2 {wmcmds[wmname]} > /tmp/wm.log 2>&1 & sleep 1; st wm; "
                   f"DISPLAY=:2 sh -c '{qcmd}' > /tmp/app.log 2>&1 & "
-                  f"for i in $(seq 900); do xwininfo -display :2 -name '{title}' > /dev/null 2>&1 && break; sleep 0.2; done; st window; "
-                  "while true; do sleep 5; echo \"G $(xwininfo -display :2 -name '" + title + "' 2>/dev/null | awk '/Width|Height/{printf \"%s \", $2}') S $(xdpyinfo -display :2 | awk '/dimensions/{print $2}')\"; done")
-        log = open(f"app-xwin-{name}.log", "w")
+                  f"for i in $(seq 900); do xwininfo -display :2 -root -tree 2>/dev/null | grep -qi '{title}' && break; sleep 0.2; done; st window; "
+                  "while true; do sleep 3; echo \"G $(DISPLAY=:2 xdotool getactivewindow getwindowname getwindowgeometry 2>/dev/null | tr '\\n' ' ') F $(DISPLAY=:2 xdotool getwindowfocus getwindowname 2>/dev/null) S $(xdpyinfo -display :2 | awk '/dimensions/{print $2}')\"; done")
+        log = open(f"app-xwin-{name}-{wmname}.log", "w")
         p = subprocess.Popen([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", ROOT, "/bin/sh", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         t0 = time.time(); lines = []
         def rd():
@@ -724,12 +728,13 @@ def xwin():
                 pg.goto("http://127.0.0.1:6082/vnc.html?autoconnect=true&resize=remote&reconnect=true", timeout=120000)
                 pg.wait_for_function("() => { const c = document.querySelector('#noVNC_container canvas'); return c && c.width > 100 && !/Disconnected|Connecting/.test(document.title); }", timeout=120000)
                 r["novnc_s"] = round(time.time() - t1, 2)
-                time.sleep(4); pg.screenshot(path=f"app-xwin-{name}-1.png")
+                time.sleep(4); pg.screenshot(path=f"app-xwin-{name}-{wmname}-1.png")
                 r["geometry_1"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
                 pg.mouse.click(300, 300); pg.keyboard.type("hello from pocket"); time.sleep(3)
-                pg.screenshot(path=f"app-xwin-{name}-2-typed.png")
+                pg.screenshot(path=f"app-xwin-{name}-{wmname}-2-typed.png")
+                r["focus_after_click"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
                 pg.set_viewport_size({"width": 1100, "height": 700}); time.sleep(8)   # the Pocket window resized
-                pg.screenshot(path=f"app-xwin-{name}-3-resized.png")
+                pg.screenshot(path=f"app-xwin-{name}-{wmname}-3-resized.png")
                 r["geometry_2"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
                 br.close()
         except Exception as e:
@@ -738,7 +743,7 @@ def xwin():
         try: p.wait(30)
         except Exception: p.kill()
         r["tail"] = "".join(x for x in lines if not x.startswith(("I/aoi", "G "))) [-400:]
-        print(f"== xwin {name}: " + json.dumps(r), flush=True)
+        print(f"== xwin {name} {wmname}: " + json.dumps(r), flush=True)
 
 
 def qtdiag():
