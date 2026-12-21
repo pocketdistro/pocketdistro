@@ -1204,6 +1204,9 @@ def main():
         shutil.rmtree(os.path.join(ROOT, "root/.codex/log"), ignore_errors=True)
         os.makedirs(os.path.join(ROOT, "root/.codex"), exist_ok=True)
         open(os.path.join(ROOT, "root/.codex/config.toml"), "a").close()
+        lgin = subprocess.run([os.path.join(BUILD, "lxrun-aot"), "-e", "HOME=/root", "-e", "CODEX_HOME=/root/.codex", "-e", "OPENAI_API_KEY=sk-test-" + "x" * 40, ROOT, "/bin/sh", "-c",
+                               "printenv OPENAI_API_KEY | /usr/local/bin/codex login --with-api-key 2>&1 | tail -3"], capture_output=True, text=True, timeout=300)
+        print("== codexstart login:", (lgin.stdout + lgin.stderr)[-300:], flush=True)
         for lx in ("aot",):
             tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
             t = tp.Term(["/usr/local/bin/codex"], ["OPENAI_API_KEY=sk-test-" + "x" * 40, "CODEX_HOME=/root/.codex", "RUST_LOG=debug"], "/root/work")
@@ -1220,10 +1223,13 @@ def main():
             threading.Thread(target=answer, daemon=True).start()
             t0 = time.time(); typed = False; seen_wait = None; gone = None; marks = []
             while time.time() - t0 < 240:
-                sx = sc.text()
+                with t.lock: sx = bytes(t.out).decode(errors="replace")
+                sx = sx[-3000:]
                 if not typed and "Codex" in sx: t.send("test123"); time.sleep(0.3); t.send("\r"); typed = time.time() - t0
-                if "Waiting for startup" in sx and seen_wait is None: seen_wait = time.time() - t0
-                if seen_wait is not None and "Waiting for startup" not in sx: gone = time.time() - t0; break
+                ws = "Waiting" in sx and "startup" in sx
+                if ws and seen_wait is None: seen_wait = time.time() - t0
+                if seen_wait is not None and not ws: gone = time.time() - t0; break
+                if typed and seen_wait is None and time.time() - t0 > typed + 30: break
                 time.sleep(0.2)
             with t.lock: raw = bytes(t.out)
             print(f"== codexstart ({lx}): typed at {typed}, waiting shown at {seen_wait}, gone at {gone}, alive {t.alive()}, {len(raw)} bytes\n    raw head: {raw[:600]!r}\n    raw tail: {raw[-900:]!r}\n    screen: " + sc.text()[-700:].replace("\n", "\n    "), flush=True)
