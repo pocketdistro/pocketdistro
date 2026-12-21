@@ -685,7 +685,7 @@ XAPPS3 = [  # tools
 
 def xwin():
     """One Linux program per Pocket window: its own X server, matchbox keeping it full size, noVNC."""
-    pk = "tigervnc-standalone-server x11-utils matchbox-window-manager jwm xdotool novnc python3-websockify fonts-dejavu-core python3-tk mtpaint"
+    pk = "tigervnc-standalone-server x11-utils matchbox-window-manager jwm xdotool novnc python3-websockify fonts-dejavu-core python3-tk mtpaint xterm"
     du = "du -sm /usr /etc /var 2>/dev/null | awk '{s+=$1} END {print s}'"
     b = lx(du, 600)[2].split()
     dt, rc, o = lx(f"apt-get update -qq && apt-get install -y -qq --no-install-recommends {pk} > /tmp/xw.log 2>&1; echo rc=$?", 3600)
@@ -694,11 +694,12 @@ def xwin():
     except Exception: mib = None
     print(f"== xwin install: {dt} s {o.strip()[-10:]} +{mib} MiB (base without the two test programs is smaller)", flush=True)
     apps = {"tk": ("python3 -c \"import tkinter as t; r=t.Tk(); r.title('PocketTk'); t.Text(r).pack(fill='both', expand=1); r.mainloop()\"", "PocketTk"),
+            "xterm": ("xterm -T PocketXterm", "PocketXterm"),
             "mtpaint": ("mtpaint", "mtPaint")}
     jwmrc = ('<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group>'
              '<Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>')
     open(os.path.join(ROOT, "root/.pocket-jwmrc"), "w").write(jwmrc)
-    wmcmds = {"matchbox": "matchbox-window-manager -use_titlebar no", "jwm": "jwm -f /root/.pocket-jwmrc"}
+    wmcmds = {"jwm": "jwm -f /root/.pocket-jwmrc"}
     for (name, (cmd, title)), wmname in [(x, w) for x in apps.items() for w in wmcmds]:
         r = {"wm": wmname}
         qcmd = cmd.replace("'", "'\\''")
@@ -732,6 +733,9 @@ def xwin():
                 r["geometry_1"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
                 pg.mouse.click(300, 300); pg.keyboard.type("hello from pocket"); time.sleep(3)
                 pg.screenshot(path=f"app-xwin-{name}-{wmname}-2-typed.png")
+                subprocess.run([os.path.join(BUILD, "lxrun-aot"), ROOT, "/bin/sh", "-c", "DISPLAY=:2 xdotool type --delay 50 ' direct-x'"], capture_output=True, timeout=60); time.sleep(3)
+                pg.screenshot(path=f"app-xwin-{name}-{wmname}-2b-direct.png")
+                r["windows"] = subprocess.run([os.path.join(BUILD, "lxrun-aot"), ROOT, "/bin/sh", "-c", "xwininfo -display :2 -root -tree | grep '\"' | head -12"], capture_output=True, text=True, timeout=60).stdout[-600:]
                 r["focus_after_click"] = next((l.strip() for l in reversed(lines) if l.startswith("G ")), None)
                 pg.set_viewport_size({"width": 1100, "height": 700}); time.sleep(8)   # the Pocket window resized
                 pg.screenshot(path=f"app-xwin-{name}-{wmname}-3-resized.png")
