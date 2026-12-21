@@ -119,7 +119,7 @@ struct PortToast: View {
                 .accessibilityLabel(Text("Dismiss"))
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 14), interactive: true, fallback: AnyShapeStyle(.regularMaterial)))
         .shadow(radius: 8, y: 2)
         .padding(.horizontal, 12)
     }

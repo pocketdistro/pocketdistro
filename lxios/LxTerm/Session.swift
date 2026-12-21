@@ -53,6 +53,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     var logPath: URL { Store.sessionsDir.appendingPathComponent("\(id).log") }
 
     private func makeView() -> TerminalView {
+        _ = ShellTerminalView.caretOnCursor
         let tv = ShellTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         tv.accessibilityIdentifier = "terminal"
         tv.terminalDelegate = self
@@ -522,6 +523,27 @@ extension Notification.Name {
 
 private final class ShellTerminalView: TerminalView, UIGestureRecognizerDelegate {
     private(set) var isPasting = false
+
+    /// SwiftTerm tells iOS its caret is the whole view (caretRect, firstRect: bounds), so
+    /// the system's caret and its keyboard-language bubble showed at the top of the screen,
+    /// under the Dynamic Island, each time the keyboard came or went. They now sit on the
+    /// terminal's cursor. (Not overridable from here: added to this class at run time.)
+    static let caretOnCursor: Void = {
+        for name in ["caretRectForPosition:", "firstRectForRange:"] {
+            let sel = NSSelectorFromString(name)
+            guard let m = class_getInstanceMethod(TerminalView.self, sel) else { continue }
+            let block: @convention(block) (ShellTerminalView, AnyObject) -> CGRect = { v, _ in v.cursorRect() }
+            class_addMethod(ShellTerminalView.self, sel, imp_implementationWithBlock(block), method_getTypeEncoding(m))
+        }
+    }()
+
+    func cursorRect() -> CGRect {
+        let t = getTerminal()
+        guard t.rows > 0, t.cols > 0, bounds.height > 0 else { return CGRect(x: bounds.minX, y: bounds.minY, width: 2, height: 16) }
+        let cellW = bounds.width / CGFloat(t.cols), cellH = bounds.height / CGFloat(t.rows)
+        let c = t.getCursorLocation()
+        return CGRect(x: CGFloat(c.x) * cellW, y: bounds.minY + CGFloat(c.y) * cellH, width: 2, height: cellH)
+    }
 
     /// SwiftTerm adds a drag of its own once text is selected (Select, Select All, a double
     /// tap) and keeps it after the selection is gone: every drag then moved the selection,

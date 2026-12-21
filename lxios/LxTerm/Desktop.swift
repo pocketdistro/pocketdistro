@@ -525,7 +525,7 @@ struct DesktopView: View {
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Capsule().fill(Color.green.opacity(0.85)))
+                    .modifier(PocketGlass(shape: Capsule(), tint: .green.opacity(0.55), fallback: AnyShapeStyle(Color.green.opacity(0.85))))
                     .padding(.leading, 12).padding(.bottom, 10)
                     .onTapGesture { hintShown = true }
                     .task { try? await Task.sleep(for: .seconds(12)); hintShown = true }
@@ -788,7 +788,9 @@ struct DesktopWindowView: View {
         .clipShape(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10))
         .overlay(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
         .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.compact && !desk.halves { resizeHandle } }
-        .shadow(color: .black.opacity(isFront ? 0.55 : 0.3), radius: isFront ? 18 : 8, y: 6)
+        .scaleEffect(drag == .zero ? 1 : 1.015)                  // lifted while it moves, set down with a little spring
+        .shadow(color: .black.opacity(drag != .zero ? 0.65 : isFront ? 0.55 : 0.3), radius: drag != .zero ? 28 : isFront ? 18 : 8, y: drag != .zero ? 12 : 6)
+        .animation(.spring(duration: 0.3, bounce: 0.25), value: drag == .zero)
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
     }
@@ -812,7 +814,8 @@ struct DesktopWindowView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 32)
-        .background(isFront ? Color(white: 0.2) : Color(white: 0.14))
+        .modifier(PocketGlass(shape: Rectangle(), tint: Color(white: isFront ? 0.22 : 0.12).opacity(0.75),
+                              fallback: AnyShapeStyle(isFront ? Color(white: 0.2) : Color(white: 0.14))))
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2)
@@ -1222,7 +1225,7 @@ struct Taskbar: View {
                     Text("Pocket").font(.subheadline.weight(.semibold))
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(Color.green.opacity(0.28)))
+                .modifier(PocketGlass(shape: Capsule(), tint: .green.opacity(0.35), interactive: true, fallback: AnyShapeStyle(Color.green.opacity(0.28))))
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
@@ -1238,7 +1241,9 @@ struct Taskbar: View {
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .frame(maxWidth: 170)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(desk.front?.id == w.id ? Color.white.opacity(0.2) : Color.white.opacity(w.minimized ? 0.04 : 0.1)))
+                            .opacity(w.minimized ? 0.6 : 1)
+                            .modifier(PocketGlass(shape: Capsule(), tint: desk.front?.id == w.id ? Color.white.opacity(0.18) : nil, interactive: true,
+                                                  fallback: AnyShapeStyle(desk.front?.id == w.id ? Color.white.opacity(0.2) : Color.white.opacity(w.minimized ? 0.04 : 0.1))))
                         }
                         .buttonStyle(.plain)
                     }

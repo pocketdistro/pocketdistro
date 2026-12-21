@@ -322,6 +322,22 @@ struct GlassCapsule: ViewModifier {
     }
 }
 
+/// iOS 26's Liquid Glass in a shape, lightly tinted; before iOS 26 the given fill.
+struct PocketGlass<S: Shape>: ViewModifier {
+    var shape: S
+    var tint: Color? = nil
+    var interactive = false
+    var fallback: AnyShapeStyle = AnyShapeStyle(.thinMaterial)
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(interactive ? .regular.tint(tint).interactive() : .regular.tint(tint), in: shape)
+        } else {
+            content.background(fallback, in: shape)
+        }
+    }
+}
+
 /// "+": a new Debian shell; with other distributions downloaded, a menu of them.
 struct NewTabButton: View {
     @EnvironmentObject var store: Store
