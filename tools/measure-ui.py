@@ -1202,6 +1202,8 @@ def main():
         os.makedirs(os.path.join(ROOT, "root/work"), exist_ok=True)
         tp.install(next(x for x in tp.PROGRAMS if x["id"] == "codex"))
         shutil.rmtree(os.path.join(ROOT, "root/.codex/log"), ignore_errors=True)
+        os.makedirs(os.path.join(ROOT, "root/.codex"), exist_ok=True)
+        open(os.path.join(ROOT, "root/.codex/config.toml"), "a").close()
         for lx in ("aot",):
             tp.LXRUN = os.path.join(BUILD, "lxrun-" + lx)
             t = tp.Term(["/usr/local/bin/codex"], ["OPENAI_API_KEY=sk-test-" + "x" * 40, "CODEX_HOME=/root/.codex", "RUST_LOG=debug"], "/root/work")
