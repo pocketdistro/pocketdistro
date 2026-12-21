@@ -5590,6 +5590,50 @@
         }
       }
     },
+    "Linux Apps": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux uygulamaları"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux 应用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux 應用程式"
+          }
+        }
+      }
+    },
+    "Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux Apps in the Pocket menu opens Linux programs with windows, each in a window of its own; the first open installs it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal programları (Claude Code, Codex, Python, git…) ve web sayfası olan her şey (VS Code, Jupyter, kendi siteleriniz) pencerelerde açılır. Pocket menüsündeki Linux uygulamaları, pencereli Linux programlarını her biri kendi penceresinde açar; ilk açılışta kurulur."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端程序（Claude Code、Codex、Python、git…）以及任何带网页的程序（VS Code、Jupyter、你自己的网站）都在窗口中打开。Pocket 菜单中的 Linux 应用会在各自的窗口中打开带窗口的 Linux 程序；首次打开时会自动安装。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端機程式（Claude Code、Codex、Python、git…）以及任何有網頁的程式（VS Code、Jupyter、你自己的網站）都會在視窗中開啟。Pocket 選單中的 Linux 應用程式會在各自的視窗中開啟有視窗的 Linux 程式；第一次開啟時會自動安裝。"
+          }
+        }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

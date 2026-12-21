@@ -284,7 +284,7 @@ final class Desktop: ObservableObject {
     func launch(_ l: Launcher, _ store: Store) {
         guard let d = Distro.preferred else { return }
         if let port = l.port {                                     // a web program: its server behind, its page in front
-            let url = Ports.url(port)
+            let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
             if Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
             webPorts.insert(port)
             store.runInterpreted(l.command, in: d)
@@ -693,6 +693,37 @@ struct Launcher: Identifiable {
     let command: String
     var port: Int? = nil                                           // a web program: its page opens as a window
     var bin: String? = nil                                         // (the command it is installed as, if not the first word)
+    var path: String = ""                                          // (its page's path and query, after the port)
+
+    /// Linux programs with windows (X11): each on a display of its own, shown through noVNC as
+    /// a window on the Desktop (pocket-x, Distros.swift). Measured in CI on 2026-12-21: each one's
+    /// window up in 1-10 s; installed (apt) on the first open.
+    static func linuxApp(_ k: Int, _ id: String, _ name: String, _ symbol: String, _ packages: String, _ command: String) -> Launcher {
+        let port = 7010 + k
+        return Launcher(id: "x-" + id, name: name, symbol: symbol, command: "pocket-x \(port) '\(packages)' \(command)", port: port,
+                        path: "vnc.html?autoconnect=true&resize=remote&reconnect=true&reconnect_delay=1000")
+    }
+
+    static let linuxApps: [Launcher] = [
+        linuxApp(0, "thonny", "Thonny", "graduationcap", "thonny", "thonny"),
+        linuxApp(1, "gnumeric", "Gnumeric", "tablecells", "gnumeric", "gnumeric"),
+        linuxApp(2, "abiword", "AbiWord", "doc.richtext", "abiword", "abiword"),
+        linuxApp(3, "writer", "LibreOffice Writer", "doc.text", "libreoffice-writer libreoffice-gtk3", "/usr/bin/libreoffice --writer"),
+        linuxApp(4, "gimp", "GIMP", "paintbrush", "gimp", "/usr/bin/gimp"),
+        linuxApp(5, "mtpaint", "mtPaint", "paintpalette", "mtpaint", "mtpaint"),
+        linuxApp(6, "mousepad", "Mousepad", "note.text", "mousepad", "mousepad"),
+        linuxApp(7, "geany", "Geany", "curlybraces.square", "geany", "geany"),
+        linuxApp(8, "meld", "Meld", "rectangle.split.2x1", "meld", "meld"),
+        linuxApp(9, "qalculate", "Qalculate!", "function", "qalculate-gtk", "qalculate-gtk"),
+        linuxApp(10, "wxmaxima", "wxMaxima", "sum", "wxmaxima", "wxmaxima"),
+        linuxApp(11, "librecad", "LibreCAD", "pencil.and.ruler", "librecad", "librecad"),
+        linuxApp(12, "filezilla", "FileZilla", "arrow.up.arrow.down.circle", "filezilla", "filezilla"),
+        linuxApp(13, "dia", "Dia", "flowchart", "dia", "dia"),
+        linuxApp(14, "ghex", "GHex", "number", "ghex", "ghex"),
+        linuxApp(15, "mines", "Mines", "flag.checkered", "sgt-puzzles", "/usr/games/sgt-mines"),
+        linuxApp(16, "pcmanfm", "PCManFM", "folder", "pcmanfm", "pcmanfm /root"),
+        linuxApp(17, "dillo", "Dillo", "globe", "dillo", "dillo"),
+    ]
 
     static let known: [Launcher] = [
         Launcher(id: "filebrowser", name: "File Browser", symbol: "externaldrive.connected.to.line.below",
@@ -1129,7 +1160,7 @@ struct Taskbar: View {
                     Button("Cancel", role: .cancel) { serverAddress = "" }
                 } message: { Text("It opens in a terminal window. A password is typed there; with My SSH Key on the server, none is needed.") }
                 .alert("What Runs Here", isPresented: $showAbout) { Button("OK", role: .cancel) {} } message: {
-                    Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.")
+                    Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux Apps in the Pocket menu opens Linux programs with windows, each in a window of its own; the first open installs it.")
                 }
             Menu {
                 Section {
@@ -1139,6 +1170,11 @@ struct Taskbar: View {
                 }
                 Button { openVSCode(store) } label: { Label("VS Code", systemImage: "chevron.left.forwardslash.chevron.right") }
                 Button { desk.open(.files("/root")) } label: { Label("Home", systemImage: "folder") }
+                Menu {
+                    ForEach(Launcher.linuxApps) { l in
+                        Button { desk.launch(l, store) } label: { Label { Text(verbatim: l.name) } icon: { Image(systemName: l.symbol) } }
+                    }
+                } label: { Label("Linux Apps", systemImage: "macwindow.on.rectangle") }
                 if !ports.list.isEmpty {
                     Menu {
                         ForEach(ports.list) { p in
