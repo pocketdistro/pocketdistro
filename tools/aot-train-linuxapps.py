@@ -16,7 +16,7 @@ CMD = {"thonny": "thonny", "gnumeric": "gnumeric", "abiword": "abiword", "writer
        "qalculate": "qalculate-gtk", "wxmaxima": "wxmaxima", "librecad": "librecad", "filezilla": "filezilla", "dia": "dia",
        "ghex": "ghex", "mines": "/usr/games/sgt-mines", "pcmanfm": "pcmanfm /root", "dillo": "dillo"}
 os.makedirs(PROF, exist_ok=True)
-ENV = ["-e", "HOME=/root", "-e", "DISPLAY=:1", "-e", "NO_AT_BRIDGE=1", "-e", "LANG=C.UTF-8"]
+ENV = ["-e", "HOME=/root", "-e", "DISPLAY=127.0.0.1:1", "-e", "NO_AT_BRIDGE=1", "-e", "LANG=C.UTF-8"]
 
 
 def run(name, argv):
@@ -33,7 +33,7 @@ def stop(p):
 
 
 def named_windows():
-    q = subprocess.run([LXRUN, "-e", "DISPLAY=:1", ROOT, "/bin/sh", "-c", "xwininfo -root -tree | grep -c '\"'"],
+    q = subprocess.run([LXRUN, "-e", "DISPLAY=127.0.0.1:1", ROOT, "/bin/sh", "-c", "xwininfo -root -tree | grep -c '\"'"],
                        capture_output=True, text=True, env=dict(os.environ, LXRUN_QUIET="1"))
     try: return int(q.stdout.strip() or 0)
     except ValueError: return 0
@@ -45,13 +45,13 @@ open(f"{ROOT}/root/.config/pocket-x/jwmrc", "w").write(
     '<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group>'
     '<Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>\n')
 x = run("xserver", ["/usr/bin/Xtigervnc", ":1", "-geometry", "1024x768", "-depth", "24", "-SecurityTypes", "None",
-                     "-localhost", "yes", "-rfbport", "5901", "-AlwaysShared"])
-for _ in range(300):
-    if os.path.exists(f"{ROOT}/tmp/.X11-unix/X1"): break
-    time.sleep(0.2)
+                     "-localhost", "yes", "-rfbport", "5901", "-AlwaysShared", "-listen", "tcp", "-ac"])
+import socket
+for _ in range(600):                                              # (each lxrun has its own unix sockets: X over TCP)
+    try: socket.create_connection(("127.0.0.1", 6001), 1).close(); break
+    except OSError: time.sleep(0.5)
 wm = run("jwm", ["/usr/bin/jwm", "-f", "/root/.config/pocket-x/jwmrc"])
 ws = run("websockify", ["/usr/bin/python3", "/usr/bin/websockify", "--web", "/usr/share/novnc", "6080", "localhost:5901"])
-import socket
 t0 = time.time()
 while time.time() - t0 < 300:                                     # (Python, interpreted: up to minutes)
     try: socket.create_connection(("127.0.0.1", 6080), 2).close(); break
@@ -82,12 +82,15 @@ with sync_playwright() as pw:
             pg.set_viewport_size({"width": 1200, "height": 700}); time.sleep(8)
             pg.set_viewport_size({"width": 700, "height": 1100}); time.sleep(8)
             pg.keyboard.press("Escape"); time.sleep(2)
-            print(f"== trained {app}: window after {up:.1f} s", flush=True)
+            print(f"== trained {app}: window after {up:.1f} s (windows {base} -> {named_windows()})", flush=True)
+            try: pg.screenshot(path=f"linuxapps-train-{app}.png")
+            except Exception: pass
         except Exception as e:
             print(f"== trained {app}: {str(e)[:200]}", flush=True)
             time.sleep(60)                                          # (it still runs a while: its start is sampled)
         pg.close()
         stop(a)
+        print(f"   {app} log: " + open(f"/tmp/train-app-{app}.log", errors="replace").read()[-1200:].replace("\n", "\n      "), flush=True)
     br.close()
 for p in (ws, wm, x): stop(p)
 print("== profiles:", sorted(os.listdir(PROF)), flush=True)

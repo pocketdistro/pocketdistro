@@ -14,7 +14,7 @@ R=$(cd "$1" && pwd); A=$(cd "$2" && pwd); OUT=$3; shift 3
 APPS=${*:-thonny mousepad gnumeric abiword geany pcmanfm mines dillo sqlitebrowser qalculate}
 cd "$DIR" || exit 1
 CORE=$(sed -n 's/^CORE *:= //p' Makefile)
-COVER=${COVER:-0.97}
+COVER=${COVER:-0.92}
 mkdir -p build
 make -s build/lxrun || exit 1
 cc -O2 -Wall -o build/aotgen tools/aotgen.c || exit 1
@@ -44,16 +44,19 @@ echo "== training (interpreted, sampled)"
 pip3 install --break-system-packages -q playwright > /dev/null 2>&1 && python3 -m playwright install --with-deps chromium > /dev/null 2>&1 || { echo "no chromium"; exit 1; }
 rm -rf build/xaot; mkdir -p build/xaot/prof build/xaot/ranges build/xaot/c build/xaot/o
 python3 tools/aot-train-linuxapps.py "$R" build/lxrun build/xaot/prof $APPS
+ls -la build/xaot/prof; cp /tmp/train-*.log . 2>/dev/null; for f in xserver jwm websockify; do echo "   $f log:"; tail -5 /tmp/train-$f.log; done
 PROF_EXCLUDE='^_*(mem(cpy|move|set|chr|cmp)|rawmemchr|str(len|nlen|chr|chrnul|rchr|cmp|ncmp|cpy)|stpcpy)(_|$)' \
     python3 tests/linux/prof_funcs.py "$R" $COVER build/xaot/ranges build/xaot/prof/*.prof > /dev/null 2>&1
 
 echo "== translated"
 # (Debian's tables have these: tools/aot-build-debian.sh)
 SKIP='^(libLLVM|libgallium|libc\.so|ld-linux|libstdc\+\+|libz\.so|liblzma|libzstd|python3|libpython|bash|libgcc_s|libapt|dpkg|liblz4|libxxhash)'
+KEEP='^(Xtigervnc|libgtk-3|libgdk-3|libcairo\.|libpango|libharfbuzz\.|libfreetype|libfontconfig|libpixman|libglib-2|libgobject|libgio-2|libX11\.|libxcb\.|libQt5(Core|Gui|Widgets)|libQt6(Core|Gui|Widgets)|libtcl8|libtk8|libgdk_pixbuf|libpng16|libexpat|libfribidi|libgraphite2)'
 names=""
 for rf in build/xaot/ranges/*.ranges; do
     b=$(basename "$rf" .ranges)
     echo "$b" | grep -Eq "$SKIP" && continue
+    echo "$b" | grep -Eq "$KEEP" || continue                     # (what every app draws through; an app's own code is left out: size)
     [ "$(wc -l < "$rf")" -ge 4 ] || continue                   # (a few samples: not worth a table)
     real=$(find "$R/usr" -name "$b" -type f 2>/dev/null | grep -v /usr/lib/debug | head -1)
     [ -n "$real" ] || { echo "   (no file $b)"; continue; }
@@ -78,7 +81,7 @@ for c in "fc-list | sort | head -20" "python3 -c 'import tkinter; print(tkinter.
     for b in lxrun lxrun-xaot; do
         LXRUN_QUIET=1 timeout 600 build/$b "$R" /bin/sh -c "$c" < /dev/null > /tmp/o.$b 2>&1
     done
-    cmp -s /tmp/o.lxrun /tmp/o.lxrun-xaot && echo "   same: $c" || { echo "   DIFFERENT: $c"; bad=1; }
+    cmp -s /tmp/o.lxrun /tmp/o.lxrun-xaot && echo "   same: $c" || { echo "   DIFFERENT: $c"; diff /tmp/o.lxrun /tmp/o.lxrun-xaot | head -20; bad=1; }
 done
 [ $bad = 0 ] || { echo "outputs differ: no tables"; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT" && cp build/xaot/c/aot_*.c "$OUT/" && ls -l "$OUT" | tail -n +2 | awk '{s+=$5} END {print "== C sources:", s/1048576, "MiB"}'
