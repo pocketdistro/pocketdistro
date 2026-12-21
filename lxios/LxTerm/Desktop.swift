@@ -179,9 +179,9 @@ final class Desktop: ObservableObject {
 
     /// A window let go: against the left or right edge it takes that half, against the top
     /// the whole desktop (as on a Mac or in Stage Manager); anywhere else it stays there.
-    func drop(_ id: UUID, at point: CGPoint, in area: CGSize, to frame: CGRect) {
+    func drop(_ id: UUID, finger: CGPoint, in area: CGSize, to frame: CGRect) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
-        let x = frame.minX + point.x, y = frame.minY + point.y           // (the finger, on the desktop)
+        let x = finger.x, y = finger.y                                  // (the finger, on the desktop)
         let half = CGSize(width: area.width / 2, height: area.height)
         if x < 24 { windows[i].frame = CGRect(origin: .zero, size: half); return }
         if x > area.width - 24 { windows[i].frame = CGRect(origin: CGPoint(x: area.width / 2, y: 0), size: half); return }
@@ -538,6 +538,7 @@ struct DesktopView: View {
                         }
                     }
                 }
+                .coordinateSpace(name: "desk")                     // (a window's drag measured on the desktop, not on the window that moves)
                 .animation(.spring(duration: 0.28), value: desk.windows.map { "\($0.id)\($0.minimized)" })
                 .onAppear {
                     desk.area = proxy.size; desk.sync(with: store)
@@ -938,7 +939,7 @@ struct DesktopWindowView: View {
                               fallback: AnyShapeStyle(isFront ? Color(white: 0.2) : Color(white: 0.14))))
         .contentShape(Rectangle())
         .gesture(
-            DragGesture(minimumDistance: 2)
+            DragGesture(minimumDistance: 2, coordinateSpace: .named("desk"))
                 .onChanged { v in
                     if fixedPlace {                                // follows the finger a little: a swipe, or down to put it away
                         drag = CGSize(width: v.translation.width * 0.3, height: max(0, v.translation.height) * 0.3)
@@ -969,7 +970,7 @@ struct DesktopWindowView: View {
                         return
                     }
                     withAnimation(.spring(duration: 0.3)) {
-                        desk.drop(window.id, at: v.location, in: area, to: window.frame.offsetBy(dx: drag.width, dy: drag.height))
+                        desk.drop(window.id, finger: v.location, in: area, to: window.frame.offsetBy(dx: drag.width, dy: drag.height))
                         drag = .zero
                     }
                 }
@@ -994,7 +995,7 @@ struct DesktopWindowView: View {
             .frame(width: 26, height: 26)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 1)
+                DragGesture(minimumDistance: 1, coordinateSpace: .named("desk"))
                     .onChanged { v in resize = v.translation }
                     .onEnded { v in
                         var f = window.frame

@@ -113,6 +113,38 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: aot-programs, path: aot-programs, retention-days: 7 }
 
+  aot-linuxapps:                  # the Linux apps' libraries (X server, GTK, cairo, pango, Tk, Qt) from their ready-made archives
+    needs: [roots]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    continue-on-error: true       # (without tables they run interpreted, as before)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: aot-linuxapps
+          key: aot-linuxapps-${{ hashFiles('lxios/LxTerm/linuxapps.json', 'rootfs-debian.tar.gz', 'tools/aot-build-linuxapps.sh', 'tools/aot-train-linuxapps.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p la
+          python3 - << 'PY'
+          import hashlib, json, urllib.request
+          m = json.load(open("lxios/LxTerm/linuxapps.json"))
+          want = {"x-base": m["base"]} | {k: v for k, v in m["apps"].items() if k in "thonny mousepad gnumeric abiword geany pcmanfm mines dillo sqlitebrowser qalculate".split()}
+          for k, v in want.items():
+              url = f"https://github.com/pocketdistro/pocketdistro/releases/download/{m['tag']}/{k}.tar.gz"
+              urllib.request.urlretrieve(url, f"la/{k}.tar.gz")
+              assert hashlib.sha256(open(f"la/{k}.tar.gz", "rb").read()).hexdigest() == v["sha256"], k
+              print("got", k)
+          PY
+          mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          sudo sh tools/aot-build-linuxapps.sh "$RUNNER_TEMP/deb" la aot-linuxapps
+      - uses: actions/upload-artifact@v4
+        with: { name: aot-linuxapps, path: aot-linuxapps, retention-days: 7 }
+
   aot-arch:                       # Arch Linux ARM's pacman libraries translated ahead of time (today's builds)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -146,7 +178,7 @@ jobs:
         run: node scripts/asc.cjs next-build-number "${{ steps.app.outputs.app_id }}" "${{ github.run_number }}"
 
   build:
-    needs: [roots, prepare, web, aot, aot-debian, aot-arch, aot-programs]
+    needs: [roots, prepare, web, aot, aot-debian, aot-arch, aot-programs, aot-linuxapps]
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -174,9 +206,13 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with: { name: aot-programs, path: aot-programs }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: aot-linuxapps, path: aot-linuxapps }
       - name: AOT tables together (AlmaLinux's, Debian's, Arch's and Programs')
         run: |
-          mkdir -p aot
+          mkdir -p aot aot-programs
+          cp aot-linuxapps/aot_*.c aot-programs/ 2>/dev/null || true   # (the Linux apps' libraries: -Os, as Programs')
           cp aot-debian/aot_*.c aot/ 2>/dev/null || true
           cp aot-arch/aot_*.c aot/ 2>/dev/null || true
           ls aot/aot_*.c aot-programs/aot_*.c 2>/dev/null | grep -q . || exit 0
