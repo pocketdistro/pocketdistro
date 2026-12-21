@@ -200,7 +200,8 @@ struct Distro: Identifiable, Hashable {
             # pocket-x PORT 'packages' command [arguments]
             port=$1; pk=$2; shift 2
             n=$((port - 7000))
-            base="tigervnc-standalone-server x11-utils jwm novnc python3-websockify fonts-dejavu-core"
+            base="tigervnc-standalone-server x11-utils jwm fonts-dejavu-core"
+            [ -f /usr/share/novnc/vnc.html ] && [ -x /usr/bin/websockify ] || base="$base novnc python3-websockify"
             missing=""
             for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done
             if [ -n "$missing" ]; then

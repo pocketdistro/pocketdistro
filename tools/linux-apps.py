@@ -12,7 +12,10 @@ OUTDIR gets x-base.tar.gz (the X server, window manager, noVNC: every app needs 
 .tar.gz per app (what it adds on top of x-base) and linuxapps.json (sizes, SHA-256)."""
 import hashlib, json, os, re, shutil, subprocess, sys, time
 
-BASE = "tigervnc-standalone-server x11-utils jwm novnc python3-websockify fonts-dejavu-core"
+BASE = "tigervnc-standalone-server x11-utils jwm fonts-dejavu-core"
+# noVNC's page and websockify, as files only: their packages bring Node.js, numpy, Perl modules,
+# redis and more (~150 MB) that a page and a small proxy in Python never use (numpy is optional)
+FILES_ONLY = "novnc python3-websockify websockify"
 # id: packages (the same as Launcher.linuxApps in Desktop.swift)
 APPS = {
     "thonny": "thonny",
@@ -133,6 +136,8 @@ def main():
         snap0, st0 = snapshot(r0), stanzas(f"{r0}/var/lib/dpkg/status")
         man = {"base": {}, "apps": {}}
         dt = install(r0, BASE)
+        chroot(r0, f"cd /tmp && apt-get download -q {FILES_ONLY} > /tmp/apt.log 2>&1 && for f in /tmp/*.deb; do dpkg-deb -x $f /; done && rm -f /tmp/*.deb "
+                   "&& rm -rf /usr/share/doc/novnc /usr/share/doc/websockify /usr/share/doc/python3-websockify")
         man["base"] = pack(r0, snap0, "x-base", outdir, st0) | {"install_s": dt}
         print("== x-base", {k: v for k, v in man["base"].items() if k != "packages"}, flush=True)
     finally:
