@@ -20,9 +20,9 @@ FRAMES = [
      {'en': ('Real Linux in your pocket', 'A terminal, and a desktop with windows'), 'tr': ('Cebinde gerçek Linux', 'Terminal ve pencereli bir masaüstü')}),
     (('iphone:sheet',), ('ipad:desk',), True,
      {'en': ('Linux programs in windows', 'Made for touch'), 'tr': ('Linux programları pencerelerde', 'Dokunmak için yapıldı')}),
-    (('iphone:code', 'iphone:page'), ('ipad:code',), True,
+    (('iphone:code',), ('ipad:code',), True,
      {'en': ('Write it, run it, see it', 'Python on your own device'), 'tr': ('Yaz, çalıştır, gör', 'Python kendi cihazında')}),
-    (('ipad:vscode',), ('ipad:vscode',), True,
+    (('iphone:side-vscode', 'iphone:side-sheet', 'iphone:side-code'), ('ipad:vscode',), True,
      {'en': ('Work like on a computer', 'VS Code beside your programs'), 'tr': ('Bilgisayar gibi çalış', 'Programlarının yanında VS Code')}),
     (('phone:agent',), ('phone:agent',), False,
      {'en': ('Your coding agent beside you', 'In the terminal, free'), 'tr': ('Kodlama ajanın yanında', 'Terminalde, ücretsiz')}),
@@ -77,7 +77,13 @@ def frame(kind, shots, pro, title, sub, dark):
         y += round(78 * k)
     y += round(70 * k)
     room, a = h - y - round(70 * k), shots[0]
-    if a.width > a.height and len(shots) > 1:                # the iPad behind, the iPhone in front
+    if kind == 'iphone' and len(shots) == 3:                 # iPhones on their side, one above the other
+        ww = round(w * 0.95)
+        ih = round(ww * a.height / a.width)
+        gap = max(round(30 * k), (room - 3 * ih) // 3)
+        for i, s in enumerate(shots):
+            put(c, s, (w - ww) // 2, y + i * (ih + gap), ww, round(60 * k))
+    elif a.width > a.height and len(shots) > 1:              # the iPad behind, the iPhone in front
         ww = round(w * (1.32 if kind == 'iphone' else 0.94))
         put(c, a, round(w * 0.05 if kind == 'iphone' else w * 0.03), y, ww, round(30 * k))
         ph = round(w * (0.60 if kind == 'iphone' else 0.36))
