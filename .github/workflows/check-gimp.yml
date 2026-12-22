@@ -1,0 +1,24 @@
+name: Check GIMP list
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['.github/workflows/check-gimp.yml']
+jobs:
+  gimp:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          R="$RUNNER_TEMP/root"; mkdir -p build arc "$R"
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile)
+          cc -O2 -g -std=c11 -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread 2>cc.txt &
+          gh run download $(gh run list -R ${{ github.repository }} --workflow desktop-preview.yml --status success --limit 1 --json databaseId -q '.[0].databaseId') -R ${{ github.repository }} -n rootfs &
+          for a in x-base gimp; do curl -sfL -o arc/$a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/$a.tar.gz & done; wait
+          for f in rootfs-debian.tar.gz arc/x-base.tar.gz arc/gimp.tar.gz; do tar -xzf $f -C "$R" 2>/dev/null || echo "tar: $f"; done
+          G="$R/root/.config/GIMP/3.0"; mkdir -p "$G"; cp tools/gimp-pluginrc.txt "$G/pluginrc"
+          ulimit -n 8192
+          for i in 1 2; do t=$(date +%s); timeout -s KILL 170 build/lxrun -e HOME=/root -C /root "$R" /bin/bash -lc 'ls /usr/bin | grep -i gimp | tr "\n" " "; gimp-console --verbose --no-interface --batch-interpreter plug-in-script-fu-eval -b "(gimp-quit 1)" --quit 2>&1' < /dev/null > o$i.txt 2>&1 || true
+          echo "== run $i: $(($(date +%s)-t)) s"; grep -i "quer\|pluginrc\|error\|warn" o$i.txt | cut -c1-200 | head -40; tail -5 o$i.txt | cut -c1-200
+          diff "$G/pluginrc" tools/gimp-pluginrc.txt | head -20; ls -l "$G" | head; done
