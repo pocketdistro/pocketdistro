@@ -1031,7 +1031,7 @@ struct DesktopWindowView: View {
         .frame(height: desk.compact ? 40 : 36)
         .modifier(PocketGlass(shape: Rectangle(), tint: Color(white: isFront ? 0.22 : 0.12).opacity(0.75),
                               fallback: AnyShapeStyle(isFront ? Color(white: 0.2) : Color(white: 0.14))))
-        .background(window.maximized ? Color(white: 0.1) : .clear)     // (full size: the title of the window behind showed through)
+        .background(Color(white: 0.1).opacity(window.maximized ? 1 : 0.9))   // (the title of the window behind showed through)
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .named("desk"))

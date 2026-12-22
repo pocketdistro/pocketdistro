@@ -7130,6 +7130,13 @@
         }
       }
     },
+    "It failed and printed nothing.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Hata verdi ve hiçbir şey yazmadı." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "运行失败，没有任何输出。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "執行失敗，沒有任何輸出。" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {
