@@ -24,6 +24,8 @@ FRAMES = [
      {'en': ('Write it, run it, see it', 'Python on your own device'), 'tr': ('Yaz, çalıştır, gör', 'Python kendi cihazında')}),
     (('ipad:vscode',), ('ipad:vscode',), True,
      {'en': ('Work like on a computer', 'VS Code beside your programs'), 'tr': ('Bilgisayar gibi çalış', 'Programlarının yanında VS Code')}),
+    (('phone:agent',), ('phone:agent',), False,
+     {'en': ('Your coding agent beside you', 'In the terminal, free'), 'tr': ('Kodlama ajanın yanında', 'Terminalde, ücretsiz')}),
     (('old:distros',), ('oldpad:distros',), False,
      {'en': ('Eight distributions', 'Official images, checked before use'), 'tr': ('Sekiz dağıtım', 'Resmi imajlar, kullanılmadan önce doğrulanır')}),
     (('old:programs',), ('oldpad:programs',), False,
@@ -91,13 +93,13 @@ def frame(kind, shots, pro, title, sub, dark):
         put(c, a, round(w * 0.05), y + round(330 * k), ww, round(76 * k))
     else:
         ww = min(round(w * 0.84), round(room * a.width / a.height))
-        put(c, a, (w - ww) // 2, y, ww, round(90 * k * ww / (w * 0.84)) if kind == 'iphone' else round(40 * k))
+        put(c, a, (w - ww) // 2, y, ww, round(90 * k * ww / (w * 0.84)) if a.height > 1.6 * a.width else round(40 * k))
     return c.convert('RGB')
 
 
 def main():
     iphone, ipad, old, out = (Path(a) for a in sys.argv[1:5])
-    where = {'iphone': iphone, 'ipad': ipad, 'old': old / 'iphone', 'oldpad': old / 'ipad'}
+    where = {'iphone': iphone, 'ipad': ipad, 'old': old / 'iphone', 'oldpad': old / 'ipad', 'phone': old / 'phone'}
 
     def load(name):
         a, b = name.split(':')
