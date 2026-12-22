@@ -155,39 +155,54 @@ enum ProgramInstaller {
     final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         static let shared = Downloader()
         private struct Job { let done: CheckedContinuation<URL, Error>; let progress: @Sendable (Double) -> Void; let size: Int64 }
-        private var jobs: [Int: Job] = [:]
+        private struct Key: Hashable { let session: ObjectIdentifier; let task: Int }
+        private var jobs: [Key: Job] = [:]
         private let lock = NSLock()
-        private lazy var session: URLSession = {
+        // (both made at once, by the one static let: a lazy one could be made twice by two installs)
+        private var session: URLSession!
+        private var direct: URLSession!
+        override private init() {
+            super.init()
             let c = URLSessionConfiguration.background(withIdentifier: "com.heyobi.lxterm.programs")
             c.isDiscretionary = false
             c.sessionSendsLaunchEvents = false
-            return URLSession(configuration: c, delegate: self, delegateQueue: nil)
-        }()
+            session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
+            direct = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        }
 
         func get(_ url: URL, size: Int64, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+            do { return try await get(url, by: session, size, progress) } catch {
+                // iOS's download service itself can fail ("unknown error", seen in CI): the app gets the file then.
+                if Task.isCancelled || error is Failure || [.cancelled, .notConnectedToInternet, .dataNotAllowed].contains((error as? URLError)?.code) { throw error }
+                Diagnostics.note("download: \((error as NSError).domain) \((error as NSError).code), tried again directly")
+                return try await get(url, by: direct, size, progress)
+            }
+        }
+
+        private func get(_ url: URL, by session: URLSession, _ size: Int64, _ progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
             let task = session.downloadTask(with: url)
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { c in
-                    lock.lock(); jobs[task.taskIdentifier] = Job(done: c, progress: progress, size: size); lock.unlock()
+                    lock.lock(); jobs[Key(session: ObjectIdentifier(session), task: task.taskIdentifier)] = Job(done: c, progress: progress, size: size); lock.unlock()
                     task.resume()
                 }
             } onCancel: { task.cancel() }
         }
 
-        private func take(_ t: URLSessionTask) -> Job? {
+        private func take(_ s: URLSession, _ t: URLSessionTask) -> Job? {
             lock.lock(); defer { lock.unlock() }
-            return jobs.removeValue(forKey: t.taskIdentifier)
+            return jobs.removeValue(forKey: Key(session: ObjectIdentifier(s), task: t.taskIdentifier))
         }
 
         func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten w: Int64, totalBytesExpectedToWrite e: Int64) {
-            lock.lock(); let j = jobs[t.taskIdentifier]; lock.unlock()
+            lock.lock(); let j = jobs[Key(session: ObjectIdentifier(s), task: t.taskIdentifier)]; lock.unlock()
             guard let j else { return }
             let total = e > 0 ? e : j.size
             if total > 0 { j.progress(min(1, Double(w) / Double(total))) }
         }
 
         func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-            guard let j = take(t) else { return }
+            guard let j = take(s, t) else { return }
             let code = (t.response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { j.done.resume(throwing: Failure.http(code)); return }
             let keep = FileManager.default.temporaryDirectory.appendingPathComponent("program-dl-" + UUID().uuidString)
@@ -196,7 +211,7 @@ enum ProgramInstaller {
         }
 
         func urlSession(_ s: URLSession, task t: URLSessionTask, didCompleteWithError error: Error?) {
-            guard let error, let j = take(t) else { return }
+            guard let error, let j = take(s, t) else { return }
             j.done.resume(throwing: error)
         }
     }
