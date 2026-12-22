@@ -23,7 +23,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: codex, path: "codex.txt\nlxrun-err.txt" }
   codex-mac:                                                       # the engine as on the iPhone: Darwin, a long path to the root
-    runs-on: xcode-27
+    runs-on: macos-15
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
