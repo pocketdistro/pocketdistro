@@ -1,0 +1,221 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+/// A Linux app's window: its display (noVNC's page) and nothing else. It opens at once and says
+/// that the program is starting until the program has drawn something; a program wider than
+/// the window is shown smaller, whole; the keyboard comes with the title bar's button.
+struct LinuxAppPage: View {
+    @ObservedObject var model: BrowserModel
+    let app: Launcher?
+    let keyboard: LinuxKeyboard
+    @State private var drawn = false
+    @State private var late = false
+    @State private var began = Date()
+    @ObservedObject private var ports = Ports.shared
+    @AppStorage("linuxKeyboardHint") private var hintShown = false
+
+    var body: some View {
+        GeometryReader { g in
+            DesktopWeb(model: model, retry: true)
+                .onAppear { fit(g.size) }
+                .onChange(of: g.size) { _, s in fit(s) }
+                .onChange(of: model.loading) { _, l in if !l { fit(g.size) } }
+        }
+        .overlay { if !drawn { starting } }
+        .overlay(alignment: .topTrailing) {
+            if drawn && !hintShown {
+                Label("Tap the keyboard button above to type.", systemImage: "arrow.up")
+                    .font(.footnote).foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .modifier(PocketGlass(shape: Capsule(), tint: .green.opacity(0.55), fallback: AnyShapeStyle(Color.green.opacity(0.85))))
+                    .padding(8)
+                    .onTapGesture { hintShown = true }
+                    .task { try? await Task.sleep(for: .seconds(10)); hintShown = true }
+            }
+        }
+        .task { await watch() }
+    }
+
+    private var starting: some View {
+        VStack(spacing: 14) {
+            Image(systemName: app?.symbol ?? "macwindow").font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
+            Text("Opening \(app?.name ?? "Linux")…").font(.headline)
+            TimelineView(.animation(minimumInterval: 0.1)) { t in
+                ProgressView(value: progress(t.date)).frame(maxWidth: 220)
+            }
+            Text(late ? "Still starting. What it prints is in its terminal window." : "It appears here by itself. The first start can take a minute.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(white: 0.08))
+    }
+
+    /// How far the opening is. No program says that itself, so: how long it took the last time
+    /// on this device (learned at each opening; a guess the first time), and what is known to be
+    /// done: its display is there, the page answers. It never goes back, and is full only
+    /// when the program has drawn.
+    private func progress(_ now: Date) -> Double {
+        let t = now.timeIntervalSince(began), e = OpeningTimes.expected(app?.id)
+        let byTime = t < e ? 0.9 * t / e : 0.9 + 0.09 * (1 - exp(-(t - e) / e))
+        var known = 0.0
+        if let p = app?.port {
+            if ports.list.contains(where: { $0.port == p - 1100 }) { known = 0.12 }   // (its display: 5900 + n, the page 7000 + n)
+            if ports.list.contains(where: { $0.port == p }) { known = 0.25 }
+        }
+        return min(0.99, max(byTime, known))
+    }
+
+    /// The display is at least as large as the program needs (JWM cannot fit a window whose
+    /// smallest width is larger than its display: it stayed small, with black around it).
+    private func fit(_ size: CGSize) {
+        guard size.width > 50, size.height > 50 else { return }
+        let need = app?.smallest ?? CGSize(width: 390, height: 300)
+        let s = max(0.5, min(1, size.width / need.width, size.height / need.height))
+        model.web.evaluateJavaScript("window.pocketScale&&pocketScale(\(s))", completionHandler: nil)
+    }
+
+    /// Until something other than the empty (black) display is there.
+    private func watch() async {
+        began = Date()
+        let cold = !ports.list.contains { $0.port == app?.port }   // (not one that runs already: that takes no time)
+        while !drawn && !Task.isCancelled {
+            if (try? await model.web.evaluateJavaScript("!!(window.pocketDrawn&&pocketDrawn())")) as? Bool == true { 
+                if cold { OpeningTimes.learn(app?.id, Date().timeIntervalSince(began)) }
+                withAnimation { drawn = true }
+                return
+            }
+            if Date().timeIntervalSince(began) > 90 { late = true }
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+    }
+
+    /// Added to noVNC's page: its side handle hidden (the title bar has the keyboard), its
+    /// size, whether the program has drawn, and keys from LinuxKeyboard.
+    static let script = """
+    (function(){
+    var s=document.createElement('style');s.textContent='#noVNC_control_bar_anchor,#noVNC_control_bar_hint,#noVNC_hint_anchor,#noVNC_transition,#noVNC_status{display:none!important}';
+    (document.head||document.documentElement).appendChild(s);
+    window.pocketScale=function(k){var v=document.querySelector('meta[name=viewport]');
+      if(!v){v=document.createElement('meta');v.name='viewport';document.head.appendChild(v);}
+      var c='width=device-width, initial-scale='+k+', minimum-scale='+k+', maximum-scale='+k+', user-scalable=no';if(v.content!==c)v.content=c;};
+    function canvas(){return document.querySelector('#noVNC_container canvas');}
+    window.pocketDrawn=function(){var c=canvas();if(!c||!c.width||!c.height)return false;
+      var t=document.createElement('canvas');t.width=t.height=24;var x=t.getContext('2d');x.drawImage(c,0,0,24,24);
+      var d=x.getImageData(0,0,24,24).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;return n>30;};
+    function send(type,key,code){var c=canvas();if(c)c.dispatchEvent(new KeyboardEvent(type,{key:key,code:code,bubbles:true,cancelable:true}));}
+    window.pocketKey=function(key,code,ctrl){if(ctrl)send('keydown','Control','ControlLeft');
+      send('keydown',key,code);if(code)send('keyup',key,code);if(ctrl)send('keyup','Control','ControlLeft');};
+    window.pocketText=function(t){Array.from(t).forEach(function(ch){if(ch==='\\n')pocketKey('Enter','Enter',false);else pocketKey(ch,'',false);});};
+    })();
+    """
+}
+
+/// Seconds each Linux app took to open on this device.
+enum OpeningTimes {
+    private static let key = "linuxAppOpening"
+    private static var all: [String: Double] { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
+    static func expected(_ id: String?) -> Double { max(3, id.flatMap { all[$0] } ?? 40) }
+    static func learn(_ id: String?, _ s: Double) {
+        guard let id, s < 600 else { return }
+        var a = all
+        a[id] = a[id].map { ($0 + 2 * s) / 3 } ?? s                // (mostly the last time: battery and heat change it)
+        UserDefaults.standard.set(a, forKey: key)
+    }
+}
+
+/// The iPhone's keyboard for a Linux app: an unseen text field whose text goes to the display
+/// as keys. Any language (composed text is sent once it is chosen), dictation too.
+final class LinuxKeyboard: UITextView, UITextViewDelegate {
+    private weak var web: WKWebView?
+    private static let blank = "\u{200B}"                          // (something for Backspace to take away)
+    private var ctrl = false { didSet { ctrlButton.configuration?.baseBackgroundColor = ctrl ? .systemGreen : nil } }
+    private let ctrlButton = UIButton(type: .system)
+    private var leaving = false
+
+    init(_ web: WKWebView) {
+        self.web = web
+        super.init(frame: CGRect(x: 0, y: 0, width: 1, height: 1), textContainer: nil)
+        text = LinuxKeyboard.blank
+        delegate = self
+        alpha = 0.02
+        isScrollEnabled = false
+        autocorrectionType = .no; autocapitalizationType = .none; spellCheckingType = .no
+        smartQuotesType = .no; smartDashesType = .no; smartInsertDeleteType = .no
+        keyboardAppearance = .dark
+        accessibilityElementsHidden = true
+        inputAccessoryView = bar()
+        web.addSubview(self)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func toggle() { if isFirstResponder { hide() } else { leaving = false; becomeFirstResponder() } }
+    func hide() { leaving = true; _ = resignFirstResponder(); ctrl = false }
+
+    /// A tap in the program moves its cursor and must not put the keyboard away.
+    func textViewShouldEndEditing(_ v: UITextView) -> Bool {
+        leaving || window == nil || window?.rootViewController?.presentedViewController != nil
+    }
+
+    func textViewDidChange(_ v: UITextView) {
+        guard markedTextRange == nil else { return }               // (still being composed: Chinese, Japanese…)
+        let t = v.text ?? ""
+        if t == LinuxKeyboard.blank { return }
+        if t.isEmpty { key("Backspace", "Backspace") } else { type(t.replacingOccurrences(of: LinuxKeyboard.blank, with: "")) }
+        v.text = LinuxKeyboard.blank
+        v.selectedRange = NSRange(location: 1, length: 0)
+    }
+
+    private func type(_ t: String) {
+        guard !t.isEmpty else { return }
+        if ctrl, let c = t.lowercased().first, c.isASCII, c.isLetter {
+            ctrl = false
+            js("pocketKey('\(c)','Key\(c.uppercased())',true)")
+            return
+        }
+        guard let d = try? JSONSerialization.data(withJSONObject: [t]), let s = String(data: d, encoding: .utf8) else { return }
+        js("pocketText(\(s)[0])")
+    }
+
+    private func key(_ k: String, _ code: String) { js("pocketKey('\(k)','\(code)',\(ctrl))"); ctrl = false }
+    private func js(_ s: String) { web?.evaluateJavaScript(s, completionHandler: nil) }
+
+    /// Esc, Ctrl, Tab, the arrows, and a key that puts the keyboard away.
+    private func bar() -> UIView {
+        let v = UIInputView(frame: CGRect(x: 0, y: 0, width: 390, height: 46), inputViewStyle: .keyboard)
+        v.autoresizingMask = [.flexibleWidth]
+        let row = UIStackView()
+        row.spacing = 6; row.distribution = .fillEqually
+        row.translatesAutoresizingMaskIntoConstraints = false
+        func add(_ b: UIButton, _ title: String, _ icon: String?, _ label: String, _ action: @escaping () -> Void) {
+            var c = UIButton.Configuration.gray()
+            c.cornerStyle = .medium
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4)
+            if let icon { c.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)) }
+            else { c.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .medium)])) }
+            b.configuration = c
+            b.accessibilityLabel = label
+            b.addAction(UIAction { _ in UIDevice.current.playInputClick(); action() }, for: .primaryActionTriggered)
+            row.addArrangedSubview(b)
+        }
+        func plain() -> UIButton { UIButton(type: .system) }
+        add(plain(), "Esc", nil, "Escape") { [weak self] in self?.key("Escape", "Escape") }
+        add(ctrlButton, "Ctrl", nil, "Control") { [weak self] in self?.ctrl.toggle() }
+        add(plain(), "", "arrow.right.to.line", "Tab") { [weak self] in self?.key("Tab", "Tab") }
+        add(plain(), "", "arrow.left", "Left") { [weak self] in self?.key("ArrowLeft", "ArrowLeft") }
+        add(plain(), "", "arrow.up", "Up") { [weak self] in self?.key("ArrowUp", "ArrowUp") }
+        add(plain(), "", "arrow.down", "Down") { [weak self] in self?.key("ArrowDown", "ArrowDown") }
+        add(plain(), "", "arrow.right", "Right") { [weak self] in self?.key("ArrowRight", "ArrowRight") }
+        add(plain(), "", "keyboard.chevron.compact.down", "Hide keyboard") { [weak self] in self?.hide() }
+        v.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 6),
+            row.trailingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            row.topAnchor.constraint(equalTo: v.topAnchor, constant: 5),
+            row.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -5),
+        ])
+        return v
+    }
+}

@@ -285,7 +285,7 @@ struct TabStrip: View {
                     }
                     Divider()
                     Button { showPorts = true } label: {
-                        Label(ports.list.isEmpty ? String(localized: "Ports") : String(localized: "Ports (\(ports.list.count))"), systemImage: "dot.radiowaves.left.and.right")
+                        Label(ports.shown.isEmpty ? String(localized: "Ports") : String(localized: "Ports (\(ports.shown.count))"), systemImage: "dot.radiowaves.left.and.right")
                     }
                     Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
                     Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
@@ -294,7 +294,7 @@ struct TabStrip: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .overlay(alignment: .topTrailing) {
-                            if !ports.list.isEmpty { Circle().fill(.green).frame(width: 8, height: 8).offset(x: 3, y: -2) }
+                            if !ports.shown.isEmpty { Circle().fill(.green).frame(width: 8, height: 8).offset(x: 3, y: -2) }
                         }
                 }
                 .accessibilityLabel(Text("More"))

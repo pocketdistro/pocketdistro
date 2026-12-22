@@ -512,6 +512,14 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         vc.dismissButtonStyle = .close
         top.present(vc, animated: true)
     }
+
+    /// A sign-in that is done puts its Safari page away.
+    static func dismissSafari() {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let p = top.presentedViewController { top = p }
+        if top is SFSafariViewController { top.dismiss(animated: true) }
+    }
 }
 
 extension Notification.Name {

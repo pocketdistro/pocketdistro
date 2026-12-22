@@ -71,6 +71,18 @@ jobs:
           xcrun simctl spawn "$UDID" defaults write com.heyobi.lxterm desktop -bool NO
           xcrun simctl launch "$UDID" com.heyobi.lxterm -pro; sleep 25
           xcrun simctl io "$UDID" screenshot shots/pro-ipad.png
+      - name: The desktop and the chat on an iPhone
+        run: |
+          set -eu
+          UDID=$(bash scripts/sim-device.sh "iPhone 16 Pro")
+          xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          APP=$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.heyobi.lxterm -desktop -codexdemo; sleep 25
+          xcrun simctl io "$UDID" screenshot shots/codex-iphone.png
+          xcrun simctl terminate "$UDID" com.heyobi.lxterm || true; sleep 2
+          xcrun simctl launch "$UDID" com.heyobi.lxterm -desktop -emptydesk; sleep 15
+          xcrun simctl io "$UDID" screenshot shots/desktop-iphone.png
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: desktop-shots, path: "shots/*.png" }

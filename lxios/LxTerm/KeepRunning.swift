@@ -49,7 +49,7 @@ final class KeepRunning {
         guard #available(iOS 26.0, *), enabled, task == nil else { return }
         let busy = working(s)
         let dl = Array(ProgramManager.shared.progress.keys)
-        guard !busy.isEmpty || !dl.isEmpty else {
+        guard !busy.isEmpty || !dl.isEmpty || CodexAgent.shared.working else {
             let progs = s.sessions.filter(\.runningProgram).map { "\($0.program) quiet \(Int($0.secondsSinceOutput)) s" }
             if !progs.isEmpty { log("leaving, nothing counted as working: \(progs.joined(separator: ", "))") }
             return
@@ -57,7 +57,7 @@ final class KeepRunning {
         store = s
         ids = busy.map(\.id)
         downloads = dl
-        names = (busy.map(\.title) + dl.map(ProgramManager.name)).joined(separator: ", ")
+        names = (busy.map(\.title) + dl.map(ProgramManager.name) + (CodexAgent.shared.working ? ["Codex"] : [])).joined(separator: ", ")
         let id = KeepRunning.prefix + UUID().uuidString
         // One handler per identifier, registered right before the request: iOS blocks a single
         // handler for the wildcard (Apple's developer forums, 2025).
@@ -140,7 +140,7 @@ final class KeepRunning {
     /// A command of the tabs it started for still runs, or a download of Programs.
     private var stillWorking: Bool {
         (store?.sessions.contains { ids.contains($0.id) && $0.runningProgram } ?? false)
-            || downloads.contains { ProgramManager.shared.progress[$0] != nil }
+            || downloads.contains { ProgramManager.shared.progress[$0] != nil } || CodexAgent.shared.working
     }
 
     private func tick() {
@@ -151,8 +151,8 @@ final class KeepRunning {
         let gap = now.timeIntervalSince(lastTick)
         lastTick = now
         if gap > 6 { log("no tick for \(Int(gap)) s: the app was paused") }
-        if left.isEmpty && dl.isEmpty { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
-        if dl.isEmpty, !left.isEmpty, left.allSatisfy({ KeepRunning.agents.contains($0.program) && $0.secondsSinceOutput > 150 }) {
+        if left.isEmpty && dl.isEmpty && !CodexAgent.shared.working { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
+        if dl.isEmpty, !left.isEmpty, !CodexAgent.shared.working, left.allSatisfy({ KeepRunning.agents.contains($0.program) && $0.secondsSinceOutput > 150 }) {
             log("\(left.map(\.program).joined(separator: ", ")) waiting for input after \(Int(now.timeIntervalSince(started))) s")
             let c = UNMutableNotificationContent()
             c.title = left.map(\.title).joined(separator: ", ")
@@ -168,7 +168,7 @@ final class KeepRunning {
         let p = t.progress
         let elapsed = now.timeIntervalSince(started)
         var target = Int64(Double(KeepRunning.units) * (1 - exp(-elapsed / 900)))
-        if left.isEmpty {
+        if left.isEmpty, !dl.isEmpty {
             let f = dl.map { ProgramManager.shared.progress[$0] ?? 0 }.reduce(0, +) / Double(dl.count)
             target = Int64(Double(KeepRunning.units) * f)
         }
@@ -181,7 +181,7 @@ final class KeepRunning {
         if ticks % 5 == 1 {
             let s = Int(Date().timeIntervalSince(started))
             t.updateTitle(String(localized: "Running in Pocket Distro"),
-                          subtitle: (left.map(\.title) + dl.map(ProgramManager.name)).joined(separator: ", ") + String(format: " · %d:%02d", s / 60, s % 60))
+                          subtitle: (left.map(\.title) + dl.map(ProgramManager.name) + (CodexAgent.shared.working ? ["Codex"] : [])).joined(separator: ", ") + String(format: " · %d:%02d", s / 60, s % 60))
         }
     }
 

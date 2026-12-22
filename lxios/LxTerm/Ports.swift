@@ -36,9 +36,17 @@ final class Ports: ObservableObject {
         let fresh = now.filter { !known.contains($0.port) }
         known = Set(now.map(\.port))
         for p in fresh { Diagnostics.note("port \(p.port) opened by \(p.program)") }
-        if !first, let p = fresh.first { announced = p }
+        if !first, let p = fresh.first(where: { !Ports.inner($0) }) { announced = p }
         first = false
     }
+
+    /// A Linux app's own display and its page (pocket-x), or a sign-in's way back: nothing to
+    /// open there, so no note and not in the lists (a tap showed a page that never loads).
+    static func inner(_ p: Port) -> Bool {
+        p.program.hasPrefix("Xtigervnc") || p.program.contains("websockify")
+            || (5910..<6000).contains(p.port) || (6010..<6100).contains(p.port) || (7010..<7100).contains(p.port) || p.port == 1455
+    }
+    var shown: [Port] { list.filter { !Ports.inner($0) } }
 
     static func url(_ port: Int) -> URL { URL(string: "http://localhost:\(port)/")! }
 }
@@ -53,7 +61,7 @@ struct PortsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if ports.list.isEmpty {
+                if ports.shown.isEmpty {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("No servers are running.").font(.headline)
@@ -64,7 +72,7 @@ struct PortsView: View {
                     }
                 } else {
                     Section {
-                        ForEach(ports.list) { p in
+                        ForEach(ports.shown) { p in
                             Button { dismiss(); open(Ports.url(p.port)) } label: {
                                 HStack {
                                     Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(.green)
