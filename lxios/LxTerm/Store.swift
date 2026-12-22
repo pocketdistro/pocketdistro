@@ -128,6 +128,9 @@ final class Store: ObservableObject {
         persist()
         if ProcessInfo.processInfo.arguments.contains("-shots") { Tour.run(self) }
         if args.contains("-distros") { DistroTest.run(self) }
+        #if DEBUG
+        if args.contains("-closetest") { CloseTest.run(.debian) }
+        #endif
     }
 
     /// A new tab runs in the accelerated engine when Settings › Accelerated engine is on.

@@ -1,0 +1,58 @@
+# Terminals closed while programs in them still print (lxios/LxTerm/CloseTest.swift).
+name: Close test
+on:
+  push:
+    branches: ['close-test-*']
+jobs:
+  roots:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/upload-artifact@v4
+        with: { name: rootfs, path: rootfs-debian.tar.gz, retention-days: 1 }
+  simulator:
+    needs: roots
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          mkdir -p licenses lxios/web && cp LICENSE NOTICE.md licenses/
+          brew install xcodegen && xcodegen generate
+          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
+            || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
+      - name: Close terminals that print
+        run: |
+          UDID=$(bash scripts/sim-device.sh "iPhone 16 Pro")
+          xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          APP=$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
+          xcrun simctl install "$UDID" "$APP"
+          D=$(xcrun simctl get_app_container "$UDID" com.heyobi.lxterm data)
+          ok=1
+          for n in 1 2; do
+            rm -f "$D/Documents/closetest.txt"
+            xcrun simctl launch "$UDID" com.heyobi.lxterm -closetest
+            for i in $(seq 60); do sleep 3; grep -q done "$D/Documents/closetest.txt" 2>/dev/null && break; done
+            echo "launch $n: $(cat "$D/Documents/closetest.txt" 2>/dev/null || echo nothing)"
+            grep -q done "$D/Documents/closetest.txt" || ok=0
+            xcrun simctl terminate "$UDID" com.heyobi.lxterm || true; sleep 3
+          done
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/LxTerm* 2>/dev/null | head -n 2); do echo "== $f"; python3 - "$f" <<'PY'
+          import json, sys
+          s = open(sys.argv[1]).read().split("\n", 1)[1]; j = json.loads(s)
+          print(j.get("exception")); t = j["threads"][j["faultingThread"]]
+          for f in t["frames"][:12]: print("  ", f.get("symbol"), f.get("sourceFile", ""), f.get("sourceLine", ""))
+          PY
+          done
+          [ $ok = 1 ]
