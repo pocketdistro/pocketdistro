@@ -1,0 +1,26 @@
+name: Check GIMP's window
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['.github/workflows/check-gimp-gui.yml', 'tools/check-gimp-gui.py']
+jobs:
+  gimp:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          R="$RUNNER_TEMP/root"; mkdir -p build arc "$R"
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile)
+          cc -O2 -g -std=c11 -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread 2>cc.txt &
+          sudo apt-get install -y -qq imagemagick > /dev/null 2>&1 &
+          gh run download $(gh run list -R ${{ github.repository }} --workflow desktop-preview.yml --status success --limit 1 --json databaseId -q '.[0].databaseId') -R ${{ github.repository }} -n rootfs &
+          for a in x-base gimp; do curl -sfL -o arc/$a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/$a.tar.gz & done; wait
+          for f in rootfs-debian.tar.gz arc/x-base.tar.gz arc/gimp.tar.gz; do tar -xzf $f -C "$R" 2>/dev/null || echo "tar: $f"; done
+          ulimit -n 8192
+          LXRUN_QUIET=1 python3 tools/check-gimp-gui.py "$R" build/lxrun arc 540
+          mkdir -p out; convert xwd:"$R/tmp/gimp.xwd" out/gimp.png || ls -la "$R/tmp"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: gimp-gui, path: out }
