@@ -1,0 +1,13 @@
+name: Check size
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/check-size.sh', '.github/workflows/check-size.yml']
+jobs:
+  size:
+    strategy: { fail-fast: false, matrix: { app: [mousepad, wxmaxima, dia] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/w" -w /w debian:trixie bash -c 'apt-get update -qq; apt-get install -y -qq sudo > /dev/null 2>&1; timeout 200 bash tools/check-size.sh ${{ matrix.app }}'
