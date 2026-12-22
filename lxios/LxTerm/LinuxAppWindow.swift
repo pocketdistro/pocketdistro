@@ -265,7 +265,10 @@ struct LinuxAppPage: View {
 /// (CI, 2026-12-22: "Opening…" stayed for minutes over a program that was there).
 enum Pause {
     @MainActor static func main(_ seconds: Double) async {
-        await withCheckedContinuation { c in DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { c.resume() } }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            // (the main run loop's own timer: asyncAfter needs a thread of libdispatch's to fire, late on a busy device)
+            RunLoop.main.add(Timer(timeInterval: seconds, repeats: false) { _ in c.resume() }, forMode: .common)
+        }
     }
     /// Long work on a thread of its own, one at a time, instead of on the shared ones.
     private static let files = DispatchQueue(label: "pocketdistro.files", qos: .userInitiated)
