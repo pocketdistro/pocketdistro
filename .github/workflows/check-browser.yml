@@ -1,0 +1,23 @@
+name: Check browsers
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/check-browser.sh', '.github/workflows/check-browser.yml']
+jobs:
+  browser:
+    strategy: { fail-fast: false, matrix: { b: [firefox, chromium] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+      - run: |
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile); mkdir -p build "$RUNNER_TEMP/r"
+          cc -O2 -g -std=c11 -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread & sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/r" & wait
+          sudo bash tools/check-browser.sh "$RUNNER_TEMP/r" build/lxrun ${{ matrix.b }} 2>&1 | tee browser.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "browser-${{ matrix.b }}", path: browser.txt }
