@@ -9,7 +9,11 @@ struct LinuxAppPage: View {
     @ObservedObject var model: BrowserModel
     let app: Launcher?
     let keyboard: LinuxKeyboard
+    var opened: () -> Void = {}
+    var again: (Launcher) -> Void = { _ in }
     @State private var drawn = false
+    @State private var step = ""                                  // (pocket-x: installing, starting, failed, ended)
+    @State private var tries = 0
     @State private var late = false
     @State private var began = Date()
     @ObservedObject private var ports = Ports.shared
@@ -34,22 +38,41 @@ struct LinuxAppPage: View {
                     .task { try? await Task.sleep(for: .seconds(10)); hintShown = true }
             }
         }
-        .task { await watch() }
+        .task(id: tries) { await watch() }
     }
 
     private var starting: some View {
         VStack(spacing: 14) {
             Image(systemName: app?.symbol ?? "macwindow").font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
-            Text("Opening \(app?.name ?? "Linux")…").font(.headline)
-            TimelineView(.animation(minimumInterval: 0.1)) { t in
-                ProgressView(value: progress(t.date)).frame(maxWidth: 220)
-            }
-            Text(late ? "Still starting. What it prints is in its terminal window." : "It appears here by itself. The first start can take a minute.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if stopped { failed } else { going }
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(white: 0.08))
+    }
+
+    private var stopped: Bool { step == "failed" || step == "ended" }
+
+    /// What pocket-x says about its start (Distros.swift).
+    static func step(_ port: Int, _ root: URL) -> URL { root.appendingPathComponent("tmp/pocket-x-\(port - 7000).step") }
+
+    @ViewBuilder private var failed: some View {
+        Text("\(app?.name ?? "Linux") did not open.").font(.headline)
+        Text("What it printed is in its terminal window.")
+            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        if let app {
+            Button("Open again") { step = ""; late = false; again(app); tries += 1 }
+                .buttonStyle(.borderedProminent).foregroundStyle(.black)
+        }
+    }
+
+    @ViewBuilder private var going: some View {
+            Text("Opening \(app?.name ?? "Linux")…").font(.headline)
+            TimelineView(.animation(minimumInterval: 0.1)) { t in
+                ProgressView(value: progress(t.date)).frame(maxWidth: 220)
+            }
+            Text(step == "installing" ? "Installing the parts it needs. This can take several minutes." : late ? "Still starting. What it prints is in its terminal window." : "It appears here by itself. The first start can take a minute.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
     }
 
     /// How far the opening is. No program says that itself, so: how long it took the last time
@@ -84,8 +107,13 @@ struct LinuxAppPage: View {
             if (try? await model.web.evaluateJavaScript("!!(window.pocketDrawn&&pocketDrawn())")) as? Bool == true { 
                 if cold { OpeningTimes.learn(app?.id, Date().timeIntervalSince(began)) }
                 withAnimation { drawn = true }
+                opened()
                 return
             }
+            if let p = app?.port, let root = Distro.preferred?.root {
+                step = ((try? String(contentsOf: Self.step(p, root), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if stopped { return }
             if Date().timeIntervalSince(began) > 90 { late = true }
             try? await Task.sleep(for: .milliseconds(700))
         }

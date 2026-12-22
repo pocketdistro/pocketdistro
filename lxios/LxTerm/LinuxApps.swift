@@ -71,8 +71,21 @@ import SwiftUI
         }
     }
 
+    /// One archive at a time: two apps got at once wrote over each other's dpkg records, and
+    /// pocket-x then installed the one that had lost its records again, with apt.
+    nonisolated private static let turn = NSLock()
+
+    /// The records of installed ready-made apps that dpkg does not have (lost as above, or apt
+    /// was cut off in the middle) are put back. Before each start; nothing to do almost always.
+    nonisolated static func repair(_ id: String, _ root: URL) {
+        turn.lock(); defer { turn.unlock() }
+        for part in ["x-base", id] { try? mergeStatus(root, part, missingOnly: true) }
+    }
+
     nonisolated private static func unpack(_ file: URL, _ a: Archive, _ id: String, into root: URL) throws {
         defer { try? FileManager.default.removeItem(at: file) }
+        turn.lock(); defer { turn.unlock() }
+        if id == "x-base", FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/x-base.status").path) { return }   // (another app brought it meanwhile)
         guard try Distro.sha256(file) == "sha256:" + a.sha256 else { throw ProgramInstaller.Failure.checksum }
         var n: UInt = 0
         if let e = lx_unpack(file.path, root.path, &n, nil, nil) { throw ProgramInstaller.Failure.unpack(String(cString: e)) }
@@ -83,7 +96,7 @@ import SwiftUI
 
     /// The archive's dpkg records into /var/lib/dpkg/status: each package's replaces the one
     /// there (same name and architecture), the others are added.
-    nonisolated private static func mergeStatus(_ root: URL, _ id: String) throws {
+    nonisolated private static func mergeStatus(_ root: URL, _ id: String, missingOnly: Bool = false) throws {
         let frag = root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(id).status")
         let status = root.appendingPathComponent("var/lib/dpkg/status")
         guard let add = try? String(contentsOf: frag, encoding: .utf8) else { return }
@@ -100,9 +113,13 @@ import SwiftUI
         var list = stanzas(old)
         var index: [String: Int] = [:]
         for (i, s) in list.enumerated() { index[key(s)] = i }
+        var changed = false
         for s in stanzas(add) {
+            if missingOnly, let i = index[key(s)], list[i].contains("\nStatus: install ok installed") || list[i].contains("\nStatus: hold ok installed") { continue }
+            changed = true
             if let i = index[key(s)] { list[i] = s } else { index[key(s)] = list.count; list.append(s) }
         }
+        guard changed else { return }
         let text = list.joined(separator: "\n\n") + "\n"
         let tmp = status.deletingLastPathComponent().appendingPathComponent("status.pocketdistro-new")
         try Data(text.utf8).write(to: tmp)

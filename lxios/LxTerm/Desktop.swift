@@ -53,9 +53,10 @@ final class Desktop: ObservableObject {
 
     /// A Linux app ended by itself (its own Quit): its display is gone, and its window goes too.
     private var displays = Set<Int>()
+    var opening = Set<Int>()                                       // (Linux apps that have not drawn yet)
     func portsChanged(_ list: [Ports.Port]) {
         let now = Set(list.map(\.port).filter { (7010..<7100).contains($0) })
-        let gone = displays.subtracting(now)
+        let gone = displays.subtracting(now).subtracting(opening)   // (one that ended while it was opening: its window says so)
         displays = now
         for w in windows { if case .page(let u) = w.kind, Desktop.isLinuxApp(u), let p = u.port, gone.contains(p) { close(w.id) } }
     }
@@ -366,6 +367,11 @@ final class Desktop: ObservableObject {
             let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
             if Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
             webPorts.insert(port)
+            if l.id.hasPrefix("x-") {
+                opening.insert(port)
+                try? FileManager.default.removeItem(at: LinuxAppPage.step(port, d.root))
+                if l.linuxAppInstalled { LinuxAppStore.repair(String(l.id.dropFirst(2)), d.root) }
+            }
             let installing = l.id.hasPrefix("x-") && !l.linuxAppInstalled   // (its first open: apt in front, so the wait is seen)
             store.runInterpreted(l.command, in: d)
             let shell = store.sessions.last?.id
@@ -1106,7 +1112,9 @@ struct DesktopWindowView: View {
         case .shell(let id):
             if let s = store.sessions.first(where: { $0.id == id }) { TerminalHost(session: s, focus: false).id(s.id) } else { Color.black }
         case .page(let u) where Desktop.isLinuxApp(u):
-            LinuxAppPage(model: desk.page(window), app: Launcher.linuxApps.first { $0.port == u.port }, keyboard: desk.keyboard(window))
+            LinuxAppPage(model: desk.page(window), app: Launcher.linuxApps.first { $0.port == u.port }, keyboard: desk.keyboard(window),
+                         opened: { if let p = u.port { desk.opening.remove(p) } },
+                         again: { l in desk.launch(l, store) })
         case .page:
             DesktopPage(model: desk.page(window))
         case .vscode:
