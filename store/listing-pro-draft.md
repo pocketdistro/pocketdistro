@@ -47,5 +47,5 @@ POCKET DISTRO MASAÜSTÜ (PRO, İSTEĞE BAĞLI SATIN ALMA)
 
 ## In-app purchases (App Store Connect)
 - `com.heyobi.lxterm.pro` · Pocket Distro Pro · `Linux programs in windows on the Desktop`
-  - Price (the user, 2026-12-22): $6.99 at launch, $9.99 after the first weeks
+  - Price (the user, 2026-12-22): $6.99 at launch, $9.99 two weeks after release
 - `com.heyobi.lxterm.pro.trial3` · 3-day Trial · price 0 · `Everything in Pro for 3 days`
