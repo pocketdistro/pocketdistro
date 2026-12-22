@@ -18,7 +18,13 @@ jobs:
           for a in x-base gimp; do curl -sfL -o arc/$a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/$a.tar.gz & done; wait
           for f in rootfs-debian.tar.gz arc/x-base.tar.gz arc/gimp.tar.gz; do tar -xzf $f -C "$R" 2>/dev/null || echo "tar: $f"; done
           G="$R/root/.config/GIMP/3.0"; mkdir -p "$G"; cp tools/gimp-pluginrc.txt "$G/pluginrc"
-          ulimit -n 8192
-          for i in 1 2; do t=$(date +%s); timeout -s KILL 170 build/lxrun -e HOME=/root -C /root "$R" /bin/bash -lc 'ls /usr/bin | grep -i gimp | tr "\n" " "; gimp-console --verbose --no-interface --batch-interpreter plug-in-script-fu-eval -b "(gimp-quit 1)" --quit 2>&1' < /dev/null > o$i.txt 2>&1 || true
-          echo "== run $i: $(($(date +%s)-t)) s"; grep -i "quer\|pluginrc\|error\|warn" o$i.txt | cut -c1-200 | head -40; tail -5 o$i.txt | cut -c1-200
-          diff "$G/pluginrc" tools/gimp-pluginrc.txt | head -20; ls -l "$G" | head; done
+          C='gimp-console --verbose --no-interface --batch-interpreter plug-in-script-fu-eval -b "(gimp-quit 1)" --quit 2>&1'
+          W='P=/usr/lib/aarch64-linux-gnu/gimp/3.0/plug-ins/web-browser/web-browser; gio info -a "time::*,standard::type,access::can-execute" $P; stat -c "%Y %y" $P; grep -m1 -A1 plug-in-def /root/.config/GIMP/3.0/pluginrc'
+          ulimit -n 8192; sudo mount -t proc proc "$R/proc"; sudo mount --bind /dev "$R/dev"
+          echo "== native"; sudo chroot "$R" /usr/bin/env -i PATH=/usr/bin:/bin HOME=/root /bin/bash -c "$W"
+          for i in 1 2; do t=$(date +%s); sudo timeout 60 chroot "$R" /usr/bin/env -i PATH=/usr/bin:/bin HOME=/root LANG=C.UTF-8 /bin/bash -c "$C" < /dev/null > n$i.txt 2>&1 || true
+          echo "== native $i: $(($(date +%s)-t)) s, asked $(grep -c Querying n$i.txt)"; grep -n "Querying\|Parsing\|Skipping\|rror" n$i.txt | head -12; sudo cmp "$G/pluginrc" tools/gimp-pluginrc.txt && echo same; done
+          sudo umount "$R/proc" "$R/dev"; sudo chown -R $(id -u) "$R/root"; cp tools/gimp-pluginrc.txt "$G/pluginrc"
+          echo "== engine"; timeout -s KILL 60 build/lxrun -e HOME=/root -C /root "$R" /bin/bash -lc "$W" < /dev/null 2>&1 | grep -v "I/aoi" || true
+          t=$(date +%s); timeout -s KILL 100 build/lxrun -e HOME=/root -C /root "$R" /bin/bash -lc "$C" < /dev/null > e.txt 2>&1 || true
+          echo "== engine: $(($(date +%s)-t)) s, asked $(grep -c Querying e.txt)"; grep -n "Querying\|Parsing\|Skipping\|rror" e.txt | head
