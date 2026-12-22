@@ -89,7 +89,7 @@ struct FilesWindow: View {
             .overlay { if items.isEmpty { Text("Nothing here").font(.footnote).foregroundStyle(.secondary) } }
         }
         .task(id: place + "\(hidden)") {                           // (looked at again: programs in Linux change it)
-            while !Task.isCancelled { load(); try? await Task.sleep(for: .seconds(3)) }
+            while !Task.isCancelled { load(); await Pause.main(3) }
         }
         .quickLookPreview($preview)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
@@ -294,6 +294,6 @@ struct EditorWindow: View {
                 Color(white: 0.06)
             }
         }
-        .task { while !Task.isCancelled { file.look(); try? await Task.sleep(for: .seconds(2)) } }
+        .task { while !Task.isCancelled { file.look(); await Pause.main(2) } }
     }
 }

@@ -559,7 +559,7 @@ final class VSCode: ObservableObject {
         store.startService("code-server", "VSCODE_CLI=1 code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
         Task {
             for _ in 0..<1200 {                                    // (up to 20 minutes on a slow first start)
-                try? await Task.sleep(for: .seconds(1))
+                await Pause.main(1)
                 Ports.shared.scan()
                 if running { break }
                 if !store.serving("code-server") { break }
@@ -1299,7 +1299,7 @@ struct DesktopWeb: UIViewRepresentable {
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
             if (e as NSError).code == NSURLErrorCancelled { return }
             if retry, let u = (e as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL {
-                Task { @MainActor [weak model] in try? await Task.sleep(for: .seconds(1)); model?.load(u) }
+                Task { @MainActor [weak model] in await Pause.main(1); model?.load(u) }
                 return
             }
             Task { @MainActor in model.failed = e.localizedDescription }
@@ -1407,7 +1407,7 @@ struct Taskbar: View {
         Task { @MainActor in
             for _ in 0..<3600 {
                 if FileManager.default.fileExists(atPath: done.path) { share(done); return }
-                try? await Task.sleep(for: .seconds(1))
+                await Pause.main(1)
             }
         }
     }

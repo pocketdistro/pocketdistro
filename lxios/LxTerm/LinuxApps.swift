@@ -107,7 +107,7 @@ import UIKit
         let list = dir.appendingPathComponent("pluginrc"), rc = dir.appendingPathComponent("gimprc")
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         if !fm.fileExists(atPath: list.path), let ours = Bundle.main.url(forResource: "gimp-pluginrc", withExtension: "txt") { try? fm.copyItem(at: ours, to: list) }
-        if !fm.fileExists(atPath: rc.path) { try? Data("(config-version \"3.0.4\")\n(show-welcome-dialog no)\n".utf8).write(to: rc) }
+        if !fm.fileExists(atPath: rc.path) { try? Data("(prev-language \"C.UTF-8\")\n(config-version \"3.0.4\")\n(show-welcome-dialog no)\n".utf8).write(to: rc) }   // (without the language it was last asked in, GIMP asks them all again)
     }
 
     // MARK: taking one away
