@@ -46,7 +46,7 @@ struct LinuxAppPage: View {
                 .task(id: up) {
                     while up && !Task.isCancelled {
                         if let y = (try? await model.web.evaluateJavaScript("window.pocketTap||0")) as? Double, y != tapped { tapped = y }
-                        try? await Task.sleep(for: .milliseconds(400))
+                        await Pause.main(0.4)
                     }
                 }
         }
@@ -59,16 +59,16 @@ struct LinuxAppPage: View {
                     .modifier(PocketGlass(shape: Capsule(), tint: .green.opacity(0.55), fallback: AnyShapeStyle(Color.green.opacity(0.85))))
                     .padding(8)
                     .onTapGesture { hintShown = true }
-                    .task { try? await Task.sleep(for: .seconds(10)); hintShown = true }
+                    .task { await Pause.main(10); hintShown = true }
             }
         }
         .overlay(alignment: .bottom) { if closing != nil && slow { ending } }
         .task(id: closing) {                                       // (most end at once: said only when one takes longer)
             slow = false
             guard closing != nil else { return }
-            try? await Task.sleep(for: .seconds(2)); if Task.isCancelled { return }
+            await Pause.main(2); if Task.isCancelled { return }
             withAnimation { slow = true }
-            try? await Task.sleep(for: .seconds(25)); if !Task.isCancelled { stay() }
+            await Pause.main(25); if !Task.isCancelled { stay() }
         }
         .task(id: tries) { await watch() }
     }
@@ -107,16 +107,6 @@ struct LinuxAppPage: View {
         """
         let r = try? await web.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)
         if r as? Bool != true { Diagnostics.note("Alt-\(code) did not reach a Linux app") }
-    }
-
-    /// JWM keeps a program as large as its display, but one that sets its own size when it starts
-    /// (Mousepad) can stay small in it: maximized again, then.
-    @MainActor private func whole() async {
-        for _ in 0..<2 {                                           // (twice: JWM may believe that it is, and undo it first)
-            guard drawn, !Task.isCancelled, (try? await model.web.evaluateJavaScript("!!(window.pocketShort&&pocketShort())")) as? Bool == true else { return }
-            await Self.alt(model.web, 0xffc7, "F10")
-            try? await Task.sleep(for: .milliseconds(1500))
-        }
     }
 
     private var starting: some View {
@@ -178,7 +168,7 @@ struct LinuxAppPage: View {
     private func fit(_ size: CGSize) {
         guard size.width > 50, size.height > 50 else { return }
         let need = app?.smallest ?? CGSize(width: 390, height: 300)
-        let s = max(0.5, min(1, size.width / need.width, size.height / need.height))
+        let s = max(0.5, min(1, size.width / (need.width + 6), size.height / (need.height + 6)))   // (6: rounding; JWM leaves a window small that is one pixel wider than its display)
         if let p = app?.port {                                     // (pocket-x starts the display with this size: none to change while the program starts)
             try? Data("\(Int(size.width / s))x\(Int(size.height / s))".utf8).write(to: Self.step(p, Distro.debian.root).deletingPathExtension().appendingPathExtension("size"))
         }
@@ -186,14 +176,13 @@ struct LinuxAppPage: View {
         settling?.cancel()
         settling = Task { @MainActor in                            // (the keyboard's animation, then the program's own drawing)
             for wait in [400, 1200, 2500] {
-                try? await Task.sleep(for: .milliseconds(wait))
+                await Pause.main(Double(wait) / 1000)
                 if Task.isCancelled || !Self.holds { return }
                 let v = model.web.scrollView
                 if v.contentInset != .zero { v.contentInset = .zero }
                 if v.contentOffset != .zero { v.contentOffset = .zero }
                 _ = try? await model.web.evaluateJavaScript("window.pocketFit&&pocketFit();0")
             }
-            await whole()
         }
     }
 
@@ -232,8 +221,6 @@ struct LinuxAppPage: View {
                 if cold { OpeningTimes.learn(app?.id, Date().timeIntervalSince(began)) }
                 withAnimation { drawn = true }
                 opened()
-                try? await Task.sleep(for: .seconds(3))            // (its own layout first)
-                await whole()
                 return
             }
             if let p = app?.port {
@@ -243,7 +230,7 @@ struct LinuxAppPage: View {
             if let app, let s = store.service(app.id), s.exited, !stopped { step = "ended" }   // (ended without a word)
             if stopped { return }
             if Date().timeIntervalSince(began) > 90 { late = true }
-            try? await Task.sleep(for: .milliseconds(700))
+            await Pause.main(0.7)
         }
     }
 
@@ -265,15 +252,26 @@ struct LinuxAppPage: View {
       var t=document.createElement('canvas');t.width=t.height=24;var x=t.getContext('2d');x.drawImage(c,0,0,24,24);
       var d=x.getImageData(0,0,24,24).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;
       if(n<=30){since=0;return false;}if(n>230)return true;since=since||Date.now();return Date.now()-since>wait*1000;};   // (a small one: a splash goes again, a question stays)
-    window.pocketShort=function(){var c=canvas();if(!c||!c.height)return false;   // (nothing but black along the bottom)
-      var t=document.createElement('canvas');t.width=40;t.height=1;var x=t.getContext('2d');x.drawImage(c,0,c.height*0.93,c.width,4,0,0,40,1);
-      var d=x.getImageData(0,0,40,1).data;for(var i=0;i<160;i+=4)if(d[i]+d[i+1]+d[i+2]>24)return false;return true;};
     function send(type,key,code){var c=canvas();if(c)c.dispatchEvent(new KeyboardEvent(type,{key:key,code:code,bubbles:true,cancelable:true}));}
     window.pocketKey=function(key,code,ctrl){if(ctrl)send('keydown','Control','ControlLeft');
       send('keydown',key,code);if(code)send('keyup',key,code);if(ctrl)send('keyup','Control','ControlLeft');};
     window.pocketText=function(t){Array.from(t).forEach(function(ch){if(ch==='\\n')pocketKey('Enter','Enter',false);else pocketKey(ch,'',false);});};
     })();
     """
+}
+
+/// A wait that needs none of Swift's shared threads: those can all be taken (WebKit's Screen Time
+/// check holds one for each new page until it is answered), and then Task.sleep does not wake up
+/// (CI, 2026-12-22: "Opening…" stayed for minutes over a program that was there).
+enum Pause {
+    @MainActor static func main(_ seconds: Double) async {
+        await withCheckedContinuation { c in DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { c.resume() } }
+    }
+    /// Long work on a thread of its own, one at a time, instead of on the shared ones.
+    private static let files = DispatchQueue(label: "pocketdistro.files", qos: .userInitiated)
+    static func work<T: Sendable>(_ f: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in files.async { c.resume(with: Result { try f() }) } }
+    }
 }
 
 /// Seconds each Linux app took to open on this device.

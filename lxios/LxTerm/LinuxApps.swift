@@ -77,7 +77,7 @@ import UIKit
                 }
                 if Task.isCancelled { try? FileManager.default.removeItem(at: file); throw CancellationError() }
                 let root = d.root
-                try await Task.detached(priority: .userInitiated) { try LinuxAppStore.unpack(file, a, pid, into: root) }.value
+                try await Pause.work { try LinuxAppStore.unpack(file, a, pid, into: root) }
                 before += Double(a.size)
                 progress[id] = 0.92 * before / total
             }
@@ -129,9 +129,7 @@ import UIKit
         removing.insert(id)
         let root = d.root, set = gone, list = parts
         Task {
-            let e = await Task.detached(priority: .userInitiated) { () -> String? in
-                do { try LinuxAppStore.takeAway(set, list, root); return nil } catch { return error.localizedDescription }
-            }.value
+            let e: String? = await { do { try await Pause.work { try LinuxAppStore.takeAway(set, list, root) }; return nil } catch { return error.localizedDescription } }()
             if let e { failure = e }
             removing.remove(id)
             ProgramManager.shared.changed()

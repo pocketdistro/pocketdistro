@@ -946,7 +946,7 @@ struct Launcher: Identifiable {
         linuxApp(3, "writer", "LibreOffice Writer", "doc.text", "libreoffice-writer libreoffice-gtk3", "/usr/bin/libreoffice --writer").needs(390, 300),
         linuxApp(4, "gimp", "GIMP", "paintbrush", "gimp", "/usr/bin/gimp").needs(540, 420),
         linuxApp(5, "sqlitebrowser", "DB Browser for SQLite", "cylinder.split.1x2", "sqlitebrowser", "sqlitebrowser").needs(636, 716),   // (Qt: opens since the futex WAKE_OP fix)
-        linuxApp(6, "mousepad", "Mousepad", "note.text", "mousepad", "mousepad").needs(390, 300),
+        linuxApp(6, "mousepad", "Mousepad", "note.text", "mousepad", "mousepad").needs(461, 300),
         linuxApp(7, "geany", "Geany", "curlybraces.square", "geany", "geany").needs(482, 300),
         linuxApp(8, "meld", "Meld", "rectangle.split.2x1", "meld", "meld").needs(474, 406),
         linuxApp(9, "qalculate", "Qalculate!", "function", "qalculate-gtk", "qalculate-gtk").needs(788, 520),

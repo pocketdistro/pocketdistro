@@ -17,15 +17,15 @@ import WebKit
                 say("round \(round)")
                 var open = (0..<3).map { _ in Session(distro: d) }
                 for s in open { s.start() }
-                try? await Task.sleep(for: .milliseconds(1200))
+                await Pause.main(1.2)
                 let noise = "for i in 1 2 3; do (while :; do printf '\\033]0;x\\007%s\\n' aaaaaaaaaaaaaaaaaaaaaaaa; done) & done; wait\r"
                 for s in open { s.sendKeys(Array(noise.utf8)) }
-                try? await Task.sleep(for: .milliseconds(1200))
+                await Pause.main(1.2)
                 for s in open { s.close(); gone.append(Gone(session: s)) }
                 open = []
-                try? await Task.sleep(for: .milliseconds(300))
+                await Pause.main(0.3)
             }
-            try? await Task.sleep(for: .seconds(2))
+            await Pause.main(2)
             say("done: \(gone.count) closed, \(gone.filter { $0.session == nil }.count) freed")
         }
     }
@@ -42,18 +42,18 @@ import WebKit
         let part = Int(what)
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         Task { @MainActor in                                       // (CI looks at what holds the main thread when this stops)
-            while !Task.isCancelled { try? Data("\(Date())".utf8).write(to: docs.appendingPathComponent("beat.txt")); try? await Task.sleep(for: .seconds(1)) }
+            while !Task.isCancelled { try? Data("\(Date())".utf8).write(to: docs.appendingPathComponent("beat.txt")); await Pause.main(1) }
         }
         let ack = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shots.txt")
         var looks = 0
         @MainActor func look(_ name: String) async {               // (CI answers with how many pictures it has taken)
             looks += 1; say("look \(name)")
-            for _ in 0..<40 { if (Int(((try? String(contentsOf: ack, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0) >= looks { return }; try? await Task.sleep(for: .milliseconds(500)) }
+            for _ in 0..<40 { if (Int(((try? String(contentsOf: ack, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0) >= looks { return }; await Pause.main(0.5) }
         }
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         @MainActor func why(_ l: Launcher) async {                 // (it did not open)
             await look("\(l.short)-failed")
-            let c = cpu(); try? await Task.sleep(for: .seconds(3))
+            let c = cpu(); await Pause.main(3)
             say("  busy \(Int((cpu() - c) / 3 * 100))%")
             say("  " + Headless.plain(store.service(l.id)?.tail(1500) ?? "no terminal").replacingOccurrences(of: "\n", with: "\n  "))
             let n = (l.port ?? 7000) - 7000
@@ -64,7 +64,7 @@ import WebKit
         func check(_ ok: Bool, _ s: String) { say((ok ? "PASS " : "FAIL ") + s) }
         @MainActor func until(_ secs: Double, _ f: () -> Bool) async -> Double? {
             let t = Date()
-            while Date().timeIntervalSince(t) < secs { if f() { return Date().timeIntervalSince(t) }; try? await Task.sleep(for: .milliseconds(300)) }
+            while Date().timeIntervalSince(t) < secs { if f() { return Date().timeIntervalSince(t) }; await Pause.main(0.3) }
             return nil
         }
         if part == 0 {
@@ -90,12 +90,12 @@ import WebKit
                 desk.launch(l, store); await look("0-starting")
                 let up = await until(60) { Ports.shared.list.contains { $0.port == 8090 } }
                 check(up != nil && store.sessions.count == n, "a server with a page is up and is not a tab")
-                try? await Task.sleep(for: .seconds(3)); await look("0-page")
+                await Pause.main(3); await look("0-page")
                 for w in desk.windows where Desktop.webProgram(w.kind) != nil { desk.close(w.id) }
                 store.endService("filebrowser")
                 check(await until(15) { !Ports.shared.list.contains { $0.port == 8090 } } != nil, "and stops")
             }
-            NotificationCenter.default.post(name: .lxTour, object: "programs"); try? await Task.sleep(for: .seconds(3))
+            NotificationCenter.default.post(name: .lxTour, object: "programs"); await Pause.main(3)
             await look("0-programs"); NotificationCenter.default.post(name: .lxCloseSheets, object: nil)
         }
         let mine = part.map { n in Launcher.linuxApps.enumerated().filter { $0.offset % 3 == n }.map(\.element) } ?? what.split(separator: ",").compactMap { s in Launcher.linuxApps.first { $0.short == s } }
@@ -108,23 +108,23 @@ import WebKit
                 continue
             }
             check(store.services.filter { $0.service == l.id }.count == 1, "\(l.name): two taps, one start")
-            try? await Task.sleep(for: .seconds(4)); await look("\(l.short)-1")
+            await Pause.main(4); await look("\(l.short)-1")
             let k = desk.keyboard(w)
-            k.toggle(); try? await Task.sleep(for: .seconds(2)); k.insertText("12"); try? await Task.sleep(for: .seconds(3))
+            k.toggle(); await Pause.main(2); k.insertText("12"); await Pause.main(3)
             await look("\(l.short)-2-keyboard")
-            k.toggle(); try? await Task.sleep(for: .seconds(4))
+            k.toggle(); await Pause.main(4)
             let js = "(function(){var c=document.querySelector('#noVNC_container canvas'),b=document.getElementById('noVNC_container').getBoundingClientRect();return Math.abs(c.width-b.width)<3&&Math.abs(c.height-b.height)<3&&scrollY===0})()"
             check((try? await desk.page(w).web.evaluateJavaScript(js)) as? Bool == true, "\(l.name): fills its window after the keyboard")
             let low = "(function(){var c=document.querySelector('#noVNC_container canvas'),t=document.createElement('canvas');t.width=20;t.height=1;var x=t.getContext('2d');x.drawImage(c,0,c.height*0.9,c.width,4,0,0,20,1);var d=x.getImageData(0,0,20,1).data,n=0;for(var i=0;i<80;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;return n>8})()"
             let t = Date(); var full = false; say("  \(Date())")
-            while !full, Date().timeIntervalSince(t) < 20 { full = (try? await desk.page(w).web.evaluateJavaScript(low)) as? Bool == true; try? await Task.sleep(for: .milliseconds(400)) }
+            while !full, Date().timeIntervalSince(t) < 20 { full = (try? await desk.page(w).web.evaluateJavaScript(low)) as? Bool == true; await Pause.main(0.4) }
             say("  \(l.name) is as tall as its window again \(full ? "after \(Int(Date().timeIntervalSince(t)) + 4) s" : "NOT")")
             await look("\(l.short)-3-after")
             desk.close(w.id)
             if let s = await until(12, { window(l) == nil }) { say("PASS \(l.name): closed by itself after \(Int(s)) s") }
             else { say("ASKS \(l.name): still open after 12 s"); await look("\(l.short)-4-asks"); desk.close(w.id, force: true) }
             check(await until(10) { !Ports.shared.list.contains { $0.port == l.port } } != nil && store.service(l.id) == nil, "\(l.name): nothing of it runs any more, \(Diagnostics.footprintMB()) MB")
-            let c = cpu(); try? await Task.sleep(for: .seconds(2)); say("  busy after closing: \(Int((cpu() - c) / 2 * 100))%")
+            let c = cpu(); await Pause.main(2); say("  busy after closing: \(Int((cpu() - c) / 2 * 100))%")
             desk.launch(l, store); await drawn([l], 240)           // (again)
             if desk.opening.contains(l.port ?? 0) { await why(l) }
             for w in desk.windows where Desktop.linuxApp(w.kind) != nil { desk.close(w.id, force: true) }
@@ -164,18 +164,18 @@ import WebKit
             for l in ls {
                 while Date().timeIntervalSince(t) < Double(secs) {
                     if let w = window(l), let p = l.port, !desk.opening.contains(p) { _ = w; break }
-                    try? await Task.sleep(for: .milliseconds(500))
+                    await Pause.main(0.5)
                 }
                 let ok = window(l) != nil && !desk.opening.contains(l.port ?? 0)
                 say("\(ok ? "PASS" : "FAIL") \(l.name) \(ok ? "drawn" : "not drawn") after \(Int(Date().timeIntervalSince(t))) s, step \(step(l)), \(Diagnostics.footprintMB()) MB")
             }
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
+            await Pause.main(4)
             if ProcessInfo.processInfo.arguments.contains("-two") {
                 desk.launch(app("qalculate"), store); desk.launch(app("pcmanfm"), store)
                 await drawn([app("qalculate"), app("pcmanfm")], 200)
-                say("look two"); try? await Task.sleep(for: .seconds(5))
+                say("look two"); await Pause.main(5)
                 say("done"); return
             }
             if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-tour"), i + 1 < ProcessInfo.processInfo.arguments.count {
@@ -193,13 +193,13 @@ import WebKit
                 let m = (try? await web.evaluateJavaScript(js)) as? String ?? "no answer"
                 let v = web.scrollView
                 say("\(tag): \(m) view \(v.bounds.size) offset \(v.contentOffset) inset \(v.adjustedContentInset)")
-                say("look \(tag)"); try? await Task.sleep(for: .seconds(4))
+                say("look \(tag)"); await Pause.main(4)
             }
             await measure("0-open")
             let k = desk.keyboard(w)
-            for i in 1...4 { k.toggle(); try? await Task.sleep(for: .seconds(5)); await measure("\(i)-\(i % 2 == 1 ? "keyboard" : "closed")") }
-            for _ in 1...4 { k.toggle(); try? await Task.sleep(for: .milliseconds(700)) }
-            try? await Task.sleep(for: .seconds(5)); await measure("5-quick")
+            for i in 1...4 { k.toggle(); await Pause.main(5); await measure("\(i)-\(i % 2 == 1 ? "keyboard" : "closed")") }
+            for _ in 1...4 { k.toggle(); await Pause.main(0.7) }
+            await Pause.main(5); await measure("5-quick")
             say("done")
         }
     }
