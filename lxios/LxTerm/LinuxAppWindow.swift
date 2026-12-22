@@ -69,16 +69,27 @@ struct LinuxAppPage: View {
     }
 
     /// Asks the program in front to close, as Alt-F4 does on a computer (JWM: pocket-x's jwmrc).
-    static func quit(_ web: WKWebView) {
+    static func quit(_ web: WKWebView) { Task { await alt(web, 0xffc1, "F4") } }
+
+    /// A key with Alt held, for JWM.
+    @MainActor private static func alt(_ web: WKWebView, _ sym: Int, _ code: String) async {
         let js = """
         const m = await import('/app/ui.js'), r = m.default.rfb;
         if (!r) return false;
-        for (const [k, c, d] of [[0xffe9, 'AltLeft', true], [0xffc1, 'F4', true], [0xffc1, 'F4', false], [0xffe9, 'AltLeft', false]]) r.sendKey(k, c, d);
+        for (const [k, c, d] of [[0xffe9, 'AltLeft', true], [\(sym), '\(code)', true], [\(sym), '\(code)', false], [0xffe9, 'AltLeft', false]]) r.sendKey(k, c, d);
         return true;
         """
-        web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in
-            if case .success(let v) = r, v as? Bool == true { return }
-            Diagnostics.note("asking a Linux app to close failed: \(r)")
+        let r = try? await web.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)
+        if r as? Bool != true { Diagnostics.note("Alt-\(code) did not reach a Linux app") }
+    }
+
+    /// JWM keeps a program as large as its display, but one that sets its own size when it starts
+    /// (Mousepad) can stay small in it: maximized again, then.
+    @MainActor private func whole() async {
+        for _ in 0..<2 {                                           // (twice: JWM may believe that it is, and undo it first)
+            guard drawn, !Task.isCancelled, (try? await model.web.evaluateJavaScript("!!(window.pocketShort&&pocketShort())")) as? Bool == true else { return }
+            await Self.alt(model.web, 0xffc7, "F10")
+            try? await Task.sleep(for: .milliseconds(1500))
         }
     }
 
@@ -153,6 +164,7 @@ struct LinuxAppPage: View {
                 if v.contentOffset != .zero { v.contentOffset = .zero }
                 _ = try? await model.web.evaluateJavaScript("window.pocketFit&&pocketFit();0")
             }
+            await whole()
         }
     }
 
@@ -191,6 +203,8 @@ struct LinuxAppPage: View {
                 if cold { OpeningTimes.learn(app?.id, Date().timeIntervalSince(began)) }
                 withAnimation { drawn = true }
                 opened()
+                try? await Task.sleep(for: .seconds(3))            // (its own layout first)
+                await whole()
                 return
             }
             if let p = app?.port {
@@ -221,6 +235,9 @@ struct LinuxAppPage: View {
       var t=document.createElement('canvas');t.width=t.height=24;var x=t.getContext('2d');x.drawImage(c,0,0,24,24);
       var d=x.getImageData(0,0,24,24).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;
       if(n<=30){since=0;return false;}if(n>230)return true;since=since||Date.now();return Date.now()-since>wait*1000;};   // (a small one: a splash goes again, a question stays)
+    window.pocketShort=function(){var c=canvas();if(!c||!c.height)return false;   // (nothing but black along the bottom)
+      var t=document.createElement('canvas');t.width=40;t.height=1;var x=t.getContext('2d');x.drawImage(c,0,c.height*0.93,c.width,4,0,0,40,1);
+      var d=x.getImageData(0,0,40,1).data;for(var i=0;i<160;i+=4)if(d[i]+d[i+1]+d[i+2]>24)return false;return true;};
     function send(type,key,code){var c=canvas();if(c)c.dispatchEvent(new KeyboardEvent(type,{key:key,code:code,bubbles:true,cancelable:true}));}
     window.pocketKey=function(key,code,ctrl){if(ctrl)send('keydown','Control','ControlLeft');
       send('keydown',key,code);if(code)send('keyup',key,code);if(ctrl)send('keyup','Control','ControlLeft');};
