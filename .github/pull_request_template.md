@@ -4,8 +4,9 @@
 
 ## Tested on
 
-<!-- Device and iOS version, with a short recording or screenshots. Engine work: measurements
-     and how to repeat them. Please also say what you did not test. -->
+<!-- Device and iOS version. A short recording or screenshots if the change can be seen; if not,
+     how to reproduce the problem and what happens before and after (a log, measurements, a test).
+     Please also say what you did not test. -->
 
 - [ ] I agree to the contributor terms in `CONTRIBUTING.md` (GPL-3.0-or-later, plus the
       license to the maintainers for official builds in app stores).
