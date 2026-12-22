@@ -1299,7 +1299,7 @@ struct DesktopWeb: UIViewRepresentable {
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
             if (e as NSError).code == NSURLErrorCancelled { return }
             if retry, let u = (e as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL {
-                Task { @MainActor [weak model] in await Pause.main(1); model?.load(u) }
+                Pause.after(1) { [weak model] in model?.load(u) }
                 return
             }
             Task { @MainActor in model.failed = e.localizedDescription }

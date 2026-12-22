@@ -194,7 +194,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// Keys typed once the shell is up (Shortcuts).
     func typeWhenStarted(_ s: String) {
         if handle != nil || webRunning {
-            Task { @MainActor [weak self] in await Pause.main(0.8); self?.sendKeys(Array(s.utf8)) }
+            Pause.after(0.8) { [weak self] in self?.sendKeys(Array(s.utf8)) }
         } else { typeAfterStart = s }
     }
 
@@ -207,7 +207,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         defer {
             if let t = typeAfterStart, handle != nil || webRunning {
                 typeAfterStart = nil
-                Task { @MainActor [weak self] in await Pause.main(1.2); self?.sendKeys(Array(t.utf8)) }
+                Pause.after(1.2) { [weak self] in self?.sendKeys(Array(t.utf8)) }
             }
         }
         guard handle == nil, !webRunning else { return }

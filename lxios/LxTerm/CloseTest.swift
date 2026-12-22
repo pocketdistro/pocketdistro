@@ -43,7 +43,7 @@ import WebKit
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         var ticks = 0
         // Each way to go on, asked every second while its last one was answered: which ones stand still in a stall?
-        var asked: [String: Date] = [:], told = Set<String>(), opening = Set<Int>()
+        var asked: [String: Date] = [:], told = Set<String>(), opening = Set<Int>(), steps = ""
         func back(_ n: String) {
             if let d = asked.removeValue(forKey: n), told.remove(n) != nil { say(String(format: "  LATE: %@ after %.0f s", n, Date().timeIntervalSince(d))) }
         }
@@ -56,6 +56,12 @@ import WebKit
             MainActor.assumeIsolated {
                 ticks += 1
                 if desk.opening != opening { opening = desk.opening; say("  \(Date()) opening now: \(opening.sorted())") }
+                for w in desk.windows {                            // (each step of an opening, when it came)
+                    guard let l = Desktop.linuxApp(w.kind), let p = l.port else { continue }
+                    let m = desk.page(w), up = Ports.shared.list.map(\.port)
+                    let s = "\(l.short): \((try? String(contentsOf: LinuxAppPage.step(p, Distro.debian.root), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "no step"), display \(up.contains(p - 1100)), page's server \(up.contains(p)), page \(m.web.isLoading ? "loading" : "still") \(Int(m.web.estimatedProgress * 100))% \(m.web.url == nil ? "nothing" : "there")"
+                    if s != steps { steps = s; say("  \(Date()) \(s)") }
+                }
                 probe("run loop block") { RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { back("run loop block") } } }
                 probe("main queue") { DispatchQueue.main.async { back("main queue") } }
                 probe("main actor task") { Task { @MainActor in back("main actor task") } }
