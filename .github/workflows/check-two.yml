@@ -1,0 +1,29 @@
+name: Check two apps
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/check-two.py', '.github/workflows/check-two.yml']
+jobs:
+  two:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04-arm]
+        what: [together, killed]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          R="$RUNNER_TEMP/root"; mkdir -p build arc "$R"
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile); [ "$(uname)" = Darwin ] && D="-std=gnu11 -D_DARWIN_C_SOURCE" || D=-std=c11
+          cc -O2 -g $D -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread 2>cc.txt &
+          gh run download $(gh run list -R ${{ github.repository }} --workflow desktop-preview.yml --status success --limit 1 --json databaseId -q '.[0].databaseId') -R ${{ github.repository }} -n rootfs &
+          for a in x-base qalculate pcmanfm; do curl -sfL -o arc/$a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/$a.tar.gz & done; wait
+          [ -x build/lxrun ] || { grep error: cc.txt; exit 1; }
+          for f in rootfs-debian.tar.gz arc/x-base.tar.gz arc/qalculate.tar.gz arc/pcmanfm.tar.gz; do tar -xzf $f -C "$R" 2>/dev/null || echo "tar: $f"; done
+          ulimit -n 8192; python3 -u tools/check-two.py "$R" build/lxrun arc ${{ matrix.what }} 2>&1 | tee two.txt; exit ${PIPESTATUS[0]}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "two-${{ matrix.os }}-${{ matrix.what }}", path: two.txt }
