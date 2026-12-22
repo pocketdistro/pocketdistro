@@ -1,0 +1,30 @@
+# The pinned Claude Code (programs.json): its tables built as testflight.yml does, its start
+# timed with and without them, then used on a terminal. Run when its version is raised.
+name: Claude Code tables
+on:
+  push:
+    branches: [claude-tables]
+  workflow_dispatch:
+jobs:
+  tables:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: root
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null
+      - if: steps.root.outputs.cache-hit != 'true'
+        run: sh scripts/make-roots.sh
+      - name: Tables, and the start with and without them
+        run: |
+          mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          sudo sh tools/aot-build-programs.sh "$RUNNER_TEMP/deb" aot-programs
+      - name: Used on a terminal
+        run: |
+          mkdir -p "$RUNNER_TEMP/deb2" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb2"
+          sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb2/etc/resolv.conf"
+          sudo python3 tools/test-programs.py "$RUNNER_TEMP/deb2" build/lxrun-aot claude
