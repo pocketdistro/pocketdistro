@@ -37,7 +37,7 @@ class API(http.server.BaseHTTPRequestHandler):
 threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8766), API).serve_forever, daemon=True).start()
 
 t0 = time.time()
-q = subprocess.Popen([LX, ROOT, "stty raw -echo; printf '\\nPOCKET-READY\\n'; cd /root; exec /opt/codex/bin/codex app-server 2>/tmp/pocket-codex.log"],
+q = subprocess.Popen([LX, '-t', '-e', 'HOME=/root', '-C', '/root', ROOT, '/bin/bash', '-lc', "stty raw -echo; printf '\\nPOCKET-READY\\n'; cd /root; exec /opt/codex/bin/codex app-server 2>/tmp/pocket-codex.log"],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open("lxrun-err.txt", "w"))
 m = q.stdout.fileno()
 got, buf, ready = [], b"", threading.Event()
@@ -62,10 +62,7 @@ def read():
                 a = d["params"].get("availableDecisions"); say("ASKED", d["method"], "offers", a); send({"id": d["id"], "result": {"decision": "accept"}})
 threading.Thread(target=read, daemon=True).start()
 ready.wait(8); time.sleep(0.3); say('alive' if q.poll() is None else f'ENDED {q.returncode}', buf[:300])
-if q.poll() is not None:
-    e = subprocess.run([LX, ROOT, 'echo hi; ls /'], stdin=subprocess.PIPE, capture_output=True, text=True, timeout=20); print("plain:", e.returncode, e.stdout[:300], e.stderr[:300])
-    r = subprocess.Popen([LX, ROOT, 'echo hi; stty raw -echo; echo two; /opt/codex/bin/codex --version; echo end $?; sleep 1'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    time.sleep(6); r.kill(); print("steps:", r.stdout.read()[:800]); print("files:", os.path.exists(ROOT + '/opt/codex/bin/codex'), open(ROOT + '/tmp/pocket-codex.log').read()[:500] if os.path.exists(ROOT + '/tmp/pocket-codex.log') else 'no log'); os._exit(1)
+if q.poll() is not None: os._exit(1)
 def ask(i, method, params, t=40):
     send({"id": i, "method": method, "params": params}); s = time.time()
     while time.time() - s < t:

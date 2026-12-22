@@ -2,7 +2,7 @@ name: Check chat and keys
 on:
   push:
     branches: [speed-measure]
-    paths: ['tools/check-*.py', 'tools/chat-pipe*', '.github/workflows/check-chat.yml']
+    paths: ['tools/check-*.py', '.github/workflows/check-chat.yml']
 jobs:
   codex:
     runs-on: ubuntu-24.04-arm
@@ -15,12 +15,10 @@ jobs:
           key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
       - run: |
           CORE=$(sed -n 's/^CORE *:= //p' Makefile); mkdir -p build "$RUNNER_TEMP/deb"
-          for f in engine.c engine.h untar.c untar.h; do curl -sfL -o lxios/LxTerm/$f "https://raw.githubusercontent.com/${{ github.repository }}/desktop/lxios/LxTerm/$f"; done
-          cc -O2 -g -std=gnu11 -w -include tools/chat-pipe-res.h -Icore -c -o build/engine.o lxios/LxTerm/engine.c
-          cc -O2 -g -std=c11 -Wno-all -Icore -o build/chat-pipe tools/chat-pipe.c build/engine.o lxios/LxTerm/untar.c $CORE -lm -lpthread -lz -lresolv &
+          cc -O2 -g -std=c11 -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread &
           sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb" & wait
           sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"
-          sudo timeout -k 5 240 python3 -u tools/check-codex.py "$RUNNER_TEMP/deb" build/chat-pipe 2>&1 | tee codex.txt
+          sudo timeout -k 5 240 python3 -u tools/check-codex.py "$RUNNER_TEMP/deb" build/lxrun 2>&1 | tee codex.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: codex, path: "codex.txt\nlxrun-err.txt" }
