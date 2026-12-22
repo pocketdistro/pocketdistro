@@ -2,7 +2,7 @@ name: Check chat and keys
 on:
   push:
     branches: [speed-measure]
-    paths: ['tools/check-*.py', '.github/workflows/check-chat.yml']
+    paths: ['tools/check-*.py', 'tools/chat-pipe*', '.github/workflows/check-chat.yml']
 jobs:
   codex:
     runs-on: ubuntu-24.04-arm
@@ -16,7 +16,7 @@ jobs:
       - run: |
           CORE=$(sed -n 's/^CORE *:= //p' Makefile); mkdir -p build "$RUNNER_TEMP/deb"
           for f in engine.c engine.h untar.c untar.h; do curl -sfL -o lxios/LxTerm/$f "https://raw.githubusercontent.com/${{ github.repository }}/desktop/lxios/LxTerm/$f"; done
-          cc -O2 -g -std=gnu11 -w -Icore -o build/chat-pipe tools/chat-pipe.c lxios/LxTerm/engine.c lxios/LxTerm/untar.c $CORE -lm -lpthread -lz -lresolv &
+          cc -O2 -g -std=gnu11 -w -include tools/chat-pipe-res.h -Icore -o build/chat-pipe tools/chat-pipe.c lxios/LxTerm/engine.c lxios/LxTerm/untar.c $CORE -lm -lpthread -lz -lresolv &
           sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb" & wait
           sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"
           sudo timeout -k 5 240 python3 -u tools/check-codex.py "$RUNNER_TEMP/deb" build/chat-pipe 2>&1 | tee codex.txt
