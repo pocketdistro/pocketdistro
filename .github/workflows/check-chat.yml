@@ -18,6 +18,7 @@ jobs:
           cc -O2 -g -std=c11 -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread &
           sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb" & wait
           sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"
+          python3 tests/linux/seqpacket.py
           sudo timeout -k 5 240 python3 -u tools/check-codex.py "$RUNNER_TEMP/deb" build/lxrun 2>&1 | tee codex.txt
       - if: always()
         uses: actions/upload-artifact@v4
@@ -39,12 +40,15 @@ jobs:
           cc -O2 -g -std=gnu11 -D_DARWIN_C_SOURCE -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread 2>cc.txt || { grep error: cc.txt; exit 1; }
           tar -xzf rootfs-debian.tar.gz -C "$R" || true
           cp /etc/resolv.conf "$R/etc/resolv.conf"
-          ulimit -n 8192; python3 -u tools/check-codex.py "$R" build/lxrun > codex.txt 2>&1 & P=$!
+          ulimit -n 8192; cp tests/linux/seqpacket.py "$R/tmp/"
+          build/lxrun -e HOME=/root "$R" /usr/bin/python3 /tmp/seqpacket.py < /dev/null 2>&1 | tee seqpacket.txt & S=$!
+          (sleep 50; kill $S) 2>/dev/null & wait $S
+          python3 -u tools/check-codex.py "$R" build/lxrun > codex.txt 2>&1 & P=$!
           (sleep 200; kill $P) & wait $P; tail -c 6000 codex.txt
         env: { GH_TOKEN: "${{ github.token }}" }
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: codex-mac, path: "codex.txt\nlxrun-err.txt" }
+        with: { name: codex-mac, path: "codex.txt\nseqpacket.txt\nlxrun-err.txt" }
   keys:
     if: contains(github.event.head_commit.message, 'keys')
     runs-on: ubuntu-24.04-arm
