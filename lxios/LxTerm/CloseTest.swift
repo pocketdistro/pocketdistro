@@ -41,8 +41,19 @@ import WebKit
         let desk = Desktop.shared
         let part = Int(what)
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        var ticks = 0
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in ticks += 1 }
         Task { @MainActor in                                       // (CI looks at what holds the main thread when this stops)
-            while !Task.isCancelled { try? Data("\(Date())".utf8).write(to: docs.appendingPathComponent("beat.txt")); await Pause.main(1) }
+            while !Task.isCancelled {
+                do { try Data("\(Date())".utf8).write(to: docs.appendingPathComponent("beat.txt")) } catch { say("  LATE: beat.txt: \(error)") }
+                let t0 = Date(); var fired = t0
+                await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                    RunLoop.main.add(Timer(timeInterval: 1, repeats: false) { _ in fired = Date(); c.resume() }, forMode: .common)
+                }
+                let a = fired.timeIntervalSince(t0), b = Date().timeIntervalSince(fired)
+                if a + b > 4 { say(String(format: "  LATE: a 1 s timer fired after %.1f s, its task went on %.1f s later, a repeating timer fired %d times", a, b, ticks)) }
+                ticks = 0
+            }
         }
         let ack = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shots.txt")
         var looks = 0
