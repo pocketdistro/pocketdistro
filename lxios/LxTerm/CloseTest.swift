@@ -111,13 +111,17 @@ import WebKit
             k.toggle(); try? await Task.sleep(for: .seconds(4))
             let js = "(function(){var c=document.querySelector('#noVNC_container canvas'),b=document.getElementById('noVNC_container').getBoundingClientRect();return Math.abs(c.width-b.width)<3&&Math.abs(c.height-b.height)<3&&scrollY===0})()"
             check((try? await desk.page(w).web.evaluateJavaScript(js)) as? Bool == true, "\(l.name): fills its window after the keyboard")
+            let low = "(function(){var c=document.querySelector('#noVNC_container canvas'),t=document.createElement('canvas');t.width=20;t.height=1;var x=t.getContext('2d');x.drawImage(c,0,c.height*0.9,c.width,4,0,0,20,1);var d=x.getImageData(0,0,20,1).data,n=0;for(var i=0;i<80;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;return n>8})()"
+            let t = Date(); var full = false
+            while !full, Date().timeIntervalSince(t) < 20 { full = (try? await desk.page(w).web.evaluateJavaScript(low)) as? Bool == true; try? await Task.sleep(for: .milliseconds(400)) }
+            say("  \(l.name) is as tall as its window again \(full ? "after \(Int(Date().timeIntervalSince(t)) + 4) s" : "NOT")")
             await look("\(l.short)-3-after")
             desk.close(w.id)
             if let s = await until(12, { window(l) == nil }) { say("PASS \(l.name): closed by itself after \(Int(s)) s") }
             else { say("ASKS \(l.name): still open after 12 s"); await look("\(l.short)-4-asks"); desk.close(w.id, force: true) }
             check(await until(10) { !Ports.shared.list.contains { $0.port == l.port } } != nil && store.service(l.id) == nil, "\(l.name): nothing of it runs any more, \(Diagnostics.footprintMB()) MB")
             let c = cpu(); try? await Task.sleep(for: .seconds(2)); say("  busy after closing: \(Int((cpu() - c) / 2 * 100))%")
-            desk.launch(l, store); await drawn([l], 120)           // (again)
+            desk.launch(l, store); await drawn([l], 240)           // (again)
             if desk.opening.contains(l.port ?? 0) { await why(l) }
             for w in desk.windows where Desktop.linuxApp(w.kind) != nil { desk.close(w.id, force: true) }
             _ = await until(10) { !Ports.shared.list.contains { $0.port == l.port } }

@@ -428,12 +428,12 @@ final class Desktop: ObservableObject {
         }
         guard let port = l.port else { launchInTerminal(l, store); return }
         let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
+        webPorts.insert(port)
         if !again, store.serving(l.id) || Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
         if l.isLinuxApp, !l.linuxAppInstalled, apps.ready(l.short) {   // its ready-made archive first (a minute or two)
             Task { @MainActor in if await apps.install(l.short), l.linuxAppInstalled { self.launch(l, store) } }
             return
         }
-        webPorts.insert(port)
         if l.isLinuxApp {
             opening.insert(port)
             try? FileManager.default.removeItem(at: LinuxAppPage.step(port, d.root))
