@@ -14,6 +14,7 @@ final class KeyBar: UIInputView {
     let layout: Layout
     private weak var session: Session?
     private let ctrlButton = UIButton(type: .system)
+    private weak var pasteKey: UIButton?
 
     private let toolbarHeight: CGFloat
 
@@ -109,7 +110,11 @@ final class KeyBar: UIInputView {
         paste.configuration = pc
         paste.accessibilityLabel = String(localized: "Paste")
         paste.accessibilityHint = String(localized: "Touch and hold for selection and copy options.")
-        paste.addAction(UIAction { [weak session] _ in session?.view.paste(nil) }, for: .primaryActionTriggered)
+        pasteKey = paste
+        paste.addAction(UIAction { [weak session] _ in
+            guard let v = session?.view else { return }
+            if v.selectionActive { v.copy(nil); UINotificationFeedbackGenerator().notificationOccurred(.success) } else { v.paste(nil) }
+        }, for: .primaryActionTriggered)
         paste.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak session] completion in
             guard let view = session?.view else { completion([]); return }
             completion([
@@ -119,6 +124,7 @@ final class KeyBar: UIInputView {
         }])
         paste.translatesAutoresizingMaskIntoConstraints = false
         addSubview(paste)
+        if session.view.selectionActive { setCopy(true) }
         NSLayoutConstraint.activate([
             paste.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             paste.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),
@@ -163,6 +169,16 @@ final class KeyBar: UIInputView {
         guard let s = session else { return }
         s.ctrlArmed.toggle()
         updateCtrl()
+    }
+
+    /// While text is selected the Paste key copies it.
+    func setCopy(_ on: Bool) {
+        guard let key = pasteKey, var cfg = key.configuration else { return }
+        cfg.image = UIImage(systemName: on ? "doc.on.doc" : "doc.on.clipboard")
+        cfg.baseBackgroundColor = on ? .tintColor : nil
+        cfg.baseForegroundColor = on ? .white : nil
+        key.configuration = cfg
+        key.accessibilityLabel = on ? String(localized: "Copy") : String(localized: "Paste")
     }
 
     func updateCtrl() {

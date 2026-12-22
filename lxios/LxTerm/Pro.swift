@@ -127,7 +127,7 @@ struct ProView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         feature("macwindow.on.rectangle", "Windows you move and resize", "Shells, files and pages side by side, with a taskbar and a start menu.")
                         feature("chevron.left.forwardslash.chevron.right", "VS Code", "The real VS Code editor in a window, with Claude Code in its terminal.")
-                        feature("paintbrush", "Linux programs with windows", "LibreOffice Writer, GIMP, Gnumeric, Thonny and more, ready-made: downloaded once, each in a window of its own.")
+                        feature("paintbrush", "Linux programs with windows", "LibreOffice Writer, Gnumeric, Thonny and more, ready-made: downloaded once, each in a window of its own.")
                         feature("bubble.left.and.text.bubble.right", "Codex as a chat", "Talk to Codex in a window made for touch: its changes, its commands and its questions with buttons. With your own OpenAI account.")
                         feature("folder", "Files", "Browse your Linux home folder and edit text files in a window.")
                         feature("display", "On a monitor", "Plug in a monitor, keyboard and mouse and work like on a computer.")

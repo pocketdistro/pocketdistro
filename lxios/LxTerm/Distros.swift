@@ -102,8 +102,7 @@ struct Distro: Identifiable, Hashable {
         let image: String
         if builtIn {                                               // Debian again, from the app
             guard let tarball = Bundle.main.path(forResource: "rootfs-debian", ofType: "tar.gz") else { throw Failure.unpack("rootfs-debian.tar.gz") }
-            var files: UInt = 0
-            if let err = lx_unpack(tarball, tmpRoot.path, &files, nil, nil) { throw Failure.unpack(String(cString: err)) }
+            if let err = Archives.untar(tarball, tmpRoot.path, { progress(0.95 * $0) }) { throw Failure.unpack(err) }
             image = "debian (included in the app)\n"
         } else if repo == "archlinuxarm" {                          // its own repositories (Pacstrap.swift)
             try await Pacstrap.install(into: tmpRoot, progress: progress)
@@ -117,11 +116,11 @@ struct Distro: Identifiable, Hashable {
             for layer in manifest.layers {
                 guard layer.mediaType.hasSuffix("gzip") else { throw Failure.format(layer.mediaType) }
                 let base = done
-                let file = try await reg.blob(layer.digest) { got in progress(0.9 * Double(base + got) / Double(total)) }
+                let file = try await reg.blob(layer.digest) { got in progress(0.95 * (Double(base) + 0.7 * Double(got)) / Double(total)) }
                 defer { try? fm.removeItem(at: file) }
                 guard try Distro.sha256(file) == layer.digest else { throw Failure.digest(String(layer.digest.prefix(19))) }
+                try Distro.unpack(file, into: tmpRoot) { f in progress(0.95 * (Double(base) + (0.7 + 0.3 * f) * Double(layer.size)) / Double(total)) }
                 done += layer.size
-                try Distro.unpack(file, into: tmpRoot)
                 Distro.applyWhiteouts(tmpRoot)
             }
             image = "\(repo):\(tag) \(manifest.digest)\n"
@@ -401,9 +400,8 @@ struct Distro: Identifiable, Hashable {
         return "sha256:" + sha.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func unpack(_ file: URL, into dir: URL) throws {
-        var files: UInt = 0
-        if let err = lx_unpack(file.path, dir.path, &files, nil, nil) { throw Failure.unpack(String(cString: err)) }
+    static func unpack(_ file: URL, into dir: URL, _ progress: @escaping (Double) -> Void = { _ in }) throws {
+        if let err = Archives.untar(file.path, dir.path, progress) { throw Failure.unpack(err) }
     }
 
     /// Layered images (OCI): a ".wh.NAME" file deletes NAME of the layers below, and

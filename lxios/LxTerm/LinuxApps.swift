@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -56,10 +57,10 @@ import UIKit
 
     func cancel(_ id: String) { tasks[id]?.cancel() }
 
-    private func get(_ id: String, into d: Distro) async -> Bool {
+    private func get(_ id: String, into d: Distro, again: Bool = false) async -> Bool {
         guard let m = manifest, let app = m.apps[id], progress[id] == nil else { return false }
         var parts: [(String, Archive)] = []
-        if !has(d.root, "x-base") { parts.append(("x-base", m.base)) }
+        if again { parts.append(("x-base", m.base)) } else if !has(d.root, "x-base") { parts.append(("x-base", m.base)) }
         parts.append((id, app))
         let total = Double(parts.reduce(Int64(0)) { $0 + $1.1.size })
         var before = 0.0
@@ -70,16 +71,19 @@ import UIKit
             for (pid, a) in parts {
                 guard let u = url(pid) else { throw ProgramInstaller.Failure.http(0) }
                 let start = before
-                let file = try await ProgramInstaller.Downloader.shared.get(u, size: a.size) { f in
-                    Task { @MainActor in
-                        if LinuxAppStore.shared.progress[id] != nil { LinuxAppStore.shared.progress[id] = 0.92 * (start + f * Double(a.size)) / total }
+                // (each archive's share of the bar: 7 parts of 10 its download, 3 its unpacking)
+                let report: @Sendable (Double) -> Void = { f in
+                    let now = (start + f * Double(a.size)) / total
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { if let was = LinuxAppStore.shared.progress[id], now > was { LinuxAppStore.shared.progress[id] = now } }
                     }
                 }
+                let file = try await ProgramInstaller.Downloader.shared.get(u, size: a.size) { report(0.7 * $0) }
                 if Task.isCancelled { try? FileManager.default.removeItem(at: file); throw CancellationError() }
                 let root = d.root
-                try await Pause.work { try LinuxAppStore.unpack(file, a, pid, into: root) }
+                try await Pause.work { try LinuxAppStore.unpack(file, a, pid, into: root, again: again) { report(0.7 + 0.3 * $0) } }
                 before += Double(a.size)
-                progress[id] = 0.92 * before / total
+                progress[id] = before / total
             }
             return true
         } catch {
@@ -110,6 +114,59 @@ import UIKit
         if !fm.fileExists(atPath: rc.path) { try? Data("(prev-language \"C.UTF-8\")\n(config-version \"3.0.4\")\n(show-welcome-dialog no)\n".utf8).write(to: rc) }   // (without the language it was last asked in, GIMP asks them all again)
     }
 
+    // MARK: damaged ones
+
+    /// Up to build 135 two archives unpacked at the same time (a program and a Linux app, say) could
+    /// write into each other's files; one damaged package list and apt refuses everything. Looked
+    /// for once: files that are not what their package says are got again.
+    func checkOnce() {
+        let key = "linuxAppsChecked", d = Distro.debian
+        guard !UserDefaults.standard.bool(forKey: key), d.installed, let m = manifest else { return }
+        let here = m.apps.filter { has(d.root, $0.key) }
+        guard !here.isEmpty else { UserDefaults.standard.set(true, forKey: key); return }
+        let root = d.root, base = m.base.packages, ours = here.values.reduce(into: Set(base)) { $0.formUnion($1.packages) }
+        Task {
+            guard let bad = try? await Pause.work({ LinuxAppStore.damaged(root, ours) }) else { return }
+            var all = true
+            let baseBad = !bad.isDisjoint(with: base)
+            for (id, a) in here where baseBad || !bad.isDisjoint(with: a.packages) {
+                Diagnostics.note("linux app \(id): damaged files, got again")
+                if !(await get(id, into: d, again: true)) { all = false }   // (no network: at the next start)
+            }
+            if all { UserDefaults.standard.set(true, forKey: key) }
+            ProgramManager.shared.changed()
+        }
+    }
+
+    /// Packages with a broken file list, or a file that differs from the package's own checksum.
+    nonisolated static func damaged(_ root: URL, _ ours: Set<String>) -> Set<String> {
+        let info = root.appendingPathComponent("var/lib/dpkg/info")
+        var bad = Set<String>()
+        for r in (try? FileManager.default.contentsOfDirectory(atPath: info.path)) ?? [] {
+            let pkg = (r as NSString).deletingPathExtension.components(separatedBy: ":")[0]
+            if bad.contains(pkg) || !ours.contains(pkg) { continue }
+            autoreleasepool {
+                guard r.hasSuffix(".list") || r.hasSuffix(".md5sums"), let raw = try? Data(contentsOf: info.appendingPathComponent(r)), !raw.isEmpty else { return }
+                guard raw.last == 10, let t = String(data: raw, encoding: .utf8) else { bad.insert(pkg); return }
+                for l in t.split(separator: "\n", omittingEmptySubsequences: false).dropLast() {
+                    if r.hasSuffix(".list") {
+                        if !l.hasPrefix("/") { bad.insert(pkg); return }
+                        continue
+                    }
+                    let sum = l.prefix(32), path = l.dropFirst(34)
+                    guard sum.count == 32, !path.isEmpty, sum.allSatisfy(\.isHexDigit) else { bad.insert(pkg); return }
+                    autoreleasepool {
+                        // (left out of the archives, or taken away by the person: not damaged)
+                        guard let f = try? Data(contentsOf: LinuxPath.host(.debian, "/" + path), options: .mappedIfSafe) else { return }
+                        if Insecure.MD5.hash(data: f).map({ String(format: "%02x", $0) }).joined() != sum { bad.insert(pkg) }
+                    }
+                    if bad.contains(pkg) { return }
+                }
+            }
+        }
+        return bad
+    }
+
     // MARK: taking one away
 
     @Published private(set) var removing = Set<String>()
@@ -117,6 +174,7 @@ import UIKit
     /// Its packages go, except those another program uses; what the person made with it stays.
     func remove(_ l: Launcher, _ store: Store) {
         let id = l.short, d = Distro.debian
+        OpeningTimes.forget(l.id)
         guard d.installed, !removing.contains(id) else { return }
         guard let m = manifest, let app = m.apps[id], has(d.root, id) else {   // (installed with apt: apt takes it away)
             if let p = l.packages { store.run("apt-get remove -y \(p)", in: d) }
@@ -192,13 +250,12 @@ import UIKit
         fm.createFile(atPath: root.appendingPathComponent("var/lib/pocketdistro/post-needed").path, contents: Data())
     }
 
-    nonisolated private static func unpack(_ file: URL, _ a: Archive, _ id: String, into root: URL) throws {
+    nonisolated private static func unpack(_ file: URL, _ a: Archive, _ id: String, into root: URL, again: Bool, _ progress: @escaping (Double) -> Void) throws {
         defer { try? FileManager.default.removeItem(at: file) }
         turn.lock(); defer { turn.unlock() }
-        if id == "x-base", FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/x-base.status").path) { return }   // (another app brought it meanwhile)
+        if !again, id == "x-base", FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/x-base.status").path) { return }   // (another app brought it meanwhile)
         guard try Distro.sha256(file) == "sha256:" + a.sha256 else { throw ProgramInstaller.Failure.checksum }
-        var n: UInt = 0
-        if let e = lx_unpack(file.path, root.path, &n, nil, nil) { throw ProgramInstaller.Failure.unpack(String(cString: e)) }
+        if let e = Archives.untar(file.path, root.path, progress) { throw ProgramInstaller.Failure.unpack(e) }
         try mergeStatus(root, id)
         // (pocket-x refreshes the caches a set of archives shares: ld.so, GLib schemas, icons)
         FileManager.default.createFile(atPath: root.appendingPathComponent("var/lib/pocketdistro/post-needed").path, contents: Data())

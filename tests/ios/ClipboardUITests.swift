@@ -46,8 +46,44 @@ final class ClipboardUITests: XCTestCase {
         let paste = app.buttons["Paste"]
         paste.press(forDuration: 0.8)
         app.buttons["Select All Output"].tap()
-        paste.press(forDuration: 0.8)
-        XCTAssertTrue(app.buttons["Copy Selection"].isEnabled)
-        app.buttons["Copy Selection"].tap()
+        XCTAssertFalse(paste.waitForExistence(timeout: 1))         // (it copies now)
+        copyKey.tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+    }
+
+    /// The Paste key while text is selected (the menu over the text has a Copy too).
+    private var copyKey: XCUIElement { app.buttons.matching(identifier: "Copy").allElementsBoundByIndex.max { $0.frame.minY < $1.frame.minY }! }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// Touch and hold selects the word, also with the keyboard away and while something prints.
+    func testHoldingAWordSelectsAndCopiesIt() {
+        launch(language: "en", locale: "en_US")
+        XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 90))
+        showKeyboard(paste: "Paste", toggle: "Show or hide the keyboard")
+        app.typeText("clear; (while sleep 1; do echo tick; done) & for i in 1 2 3 4 5 6; do echo /usr/share/word-1.txt; done\n")
+        let terminal = app.descendants(matching: .any)["terminal"].firstMatch
+        XCTAssertTrue(terminal.waitForExistence(timeout: 10))
+        sleep(4)
+        app.buttons["Hide keyboard"].tap()
+        sleep(2)
+        let top = terminal.coordinate(withNormalizedOffset: .zero)
+        top.withOffset(CGVector(dx: 60, dy: 75)).press(forDuration: 0.8)
+        sleep(4)                                                   // (the keyboard comes, ticks are printed)
+        shot("held")
+        XCTAssertFalse(app.buttons["Paste"].exists && !app.buttons["Copy"].exists)
+        copyKey.tap()
+        XCTAssertTrue(app.buttons["Paste"].waitForExistence(timeout: 5))
+        app.typeText("\nclear; echo GOT=")
+        app.buttons["Paste"].tap()
+        app.typeText("\n")
+        sleep(2)
+        shot("pasted")
+        copyOutput("GOT=/usr/share/word-1.txt")
     }
 }

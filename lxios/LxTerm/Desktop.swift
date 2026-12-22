@@ -561,7 +561,7 @@ final class VSCode: ObservableObject {
             for _ in 0..<1200 {                                    // (up to 20 minutes on a slow first start)
                 await Pause.main(1)
                 Ports.shared.scan()
-                if running { break }
+                if running { if let s = startedAt { OpeningTimes.learn("code-server", Date().timeIntervalSince(s)) }; break }
                 if !store.serving("code-server") { break }
             }
             starting = false
@@ -941,7 +941,7 @@ struct Launcher: Identifiable {
 
     /// Left out of the app for now, everything of them stays (code, archive, speed tables): take the
     /// name out here and it is back. Dillo: App Store guideline 2.5.6 wants WebKit in browsers.
-    static let hidden: Set<String> = ["dillo"]
+    static let hidden: Set<String> = ["dillo", "gimp"]
     static let linuxApps = allLinuxApps.filter { !hidden.contains($0.short) }
 
     private static let allLinuxApps: [Launcher] = [
@@ -1278,9 +1278,7 @@ struct WebProgramPage: View {
                 Image(systemName: program.symbol).font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
                 if store.serving(program.id) {
                     Text("Opening \(program.name)…").font(.headline)
-                    TimelineView(.periodic(from: .now, by: 0.5)) { t in
-                        ProgressView(value: OpeningTimes.guess(t.date.timeIntervalSince(began), OpeningTimes.expected(program.id))).frame(maxWidth: 220)
-                    }
+                    OpeningBar(id: program.id, began: began)
                     Text("It appears here by itself. The first start can take a minute.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 } else {
                     Text("\(program.name) has stopped.").font(.headline)
@@ -1337,7 +1335,7 @@ struct VSCodeWindow: View {
                     ProgressView(value: f).frame(maxWidth: 260)
                     Text("Downloading VS Code (about 220 MB)…").font(.footnote).foregroundStyle(.secondary)
                 } else if v.starting {
-                    ProgressView()
+                    OpeningBar(id: "code-server", began: v.startedAt ?? Date())
                     Text("VS Code is starting. The first start takes a few minutes.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     serverLog
                 } else if v.startedAt != nil {
@@ -1486,7 +1484,7 @@ struct Taskbar: View {
                     Button("Cancel", role: .cancel) { serverAddress = "" }
                 } message: { Text("It opens in a terminal window. A password is typed there; with My SSH Key on the server, none is needed.") }
                 .alert("What Runs Here", isPresented: $showAbout) { Button("OK", role: .cancel) {} } message: {
-                    Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux programs with windows (LibreOffice Writer, GIMP, Thonny…) each open in a window of their own. All of them are in Programs.")
+                    Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux programs with windows (LibreOffice Writer, Thonny…) each open in a window of their own. All of them are in Programs.")
                 }
             Menu {
                 Section {

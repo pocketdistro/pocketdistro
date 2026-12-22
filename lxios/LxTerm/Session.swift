@@ -66,7 +66,11 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         tv.addGestureRecognizer(pinch)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshFontSize), name: .lxFontSizeChanged, object: nil)
         Session.watchKeyboard()                                    // (from the first tab on: showKeyboard knows)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tv.onSelection = { [weak self] on in
+            self?.keyBar?.setCopy(on)
+            if !on { self?.flush() }                              // (what was printed meanwhile)
+        }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = self                                       // (alongside SwiftTerm's own taps)
         tv.addGestureRecognizer(tap)
@@ -94,8 +98,8 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     /// A tap on the terminal brings the keyboard back after it was hidden.
-    @objc private func tapped() {
-        (view as? ShellTerminalView)?.dropSelection()
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        if (view as? ShellTerminalView)?.tapped(g.location(in: view)) == true { return }
         showKeyboard()
     }
 
@@ -316,8 +320,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         }
     }
 
-    private func flush() {
+    /// While text is selected the screen stands still (up to 4 MB of output), as in other terminals.
+    private func flush(evenSelected: Bool = false) {
         lock.lock()
+        if !evenSelected, view.selectionActive, pending.count < 4 << 20 { flushQueued = false; lock.unlock(); return }
         let data = pending
         pending.removeAll(keepingCapacity: true)
         flushQueued = false
@@ -356,6 +362,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         handle = nil
         webID = nil
         exited = true
+        flush(evenSelected: true)                                  // (its last words before ours)
         try? FileManager.default.removeItem(atPath: snapPath)
         if service != nil {
             view.feed(text: "\r\n\u{1b}[2m" + String(localized: "[it has ended]") + "\u{1b}[0m\r\n")
@@ -468,6 +475,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     func send(source: TerminalView, data inData: ArraySlice<UInt8>) {
         let isPaste = (source as? ShellTerminalView)?.isPasting == true
+        if !inData.starts(with: [0x1b, 0x5b, 0x49]), !inData.starts(with: [0x1b, 0x5b, 0x4f]) { (source as? ShellTerminalView)?.dropSelection() }   // (typing: what it prints is to be seen; not the report that the keyboard came)
         let plainQuotes = UserDefaults.standard.object(forKey: "plainQuotes") as? Bool ?? true
         let data = !isPaste && plainQuotes ? Session.plainPunctuation(inData) : inData
         if exited { restart(); return }
@@ -542,71 +550,6 @@ extension Notification.Name {
     static let lxFontChanged = Notification.Name("lxFontChanged")
     /// A tab's shell could not be started (object: the distribution's id): Repair is offered.
     static let lxCannotStart = Notification.Name("lxCannotStart")
-}
-
-private final class ShellTerminalView: TerminalView, UIGestureRecognizerDelegate {
-    private(set) var isPasting = false
-
-    /// SwiftTerm tells iOS its caret is the whole view (caretRect, firstRect: bounds), so
-    /// the system's caret and its keyboard-language bubble showed at the top of the screen,
-    /// under the Dynamic Island, each time the keyboard came or went. They now sit on the
-    /// terminal's cursor. (Not overridable from here: added to this class at run time.)
-    static let caretOnCursor: Void = {
-        for name in ["caretRectForPosition:", "firstRectForRange:"] {
-            let sel = NSSelectorFromString(name)
-            guard let m = class_getInstanceMethod(TerminalView.self, sel) else { continue }
-            let block: @convention(block) (ShellTerminalView, AnyObject) -> CGRect = { v, _ in v.cursorRect() }
-            class_addMethod(ShellTerminalView.self, sel, imp_implementationWithBlock(block), method_getTypeEncoding(m))
-        }
-    }()
-
-    func cursorRect() -> CGRect {
-        let t = getTerminal()
-        guard t.rows > 0, t.cols > 0, bounds.height > 0 else { return CGRect(x: bounds.minX, y: bounds.minY, width: 2, height: 16) }
-        let cellW = bounds.width / CGFloat(t.cols), cellH = bounds.height / CGFloat(t.rows)
-        let c = t.getCursorLocation()
-        return CGRect(x: CGFloat(c.x) * cellW, y: bounds.minY + CGFloat(c.y) * cellH, width: 2, height: cellH)
-    }
-
-    /// SwiftTerm adds a drag of its own once text is selected (Select, Select All, a double
-    /// tap) and keeps it after the selection is gone: every drag then moved the selection,
-    /// or sent arrow keys, instead of scrolling. It now starts only on one of the
-    /// selection's two ends; any other drag scrolls.
-    private weak var selectionDrag: UIPanGestureRecognizer?
-
-    override func addGestureRecognizer(_ g: UIGestureRecognizer) {
-        if let pan = g as? UIPanGestureRecognizer, pan !== panGestureRecognizer, selection?.active == true {
-            selectionDrag = pan
-            pan.delegate = self
-        }
-        super.addGestureRecognizer(g)
-    }
-
-    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        guard g === selectionDrag else { return super.gestureRecognizerShouldBegin(g) }
-        guard let sel = selection, sel.active else { return false }
-        let t = getTerminal()
-        guard t.rows > 0, t.cols > 0, bounds.height > 0 else { return false }
-        let cellH = bounds.height / CGFloat(t.rows), cellW = bounds.width / CGFloat(t.cols)
-        let p = g.location(in: self)                              // (content coordinates: rows from the top of the scrollback)
-        let row = Int(p.y / cellH), col = Int(p.x / cellW)
-        func near(_ q: Position) -> Bool { abs(q.row - row) < 2 && abs(q.col - col) < 4 }
-        return near(sel.start) || near(sel.end)
-    }
-
-    /// A tap while text is selected: the selection and its menu go, and the keyboard comes.
-    func dropSelection() {
-        guard selection?.active == true else { return }
-        clearSelection()
-        UIMenuController.shared.hideMenu()
-        setNeedsDisplay()
-    }
-
-    override func paste(_ sender: Any?) {
-        isPasting = true
-        defer { isPasting = false }
-        super.paste(sender)
-    }
 }
 
 /// What the engine holds instead of the session itself. Programs still print for a moment after

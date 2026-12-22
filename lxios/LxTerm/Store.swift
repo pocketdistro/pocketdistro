@@ -123,6 +123,7 @@ final class Store: ObservableObject {
         }
         _ = Store.prepareEngine(again: true)
         DistroManager.shared.refresh()                             // (Debian unpacked again: Programs, "+")
+        Pause.after(15) { LinuxAppStore.shared.checkOnce() }
         fixDefault()
         FilesDomain.register()
         Examples.install(in: SharedFiles.shared.root)
@@ -283,6 +284,26 @@ final class Store: ObservableObject {
 final class ProgressBox {
     let report: (Double) -> Void
     init(_ r: @escaping (Double) -> Void) { report = r }
+}
+
+/// Archives unpacked with their progress (0...1, one report for each percent): nil, or what went wrong.
+enum Archives {
+    static func untar(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unpack(file, dir, $0, $1, $2) } }
+    static func unzip(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unzip(file, dir, $0, $1, $2) } }
+
+    private typealias Report = @convention(c) (UnsafeMutableRawPointer?, Double) -> Void
+    private static func run(_ progress: @escaping (Double) -> Void, _ go: (UnsafeMutablePointer<UInt>, Report, UnsafeMutableRawPointer) -> UnsafePointer<CChar>?) -> String? {
+        var last = -1
+        let box = Unmanaged.passRetained(ProgressBox { f in
+            let n = Int(f * 100)
+            if n > last { last = n; progress(min(1, f)) }
+        })
+        defer { box.release() }
+        var files: UInt = 0
+        return go(&files, { ctx, f in
+            if let ctx { Unmanaged<ProgressBox>.fromOpaque(ctx).takeUnretainedValue().report(f) }
+        }, box.toOpaque()).map { String(cString: $0) }
+    }
 }
 
 /// While a command runs in a tab (its foreground program is not the shell), the screen does

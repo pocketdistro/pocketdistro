@@ -156,27 +156,18 @@ struct LinuxAppPage: View {
 
     @ViewBuilder private var going: some View {
             Text("Opening \(app?.name ?? "Linux")…").font(.headline)
-            TimelineView(.periodic(from: .now, by: 0.5)) { t in
-                ProgressView(value: progress(t.date)).frame(maxWidth: 220)   // (no animation: drawing it 60 times a second held up everything else on a busy device)
-            }
+            if step == "installing" { ProgressView() }             // (apt: it does not say how far it is)
+            else { OpeningBar(id: app?.id, began: began, known: known) }
             Text(step == "installing" ? "Installing the parts it needs. This can take several minutes." : late ? "Still starting." : "It appears here by itself. The first start can take a minute.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if late || step == "installing" { terminal }
     }
 
-    /// How far the opening is. No program says that itself, so: how long it took the last time
-    /// on this device (learned at each opening; a guess the first time), and what is known to be
-    /// done: its display is there, the page answers. It never goes back, and is full only
-    /// when the program has drawn.
-    private func progress(_ now: Date) -> Double {
-        let t = now.timeIntervalSince(began), e = OpeningTimes.expected(app?.id)
-        let byTime = OpeningTimes.guess(t, e)
-        var known = 0.0
-        if let p = app?.port {
-            if ports.list.contains(where: { $0.port == p - 1100 }) { known = 0.12 }   // (its display: 5900 + n, the page 7000 + n)
-            if ports.list.contains(where: { $0.port == p }) { known = 0.25 }
-        }
-        return min(0.99, max(byTime, known))
+    /// What is known to be done: its display is there, its page answers.
+    private func known() -> Double {
+        guard let p = app?.port else { return 0 }
+        if ports.list.contains(where: { $0.port == p }) { return 0.25 }
+        return ports.list.contains(where: { $0.port == p - 1100 }) ? 0.12 : 0   // (its display: 5900 + n, the page 7000 + n)
     }
 
     /// The display is at least as large as the program needs (JWM cannot fit a window whose
@@ -307,18 +298,64 @@ enum Pause {
     }
 }
 
-/// Seconds each Linux app took to open on this device.
+/// How long each program takes to open here, for its bar. No program says how far it is, so: what
+/// it took the last times on this device; for one never opened yet, what it took in our tests,
+/// at the speed this device showed with the others (the first opening is a longer one).
 enum OpeningTimes {
-    private static let key = "linuxAppOpening"
+    private static let key = "linuxAppOpening", speedKey = "openingSpeed"
+    /// Seconds in CI's simulator (2026-12-22): the first opening, the later ones.
+    private static let tests: [String: (Double, Double)] = [
+        "x-thonny": (55, 38), "x-gnumeric": (36, 26), "x-abiword": (52, 28), "x-writer": (85, 48), "x-gimp": (170, 100),
+        "x-sqlitebrowser": (36, 23), "x-mousepad": (34, 26), "x-geany": (44, 28), "x-meld": (58, 50), "x-qalculate": (38, 32),
+        "x-wxmaxima": (140, 110), "x-librecad": (34, 26), "x-filezilla": (46, 26), "x-dia": (45, 26), "x-ghex": (55, 32),
+        "x-mines": (19, 14), "x-pcmanfm": (40, 17), "x-dillo": (22, 12), "code-server": (120, 45), "jupyterlab": (90, 50), "filebrowser": (12, 8),
+    ]
     private static var all: [String: Double] { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
+    private static var speed: Double { let v = UserDefaults.standard.double(forKey: speedKey); return v > 0 ? v : 0.6 }   // (a phone is faster than CI)
+
     /// 0..0.99: how far an opening is after `t` of about `e` seconds.
     static func guess(_ t: Double, _ e: Double) -> Double { t < e ? 0.9 * t / e : 0.9 + 0.09 * (1 - exp(-(t - e) / e)) }
-    static func expected(_ id: String?) -> Double { max(3, id.flatMap { all[$0] } ?? 40) }
+    static func expected(_ id: String?) -> Double {
+        guard let id else { return 30 }
+        return max(2, all[id] ?? (tests[id]?.0 ?? 40) * speed)
+    }
     static func learn(_ id: String?, _ s: Double) {
-        guard let id, s < 600 else { return }
+        guard let id, s > 0.5, s < 600 else { return }
         var a = all
-        a[id] = a[id].map { ($0 + 2 * s) / 3 } ?? s                // (mostly the last time: battery and heat change it)
+        let known = a[id], test = tests[id]
+        if let test { UserDefaults.standard.set(min(4, max(0.05, (speed + s / (known == nil ? test.0 : test.1)) / 2)), forKey: speedKey) }
+        if let known { a[id] = (known + 2 * s) / 3 }               // (mostly the last time: battery and heat change it)
+        else { a[id] = test.map { s * $0.1 / $0.0 } ?? s }         // (the next one is not a first one)
         UserDefaults.standard.set(a, forKey: key)
+    }
+    /// Taken away: the next opening is a first one again.
+    static func forget(_ id: String) {
+        var a = all
+        a[id] = nil
+        UserDefaults.standard.set(a, forKey: key)
+    }
+}
+
+/// The bar of an opening: it moves with the time this program takes here, never goes back,
+/// and is full only when the program is there.
+struct OpeningBar: View {
+    let id: String?
+    let began: Date
+    var known: () -> Double = { 0 }                                // (what is certainly done)
+    private final class Furthest { var value = 0.0; var since = Date.distantPast }
+    @State private var furthest = Furthest()
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { t in
+            ProgressView(value: at(t.date)).frame(maxWidth: 220)   // (no animation: drawing it 60 times a second held up everything else on a busy device)
+        }
+    }
+
+    private func at(_ now: Date) -> Double {
+        if furthest.since != began { furthest.since = began; furthest.value = 0 }
+        let byTime = OpeningTimes.guess(max(0, now.timeIntervalSince(began)), OpeningTimes.expected(id))
+        furthest.value = min(0.99, max(furthest.value, byTime, known()))
+        return furthest.value
     }
 }
 

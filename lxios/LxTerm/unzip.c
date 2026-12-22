@@ -34,13 +34,15 @@ static void mkparents(char *path)
         if (*s == '/') { *s = 0; mkdir(path, 0755); *s = '/'; }
 }
 
-const char *lx_unzip(const char *archive, const char *dest, unsigned long *nfiles)
+const char *lx_unzip(const char *archive, const char *dest, unsigned long *nfiles,
+                     void (*progress)(void *ctx, double f), void *ctx)
 {
     FILE *f = fopen(archive, "rb");
     unsigned char eocd[22], h[46], lh[30];
     long size, pos, cd_off;
     unsigned entries, i;
-    static char err[160];
+    double did = 0;                                                        /* (packed bytes behind us) */
+    static _Thread_local char err[160];
     *nfiles = 0;
     if (!f) return "cannot open the archive";
     fseek(f, 0, SEEK_END); size = ftell(f);
@@ -64,6 +66,8 @@ const char *lx_unzip(const char *archive, const char *dest, unsigned long *nfile
         if (nlen >= sizeof name || fread(name, 1, nlen, f) != nlen) { fclose(f); return "bad entry name"; }
         name[nlen] = 0;
         cd_off = next;
+        did += (double)csize;
+        if (progress && size > 0) progress(ctx, did < size ? did / size : 1);
         if (!safe(name)) continue;
         snprintf(out, sizeof out, "%s/%s", dest, name);
         if (name[nlen - 1] == '/') { mkparents(out); mkdir(out, 0755); continue; }

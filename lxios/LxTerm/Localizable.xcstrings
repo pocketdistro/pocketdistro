@@ -7064,24 +7064,24 @@
         }
       }
     },
-    "LibreOffice Writer, GIMP, Gnumeric, Thonny and more, ready-made: downloaded once, each in a window of its own.": {
+    "LibreOffice Writer, Gnumeric, Thonny and more, ready-made: downloaded once, each in a window of its own.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "LibreOffice Writer, GIMP, Gnumeric, Thonny ve dahası hazır gelir: bir kez indirilir, her biri kendi penceresinde açılır."
+            "value": "LibreOffice Writer, Gnumeric, Thonny ve dahası hazır gelir: bir kez indirilir, her biri kendi penceresinde açılır."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "LibreOffice Writer、GIMP、Gnumeric、Thonny 等现成程序：下载一次，各自在自己的窗口中打开。"
+            "value": "LibreOffice Writer、Gnumeric、Thonny 等现成程序：下载一次，各自在自己的窗口中打开。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "LibreOffice Writer、GIMP、Gnumeric、Thonny 等現成程式：下載一次，各自在自己的視窗中打開。"
+            "value": "LibreOffice Writer、Gnumeric、Thonny 等現成程式：下載一次，各自在自己的視窗中打開。"
           }
         }
       }
@@ -7260,11 +7260,11 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "不儲存" } }
       }
     },
-    "Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux programs with windows (LibreOffice Writer, GIMP, Thonny…) each open in a window of their own. All of them are in Programs.": {
+    "Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux programs with windows (LibreOffice Writer, Thonny…) each open in a window of their own. All of them are in Programs.": {
       "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Terminal programları (Claude Code, Codex, Python, git…) ve web sayfası olan her şey (VS Code, Jupyter, kendi siteleriniz) pencerelerde açılır. Pencereli Linux programlarının (LibreOffice Writer, GIMP, Thonny…) her biri kendi penceresinde açılır. Hepsi Programlar'da." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "终端程序（Claude Code、Codex、Python、git…）以及任何有网页的内容（VS Code、Jupyter、你自己的网站）都在窗口中打开。带窗口的 Linux 程序（LibreOffice Writer、GIMP、Thonny…）各自在自己的窗口中打开。它们都在“程序”里。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機程式（Claude Code、Codex、Python、git…）以及任何有網頁的內容（VS Code、Jupyter、你自己的網站）都在視窗中開啟。帶視窗的 Linux 程式（LibreOffice Writer、GIMP、Thonny…）各自在自己的視窗中開啟。它們都在「程式」裡。" } }
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminal programları (Claude Code, Codex, Python, git…) ve web sayfası olan her şey (VS Code, Jupyter, kendi siteleriniz) pencerelerde açılır. Pencereli Linux programlarının (LibreOffice Writer, Thonny…) her biri kendi penceresinde açılır. Hepsi Programlar'da." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "终端程序（Claude Code、Codex、Python、git…）以及任何有网页的内容（VS Code、Jupyter、你自己的网站）都在窗口中打开。带窗口的 Linux 程序（LibreOffice Writer、Thonny…）各自在自己的窗口中打开。它们都在“程序”里。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機程式（Claude Code、Codex、Python、git…）以及任何有網頁的內容（VS Code、Jupyter、你自己的網站）都在視窗中開啟。帶視窗的 Linux 程式（LibreOffice Writer、Thonny…）各自在自己的視窗中開啟。它們都在「程式」裡。" } }
       }
     },
     "Get More Programs…": {

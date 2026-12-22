@@ -200,7 +200,7 @@ enum ProgramInstaller {
         defer { try? fm.removeItem(at: work) }
 
         guard let url = URL(string: v.url) else { throw Failure.http(0) }
-        let tmp = try await Downloader.shared.get(url, size: v.size) { progress(0.9 * $0) }
+        let tmp = try await Downloader.shared.get(url, size: v.size) { progress(0.75 * $0) }
         let app = await UIApplication.shared                       // (unpacking: a little time in the background)
         let bg = await app.beginBackgroundTask(withName: "program", expirationHandler: nil)
         defer { Task { @MainActor in app.endBackgroundTask(bg) } }
@@ -210,13 +210,13 @@ enum ProgramInstaller {
 
         let x = work.appendingPathComponent("x", isDirectory: true)
         try fm.createDirectory(at: x, withIntermediateDirectories: true)
-        var n: UInt = 0
+        progress(0.77)
         switch v.format {
-        case "tar.gz": if let e = lx_unpack(file.path, x.path, &n, nil, nil) { throw Failure.unpack(String(cString: e)) }
-        case "zip": if let e = lx_unzip(file.path, x.path, &n) { throw Failure.unpack(String(cString: e)) }
+        case "tar.gz": if let e = Archives.untar(file.path, x.path, { progress(0.77 + 0.2 * $0) }) { throw Failure.unpack(e) }
+        case "zip": if let e = Archives.unzip(file.path, x.path, { progress(0.77 + 0.2 * $0) }) { throw Failure.unpack(e) }
         default: try fm.moveItem(at: file, to: x.appendingPathComponent(v.bins.values.first ?? p.id))
         }
-        progress(0.95)
+        progress(0.98)
 
         let root = d.root
         try? remove(p, from: d)                                    // (an update replaces the old files)
@@ -310,17 +310,16 @@ enum VSCodeExtensions {
         let work = fm.temporaryDirectory.appendingPathComponent("ext-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
-        let tmp = try await ProgramInstaller.Downloader.shared.get(dl, size: 0) { progress(0.85 * $0) }
+        let tmp = try await ProgramInstaller.Downloader.shared.get(dl, size: 0) { progress(0.7 * $0) }
         let app = await UIApplication.shared                       // (unpacking: a little time in the background)
         let bg = await app.beginBackgroundTask(withName: "extension", expirationHandler: nil)
         defer { Task { @MainActor in app.endBackgroundTask(bg) } }
         let x = work.appendingPathComponent("x", isDirectory: true)
         try fm.createDirectory(at: x, withIntermediateDirectories: true)
-        var n: UInt = 0
-        let failed = lx_unzip(tmp.path, x.path, &n)
+        let failed = Archives.unzip(tmp.path, x.path) { progress(0.7 + 0.27 * $0) }
         try? fm.removeItem(at: tmp)
-        if let failed { throw ProgramInstaller.Failure.unpack(String(cString: failed)) }
-        progress(0.95)
+        if let failed { throw ProgramInstaller.Failure.unpack(failed) }
+        progress(0.98)
         let src = x.appendingPathComponent("extension", isDirectory: true)
         guard fm.fileExists(atPath: src.appendingPathComponent("package.json").path) else { throw ProgramInstaller.Failure.missing("package.json") }
 

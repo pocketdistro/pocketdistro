@@ -90,7 +90,7 @@ const char *aoi_untar_gz_progress(const char *archive, const char *dest, unsigne
     double total = !stat(archive, &ast) && ast.st_size > 0 ? (double)ast.st_size : 1.0;
     unsigned long entries = 0;
     char h[512], longname[4096] = "", longlink[4096] = "", name[4096], lnk[4096], out[8192], lout[8192];
-    static char buf[1 << 16];
+    char buf[1 << 16];                                             /* (not shared: two archives unpacked at once wrote into each other's files) */
     unsigned long count = 0;
     long long paxtime = -1;
     if (!g) return "cannot open the archive";
