@@ -8,7 +8,7 @@ src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "aot-train-l
 CMD = eval(re.search(r"CMD = (\{.*?\})", src, re.S).group(1))[APP].split()
 JWM = ('<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group>'
        '<Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>')
-ENV = sum((["-e", e] for e in ("HOME=/root", "DISPLAY=127.0.0.1:1", "NO_AT_BRIDGE=1", "LANG=C.UTF-8")), [])
+ENV = sum((["-e", e] for e in ("HOME=/root", "DISPLAY=127.0.0.1:1", "NO_AT_BRIDGE=1", "LANG=C.UTF-8", *os.environ.get("GUEST_ENV", "").split())), [])
 T = os.sysconf("SC_CLK_TCK")
 log = open("/tmp/app.log", "w")
 def run(argv, out=subprocess.DEVNULL): return subprocess.Popen([LX] + ENV + [ROOT] + argv, stdout=out, stderr=out, env=dict(os.environ, LXRUN_QUIET="1"))
@@ -25,6 +25,10 @@ def port(n, secs):
         except OSError: time.sleep(.2)
     return False
 os.makedirs(f"{ROOT}/root/.config/pocket-x", exist_ok=True)
+if os.environ.get("NO_BLINK"):
+    for v in ("3.0", "4.0"):
+        os.makedirs(f"{ROOT}/root/.config/gtk-{v}", exist_ok=True)
+        open(f"{ROOT}/root/.config/gtk-{v}/settings.ini", "w").write("[Settings]\ngtk-cursor-blink=false\n")
 open(f"{ROOT}/root/.config/pocket-x/jwmrc", "w").write(JWM + "\n")
 x = run(["/usr/bin/Xtigervnc", ":1", "-geometry", "402x700", "-depth", "24", "-SecurityTypes", "None", "-localhost", "yes", "-rfbport", "5901", "-AlwaysShared", "-listen", "tcp", "-ac"])
 print("X", port(6001, 60)); wm = run(["/usr/bin/jwm", "-f", "/root/.config/pocket-x/jwmrc"])
@@ -36,7 +40,7 @@ with sync_playwright() as pw:
     pg.goto("http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=remote&reconnect=true", timeout=120000)
     pg.wait_for_function("() => { const c = document.querySelector('#noVNC_container canvas'); return c && c.width > 100; }", timeout=120000)
     base = set(windows()); t0 = time.time()
-    a = run(CMD if CMD[0].startswith("/") else ["/bin/sh", "-c", "exec " + " ".join(CMD)], log)
+    a = run(["/bin/sh", "-c", "exec " + " ".join(CMD)], log)   # (through the shell: LibreOffice is a script)
     hist, win, ready = [], None, None
     while time.time() - t0 < 240 and a.poll() is None:
         time.sleep(.25); hist.append((time.time() - t0, cpu(a)))
@@ -59,6 +63,7 @@ with sync_playwright() as pw:
         f = lambda v: "never" if v is None else f"{v:.1f} s"
         print(f"== {APP}: window {f(win)}, ready {f(ready)}, start cpu {start_cpu:.1f} s, a click and 11 keys {used:.1f} s cpu, left alone {idle:.1f}% + screen {idlex:.1f}%, {'OK' if not bad else 'LOOK: ' + ', '.join(bad)}", flush=True)
 if a.poll() is not None: print(f"== {APP}: LOOK: " + ", ".join(bad))
+print("threads:", sorted(((int(f[11]) + int(f[12])) / T, t) for t in os.listdir(f"/proc/{a.pid}/task") for f in [open(f"/proc/{a.pid}/task/{t}/stat").read().rsplit(")", 1)[1].split()])[-5:] if a.poll() is None else "gone")
 print("windows:", sorted(set(windows()) - base)); print("log:", open("/tmp/app.log", errors="replace").read()[-900:])
 for p in (a, ws, wm, x):
     if p.poll() is None: p.kill()
