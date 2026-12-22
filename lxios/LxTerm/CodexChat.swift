@@ -580,7 +580,7 @@ private struct QuestionCard: View {
                     }
                     .buttonStyle(.plain).font(.subheadline)
                 }
-                let own = Binding(get: { let a = answers[p.id] ?? ""; return p.options.contains(a) ? "" : a }, set: { answers[p.id] = $0 })
+                let own = Binding<String>(get: { () -> String in let a = answers[p.id] ?? ""; return p.options.contains(a) ? "" : a }, set: { (v: String) in answers[p.id] = v })
                 if p.secret { SecureField("Your answer", text: own).textFieldStyle(.roundedBorder) }
                 else { TextField("Your answer", text: own).textFieldStyle(.roundedBorder) }
             }

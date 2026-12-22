@@ -7042,6 +7042,94 @@
         }
       }
     },
+    "Linux programs with windows": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pencereli Linux programları"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "带窗口的 Linux 程序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有視窗的 Linux 程式"
+          }
+        }
+      }
+    },
+    "LibreOffice Writer, GIMP, Gnumeric, Thonny and more, ready-made: downloaded once, each in a window of its own.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LibreOffice Writer, GIMP, Gnumeric, Thonny ve dahası hazır gelir: bir kez indirilir, her biri kendi penceresinde açılır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LibreOffice Writer、GIMP、Gnumeric、Thonny 等现成程序：下载一次，各自在自己的窗口中打开。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LibreOffice Writer、GIMP、Gnumeric、Thonny 等現成程式：下載一次，各自在自己的視窗中打開。"
+          }
+        }
+      }
+    },
+    "Codex as a chat": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet olarak Codex"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以聊天方式使用 Codex"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以聊天方式使用 Codex"
+          }
+        }
+      }
+    },
+    "Talk to Codex in a window made for touch: its changes, its commands and its questions with buttons. With your own OpenAI account.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codex ile dokunmaya uygun bir pencerede konuş: değişiklikleri, komutları ve soruları düğmelerle. Kendi OpenAI hesabınla."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在专为触控设计的窗口中与 Codex 对话：以按钮处理它的更改、命令和问题。使用你自己的 OpenAI 账户。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在專為觸控設計的視窗中與 Codex 對話：以按鈕處理它的更改、指令和問題。使用你自己的 OpenAI 帳號。"
+          }
+        }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {
