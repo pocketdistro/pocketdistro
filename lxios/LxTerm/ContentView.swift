@@ -400,6 +400,7 @@ struct TerminalHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> TerminalView {
         let v = session.view
+        session.refreshKeyBar()
         DispatchQueue.main.async {
             session.start()
             if focus { _ = v.becomeFirstResponder() }

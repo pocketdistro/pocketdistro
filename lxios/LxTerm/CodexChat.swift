@@ -553,8 +553,8 @@ private struct ApprovalCard: View {
             if !approval.reason.isEmpty { Text(verbatim: approval.reason).font(.footnote).foregroundStyle(.secondary) }
             HStack(spacing: 8) {
                 Button { agent.answer(approval, approval.no) } label: { Text("Decline").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.red)
-                if approval.session {
-                    Button { agent.answer(approval, "acceptForSession") } label: { Text("Always").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                if approval.session || !approval.rule.isEmpty {
+                    Button { agent.always(approval) } label: { Text("Always").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }
                 Button { agent.answer(approval, "accept") } label: { Text("Allow").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
             }

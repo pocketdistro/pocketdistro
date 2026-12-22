@@ -644,7 +644,7 @@ struct DesktopView: View {
             }
             // on its side with the keyboard up: every point for the windows. Folded away, not removed:
             // its question boxes (a workspace's name, a server's address) stay open while typing.
-            let folded = keyboardShown && vSize == .compact
+            let folded = keyboardShown && (vSize == .compact || desk.compact)   // (a phone upright too: the bar sat between the text and the keys)
             Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
                 .frame(maxHeight: folded ? 0 : nil)
                 .opacity(folded ? 0 : 1)

@@ -30,6 +30,7 @@ import UserNotifications
         let reason: String
         let itemID: String
         let session: Bool                                          // may be allowed for the whole chat
+        var rule: [String] = []                                    // or for good: commands that begin so (Codex keeps it)
         let no: String
     }
 
@@ -284,6 +285,19 @@ import UserNotifications
         pipe?.send(["id": a.raw, "result": ["decision": decision]])
     }
 
+    func always(_ a: Approval) {
+        if a.session { answer(a, "acceptForSession"); return }
+        approvals.removeAll { $0.id == a.id }
+        pipe?.send(["id": a.raw, "result": ["decision": ["acceptWithExecpolicyAmendment": ["execpolicy_amendment": a.rule]]]])
+    }
+
+    /// Only a look at files (ls, cat, grep…), one plain command: allowed without asking, as Codex
+    /// itself does on a computer. Anything a shell could make more of it is asked about.
+    static func onlyLooks(_ command: String) -> Bool {
+        guard !command.isEmpty, !command.contains(where: { "<>;&|$`\n\r\\(){}".contains($0) }) else { return false }
+        return ["ls", "cat", "head", "tail", "wc", "pwd", "grep"].contains(String(command.split(separator: " ").first ?? ""))
+    }
+
     func answer(_ q: Question, _ answers: [String: String]) {
         question = nil
         pipe?.send(["id": q.raw, "result": ["answers": answers.mapValues { ["answers": [$0]] }]])
@@ -427,8 +441,10 @@ import UserNotifications
             let offered = p["availableDecisions"] as? [Any]
             let names = offered?.compactMap { $0 as? String }
             let command = method.hasPrefix("item/command") ? CodexAgent.plainCommand(p) : nil
+            if let command, CodexAgent.onlyLooks(command) { pipe?.send(["id": raw, "result": ["decision": "accept"]]); return }
+            let rule = offered?.compactMap { (($0 as? [String: Any])?["acceptWithExecpolicyAmendment"] as? [String: Any])?["execpolicy_amendment"] as? [String] }.first ?? []
             approvals.append(Approval(id: key, raw: raw, command: command, reason: p["reason"] as? String ?? "", itemID: p["itemId"] as? String ?? "",
-                                      session: names?.contains("acceptForSession") ?? true, no: names?.contains("decline") ?? true ? "decline" : "cancel"))
+                                      session: names?.contains("acceptForSession") ?? true, rule: rule, no: names?.contains("decline") ?? true ? "decline" : "cancel"))
             tell()
         case "item/tool/requestUserInput":
             let parts = (p["questions"] as? [[String: Any]] ?? []).map { q in

@@ -76,14 +76,16 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     private func installKeyBar(on terminal: TerminalView) {
         // The keyboard host takes its accessory height when the view is installed.
         let layout = KeyBar.Layout()
-        guard keyBar?.layout != layout else { return }
+        // (asked of the view itself: one made while another was being made kept SwiftTerm's own
+        // bar, F1 and a key page instead of ^C, ^D and Paste, as on the desktop in build 132)
+        if let bar = terminal.inputAccessoryView as? KeyBar, bar.layout == layout { keyBar = bar; return }
         let bar = KeyBar(session: self, layout: layout)
         keyBar = bar
         terminal.inputAccessoryView = bar
         if terminal.isFirstResponder { terminal.reloadInputViews() }
     }
 
-    @objc private func refreshKeyBar() {
+    @objc func refreshKeyBar() {
         installKeyBar(on: view)
     }
 
@@ -99,6 +101,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// went away (after Safari's sheet for a sign-in, say): then it is asked for again.
     func showKeyboard() {
         Session.watchKeyboard()
+        installKeyBar(on: view)
         if view.isFirstResponder {
             if Session.keyboardVisible { return }
             _ = view.resignFirstResponder()
