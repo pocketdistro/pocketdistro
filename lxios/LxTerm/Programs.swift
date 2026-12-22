@@ -498,7 +498,9 @@ struct ProgramsView: View {
     @ObservedObject private var distros = DistroManager.shared
     @ObservedObject private var pro = Pro.shared
     @State private var distroID = UserDefaults.standard.string(forKey: "programsDistro") ?? ""
-    @State private var showPro = false
+    /// The Pro screen, and the program that led there: it is installed once Pro is on.
+    private struct Ask: Identifiable { let id = UUID(); var linux: Launcher?; var program: Program?; var name: String? { linux?.name ?? program?.name } }
+    @State private var ask: Ask?
     @State private var query = ""
     @Environment(\.openURL) private var openURL
 
@@ -535,7 +537,7 @@ struct ProgramsView: View {
                         Section(title) { ForEach(list) { row($0, d) } }
                     }
                 }
-                if !pro.unlocked { windowed(d) }
+                if !pro.unlocked { locked(d) }
             } else {
                 Text("Download a distribution first: Settings › Distributions.").foregroundStyle(.secondary)
             }
@@ -543,7 +545,13 @@ struct ProgramsView: View {
         .searchable(text: $query, prompt: Text("Search programs"))
         .onAppear { distros.refresh() }                            // (Debian may have been reset or unpacked since)
         .navigationTitle("Programs")
-        .sheet(isPresented: $showPro) { ProView() }
+        .sheet(item: $ask) { a in
+            ProView(program: a.name) {
+                if let l = a.linux { if l.linuxAppInstalled { openProgram(l) } else if apps.ready(l.short) { Task { _ = await apps.install(l.short) } } }
+                else if let p = a.program, let d = distro, ProgramInstaller.installed(p, in: p.place(d)) == nil { m.install(p, into: p.place(d)) }
+                else { NotificationCenter.default.post(name: .lxCloseSheets, object: nil); UserDefaults.standard.set(true, forKey: "desktop") }
+            }
+        }
         .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(m.failure ?? "") }
@@ -571,6 +579,54 @@ struct ProgramsView: View {
         }
     }
 
+    /// Without Pro: one card for the Desktop, not a list of locked programs (it made everything here
+    /// look paid). What opens there is under it; a search finds each, marked Pro.
+    @ViewBuilder private func locked(_ d: Distro) -> some View {
+        let web = shown("desktop"), linux = Launcher.linuxApps.filter { matches($0.name, $0.aboutText) }
+        if query.isEmpty {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    DesktopPictures().frame(height: 150).clipShape(RoundedRectangle(cornerRadius: 12)).allowsHitTesting(false).accessibilityHidden(true)
+                    HStack { Text("Pocket Distro Desktop").font(.headline); ProTag() }
+                    Text("Linux programs in windows, a taskbar, an external monitor.").font(.subheadline).foregroundStyle(.secondary)
+                    Button("See the Desktop") { ask = Ask() }.buttonStyle(.bordered)
+                }
+                .padding(.vertical, 6)
+                DisclosureGroup("What opens on it") {
+                    ForEach(web) { lockedRow($0, $0.place(d)) }
+                    ForEach(linux) { lockedRow($0) }
+                }
+            } footer: {
+                Text("These programs are free software from their own projects. Pro pays for the Desktop they open on.")
+            }
+        } else if !web.isEmpty || !linux.isEmpty {
+            Section("On Pocket Distro Desktop") {
+                ForEach(web) { lockedRow($0, $0.place(d)) }
+                ForEach(linux) { lockedRow($0) }
+            }
+        }
+    }
+
+    private func lockedRow(_ l: Launcher) -> some View {
+        ProgramRow(id: l.id, name: l.name, busy: nil) {
+            Text(l.about).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        } button: {
+            Button { ask = Ask(linux: l) } label: { ProTag() }.buttonStyle(.borderless)
+        }
+        .contextMenu { if l.linuxAppInstalled { Button("Remove", systemImage: "trash", role: .destructive) { remove(l) } } }
+        .swipeActions { if l.linuxAppInstalled { Button("Remove", role: .destructive) { remove(l) } } }
+    }
+
+    private func lockedRow(_ p: Program, _ d: Distro) -> some View {
+        let have = ProgramInstaller.installed(p, in: d) != nil
+        return ProgramRow(id: p.id, name: p.name, busy: nil) {
+            Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        } button: {
+            Button { ask = Ask(program: p) } label: { ProTag() }.buttonStyle(.borderless)
+        }
+        .swipeActions { if have { Button("Remove", role: .destructive) { m.remove(p, from: d) } } }
+    }
+
     private func row(_ l: Launcher) -> some View {
         let _ = m.revision
         let have = l.linuxAppInstalled, busy = apps.progress[l.short]
@@ -583,8 +639,8 @@ struct ProgramsView: View {
         } button: {
             if busy != nil { stop(busy) { apps.cancel(l.short) } }
             else if apps.removing.contains(l.short) { ProgressView() }
-            else if have { small("Open") { if pro.unlocked { openProgram(l) } else { showPro = true } } }
-            else { small("Install") { if !pro.unlocked { showPro = true } else if apps.ready(l.short) { Task { _ = await apps.install(l.short) } } else { openProgram(l) } } }
+            else if have { small("Open") { openProgram(l) } }
+            else { small("Install") { if apps.ready(l.short) { Task { _ = await apps.install(l.short) } } else { openProgram(l) } } }
         }
         .contextMenu { if have { Button("Remove", systemImage: "trash", role: .destructive) { remove(l) } } }
         .swipeActions { if have { Button("Remove", role: .destructive) { remove(l) } } }
@@ -614,14 +670,13 @@ struct ProgramsView: View {
         let v = p.variant(for: d)
         let have = ProgramInstaller.installed(p, in: d)
         let busy = m.progress[m.key(p, d)]
-        let locked = p.category == "desktop" && !pro.unlocked
         return ProgramRow(id: p.id, name: p.name, busy: busy, experimental: p.experimental == true) {
             Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-            if let ext = VSCode.extensions[p.id], d.id == Distro.debian.id {
+            if pro.unlocked, let ext = VSCode.extensions[p.id], d.id == Distro.debian.id {
                 Button {
-                    if pro.unlocked, let store = Store.shared { VSCode.shared.addExtension(ext, store) } else { showPro = true }
+                    if let store = Store.shared { VSCode.shared.addExtension(ext, store) }
                 } label: {
-                    Label(pro.unlocked ? "Also as a VS Code extension" : "VS Code extension · comes with the Desktop", systemImage: "chevron.left.forwardslash.chevron.right")
+                    Label("Also as a VS Code extension", systemImage: "chevron.left.forwardslash.chevron.right")
                         .font(.caption)
                 }
                 .buttonStyle(.borderless).padding(.top, 2)
@@ -635,7 +690,6 @@ struct ProgramsView: View {
         } button: {
             if busy != nil { stop(busy) { m.cancel(p, d) } }
             else if v == nil { Text("Not for \(d.name)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
-            else if locked { small(have == nil ? "Install" : "Open") { showPro = true } }
             else if let have, let v, !have.current(p, v) { small("Update") { m.install(p, into: d) } }
             else if have != nil {
                 if let l = Launcher.any(p.id) { small("Open") { openProgram(l) } }

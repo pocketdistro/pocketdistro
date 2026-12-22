@@ -126,6 +126,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section { ProSettingsRow() }
                 Section("Text") {
                     HStack {
                         Text("Size")

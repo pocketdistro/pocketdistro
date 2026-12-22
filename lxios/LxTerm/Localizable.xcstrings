@@ -7610,6 +7610,125 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "此裝置的可用空間不足：需要 %@。" } }
       }
     },
+    "%@ opens in a window on the Desktop, which is part of Pro.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@, Pro'nun bir parçası olan Masaüstü'nde pencerede açılır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 在桌面的窗口中打开，桌面是 Pro 的一部分。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 在桌面的視窗中打開，桌面是 Pro 的一部分。" } }
+      }
+    },
+    "Linux programs in windows": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencerelerde Linux programları" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "窗口中的 Linux 程序" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "視窗中的 Linux 程式" } }
+      }
+    },
+    "Writing, spreadsheets, drawing, Python: they open here by touch, with the iPhone's keyboard.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yazı, tablo, çizim, Python: burada dokunarak ve iPhone klavyesiyle kullanılır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "写作、表格、绘图、Python：在这里用触控和 iPhone 键盘操作。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "寫作、表格、繪圖、Python：在這裡用觸控和 iPhone 鍵盤操作。" } }
+      }
+    },
+    "A code editor": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kod düzenleyici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "代码编辑器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "程式碼編輯器" } }
+      }
+    },
+    "VS Code (code-server) in a window next to your shell.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kabuğunuzun yanında, pencerede VS Code (code-server)." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "VS Code（code-server）在窗口中，与终端并排。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "VS Code（code-server）在視窗中，與終端機並排。" } }
+      }
+    },
+    "Always free": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Her zaman ücretsiz" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "始终免费" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "始終免費" } }
+      }
+    },
+    "Linux and every distribution, the terminal, all programs for the terminal, coding agents among them, ssh and your files.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Linux ve tüm dağıtımlar, terminal, kodlama ajanları dahil bütün terminal programları, ssh ve dosyalarınız." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Linux 与所有发行版、终端、包括编程代理在内的所有终端程序、ssh 和你的文件。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Linux 與所有發行版、終端機、包括程式設計代理在內的所有終端機程式、ssh 和你的檔案。" } }
+      }
+    },
+    "The programs that open on the Desktop are free software from their own projects. Pro pays for the Desktop, not for them.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Masaüstü'nde açılan programlar kendi projelerinin özgür yazılımlarıdır. Pro'nun ücreti onlar için değil, Masaüstü içindir." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在桌面上打开的程序是各自项目的自由软件。Pro 的费用用于桌面，而不是这些程序。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在桌面上打開的程式是各自專案的自由軟體。Pro 的費用用於桌面，而不是這些程式。" } }
+      }
+    },
+    "Everything in Pro for %lld days. Then the Desktop and the windows on it close unless you buy Pro, once, for %@. No subscription, nothing is charged by itself, and your files stay.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%1$lld gün boyunca Pro'daki her şey açık. Sonra Pro'yu bir kez %2$@ karşılığında satın almazsanız Masaüstü ve üzerindeki pencereler kapanır. Abonelik yok, kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%1$lld 天内可使用 Pro 的全部功能。之后，除非以 %2$@ 一次性购买 Pro，否则桌面及其窗口将关闭。无订阅，不会自动扣费，你的文件会保留。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%1$lld 天內可使用 Pro 的全部功能。之後，除非以 %2$@ 一次性購買 Pro，否則桌面及其視窗將關閉。無訂閱，不會自動扣款，你的檔案會保留。" } }
+      }
+    },
+    "One purchase, yours for good, also on your other devices with the same Apple Account.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Tek satın alma, kalıcı olarak sizin; aynı Apple Hesabı'nı kullanan diğer cihazlarınızda da." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "一次购买，永久拥有，也适用于使用同一 Apple 账户的其他设备。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "一次購買，永久擁有，也適用於使用同一 Apple 帳號的其他裝置。" } }
+      }
+    },
+    "Linux programs in windows, a taskbar, an external monitor.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencerelerde Linux programları, görev çubuğu, harici monitör." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "窗口中的 Linux 程序、任务栏、外接显示器。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "視窗中的 Linux 程式、工作列、外接顯示器。" } }
+      }
+    },
+    "See the Desktop": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Masaüstü'nü Gör" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "查看桌面" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "查看桌面" } }
+      }
+    },
+    "What opens on it": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Üzerinde neler açılır" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "可以打开什么" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "可以打開什麼" } }
+      }
+    },
+    "On Pocket Distro Desktop": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pocket Distro Masaüstü'nde" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在 Pocket Distro 桌面上" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在 Pocket Distro 桌面上" } }
+      }
+    },
+    "These programs are free software from their own projects. Pro pays for the Desktop they open on.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu programlar kendi projelerinin özgür yazılımlarıdır. Pro'nun ücreti, açıldıkları Masaüstü içindir." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这些程序是各自项目的自由软件。Pro 的费用用于承载它们的桌面。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "這些程式是各自專案的自由軟體。Pro 的費用用於承載它們的桌面。" } }
+      }
+    },
+    "Yours": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Sizin" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已拥有" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已擁有" } }
+      }
+    },
+    "Pocket Distro Pro": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pocket Distro Pro" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Pocket Distro Pro" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Pocket Distro Pro" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

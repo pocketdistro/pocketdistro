@@ -1613,11 +1613,11 @@ struct DesktopPreview: View {
                     Spacer()
                 }
             }
-            fakeWindow("claude", x: 0.5, y: 0.3, w: 0.46, h: 0.55) {
+            fakeWindow("Terminal", x: 0.5, y: 0.3, w: 0.46, h: 0.55) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: "> explain this folder").foregroundStyle(.green)
-                    Text(verbatim: "● Reading 12 files…").foregroundStyle(.orange)
-                    Text(verbatim: "The project is a small web server…").foregroundStyle(.white.opacity(0.8))
+                    Text(verbatim: "$ python3 app.py").foregroundStyle(.green)
+                    Text(verbatim: "Serving on port 8000").foregroundStyle(.orange)
+                    Text(verbatim: "GET /index.html 200").foregroundStyle(.white.opacity(0.8))
                 }
                 .font(.system(size: 8, design: .monospaced)).padding(8)
             }
