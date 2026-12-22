@@ -38,5 +38,5 @@ zh-Hant
 ## In-app purchase record (App Store Connect)
 - Reference name: Pocket Distro Pro · Product ID: com.heyobi.lxterm.pro · Non-consumable
 - Display name: Pocket Distro Desktop · Description: Windows, VS Code and an external monitor.
-- Price: suggested $9.99 (tier to be confirmed by the user)
+- Price: $6.99 at launch, then $9.99 (decided by the user on 2026-12-22)
 - Needs: Paid Apps Agreement, bank and tax info in App Store Connect (user)
