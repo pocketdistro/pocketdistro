@@ -16,7 +16,7 @@ import WebKit
         await Pause.main(1.5)
         try? Data(name.utf8).write(to: dir.appendingPathComponent("ready"))
         let t = Date()
-        while (try? String(contentsOf: dir.appendingPathComponent("next"), encoding: .utf8)) != name, Date().timeIntervalSince(t) < 120 { await Pause.main(0.2) }
+        while (try? String(contentsOf: dir.appendingPathComponent("next"), encoding: .utf8)) != name, Date().timeIntervalSince(t) < 180 { await Pause.main(0.2) }
         say("shot \(name)")
     }
 
