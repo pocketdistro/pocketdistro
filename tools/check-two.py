@@ -34,7 +34,7 @@ def run(name, script, secs, stop):
             l = l.decode(errors="replace").rstrip(); m = re.match(r"@(\d+) :(\d+) (\d+) windows", l)
             if m:
                 if int(m[3]) and m[2] not in shown: shown[m[2]] = int(m[1]); print(f"   :{m[2]} has its window after {m[1]} s", flush=True)
-            elif l.strip() and not re.match(r"\s*(\[(sys|sched|sig|unix)|I/aoi)", l): print("  ", l[:260], flush=True)
+            elif l.strip() and not re.match(r"\s*(\[(sys|sched|sig|unix|proc)|I/aoi|\d+:\d)", l): print("  ", l[:260], flush=True)
     for f in (rss, read): threading.Thread(target=f, daemon=True).start()
     while time.time() - t < secs and p.poll() is None and len(shown) < stop: time.sleep(0.5)
     ok = len(shown) >= stop
@@ -56,7 +56,13 @@ if WHAT == "together":
 elif WHAT == "lost":
     lose("pcmanfm")
     run("pcmanfm, its records lost, cut off after 45 s", f"T0=$(date +%s); NS=26\n{start('pcmanfm')}{wait}", 45, 1)
-    run("pcmanfm, opened again", f"T0=$(date +%s); NS=26\n{start('pcmanfm')}{wait}", 60, 1)
+    print("step file:", open(ROOT + "/tmp/pocket-x-26.step").read().strip())
+    left = {key(t): t for t in open(st, encoding="utf-8").read().split("\n\n") if t.strip()}     # (LinuxAppStore.repair)
+    for i in ("x-base", "pcmanfm"):
+        for t in open(f"{ROOT}/var/lib/pocketdistro/dpkg/{i}.status", encoding="utf-8").read().split("\n\n"):
+            if t.strip() and "\nStatus: install ok installed" not in left.get(key(t), ""): left[key(t)] = t.strip("\n")
+    open(st, "w", encoding="utf-8").write("\n\n".join(t.strip("\n") for t in left.values()) + "\n")
+    bad += not run("pcmanfm, repaired and opened again", f"T0=$(date +%s); NS=26\n{start('pcmanfm')}{wait}", 60, 1)
 else:
     bad += not run("pcmanfm, first open", f"T0=$(date +%s); NS=26\n{start('pcmanfm')}{wait}", 140, 1)
     print("sockets left:", subprocess.run(f"ls -la '{ROOT}/tmp' '{ROOT}/tmp/.X11-unix' '{ROOT}/root/.config' 2>/dev/null | cut -c1-120", shell=True, capture_output=True, text=True).stdout)
