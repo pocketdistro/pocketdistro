@@ -11,7 +11,7 @@ main{max-width:1040px;margin:0 auto;padding:40px 16px 64px}
 header{text-align:center}header img.icon{width:112px;height:112px;border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
 h1{font-size:clamp(30px,5vw,46px);line-height:1.15;margin:18px 0 10px;letter-spacing:-.02em}
 .lead{font-size:clamp(17px,2.2vw,20px);color:var(--muted);max-width:720px;margin:0 auto 22px}
-.badge img{height:54px}
+.badge img{height:54px}.rate{color:var(--muted);font-size:15px;margin:12px 0 0}
 .shots{display:flex;gap:14px;overflow-x:auto;padding:28px 0 8px;scroll-snap-type:x mandatory}
 .shots img{height:min(560px,70vh);border-radius:18px;scroll-snap-align:center;flex:none;box-shadow:0 8px 24px rgba(0,0,0,.15)}
 h2{font-size:28px;margin:48px 0 12px;letter-spacing:-.01em}
@@ -68,6 +68,7 @@ def page(app):
   <h1>{e(app['h1'])}</h1>
   <p class="lead">{e(app['lead'])}</p>
   <a class="badge" href="{app['store']}"><img src="{BADGE}" alt="Download {e(app['name'])} on the App Store"></a>
+  <p class="rate">Using it already? <a href="{app['store']}?action=write-review">Rate it on the App Store</a> or <a href="{app['repo']}">give it a star on GitHub</a>: both help other people find it.</p>
 </header>
 <div class="shots">
 {shots}
@@ -108,6 +109,7 @@ lxterm_app = dict(
     features_title='Real Linux distributions, not a set of ported commands',
     features=[('Eight distributions', 'Debian comes with the app; Ubuntu, Alpine, Fedora, AlmaLinux, Rocky Linux, openSUSE and Arch Linux ARM download in seconds. Each is the project\'s own official arm64 image (Arch: its own packages), unmodified and checked before use.'),
               ('Real package managers', 'apt, dnf, zypper, pacman and apk install from the distributions\' own mirrors, maintainer scripts and hooks included.'),
+              ('Developer tools in one tap', 'Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools, unchanged from their official releases and checked before they are installed.'),
               ('Python, git, SSH, tmux', 'Python and pip (compiled wheels included), git, OpenSSH and tmux; Ctrl-C, Ctrl-Z, fg and bg work as on any Linux machine.'),
               ('Ports and a built-in browser', 'Servers you start, such as python3 -m http.server, Flask or Jupyter, are listed with the program that opened them and open right inside the app.'),
               ('Shortcuts and Siri', 'Run commands and saved commands from the Shortcuts app and Siri, pass text in, send the output to other apps, or run them every day. Seven ready-made tools, from the weather where you are to Hacker News.'),
@@ -126,6 +128,7 @@ lxterm_app = dict(
          ('Which Linux distributions can I run on iPhone?', 'Debian 13 (included), Ubuntu 26.04 LTS, Alpine Linux, Fedora, AlmaLinux 10, Rocky Linux 10, openSUSE Tumbleweed and Arch Linux ARM, each from its official arm64 image or repositories, unmodified.'),
          ('How do I use apt, dnf or pacman on my iPhone?', 'Open a tab in the distribution and use its package manager as usual: apt install htop in Debian or Ubuntu, dnf install htop in Fedora, AlmaLinux or Rocky Linux, pacman -S htop in Arch Linux ARM.'),
          ('Can I run Python and pip on iPhone?', 'Yes. Python 3 is installed in Debian; pip installs packages from PyPI, including compiled ones such as polars, because Pocket Distro runs real Linux arm64 binaries.'),
+         ('Can I run Claude Code on iPhone?', 'Yes, in the terminal and with your own account. Install it from Programs in Pocket Distro, or as its own instructions say.'),
          ('Can I run a web server or Jupyter on iPhone?', 'Yes. Start it in a tab and it appears under Ports; open it in the built-in browser. It keeps running while Pocket Distro is open.'),
          ('How is Pocket Distro different from iSH and a-Shell?', 'iSH emulates a 32-bit x86 PC running Alpine; a-Shell offers commands ported to iOS. Pocket Distro runs the distributions\' own 64-bit ARM programs unmodified, with their package managers and archives.'),
          ('Is it fast?', 'Programs run in an interpreter, because iOS allows no JIT, with the package tools sped up: on AlmaLinux, dnf starts in about 0.4 seconds. Shell work, scripts, editors, git and Python are comfortable; heavy computing is slower than on a computer.'),
