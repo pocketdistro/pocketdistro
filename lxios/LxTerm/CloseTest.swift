@@ -178,6 +178,18 @@ import WebKit
             for w in desk.windows where Desktop.linuxApp(w.kind) != nil { desk.close(w.id, force: true) }
             _ = await until(10) { !Ports.shared.list.contains { $0.port == l.port } }
         }
+        if what.contains("mousepad") {                             // (damaged as builds up to 135 could leave it: found, got again)
+            let r = Distro.debian.root, fm = FileManager.default, info = r.appendingPathComponent("var/lib/dpkg/info")
+            let ours = Set(LinuxAppStore.shared.manifest?.apps["mousepad"]?.packages ?? [])
+            check(LinuxAppStore.damaged(r, ours).isEmpty, "nothing is damaged after an install: \(LinuxAppStore.damaged(r, ours).sorted().prefix(5))")
+            let bin = r.appendingPathComponent("usr/bin/mousepad"), list = info.appendingPathComponent("mousepad.list"), was = try? Data(contentsOf: bin)
+            try? Data("x".utf8).write(to: bin); try? Data("/usr/bin/mouse".utf8).write(to: list)
+            check(LinuxAppStore.damaged(r, ours) == ["mousepad"], "a damaged program is found")
+            UserDefaults.standard.set(false, forKey: "linuxAppsChecked")
+            LinuxAppStore.shared.checkOnce()
+            let s = await until(300) { UserDefaults.standard.bool(forKey: "linuxAppsChecked") }
+            check(s != nil && was != nil && fm.contents(atPath: bin.path) == was && LinuxAppStore.damaged(r, ours).isEmpty, "and got again in \(Int(s ?? -1)) s")
+        }
         if part != nil, let l = mine.last {
             let others = mine.dropLast().filter(\.linuxAppInstalled)
             l.remove(store)

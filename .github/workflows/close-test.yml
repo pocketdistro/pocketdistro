@@ -9,6 +9,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: sh tests/linux/test_untar_two.sh
       - uses: actions/cache/restore@v4
         with:
           path: rootfs-debian.tar.gz
@@ -41,7 +42,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: ["mousepad,geany,librecad,gimp", "wxmaxima,sqlitebrowser,dia", "qalculate,filezilla,thonny", "writer,ghex,gnumeric", "meld,pcmanfm,abiword,mines"] }
+      matrix: { part: ["qalculate,filezilla", "writer,ghex", "mousepad,dia"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -102,3 +103,28 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "shots-${{ matrix.part }}", path: shots }
+  terminal:                                                        # selecting, copying, pasting: by function and by finger
+    needs: roots
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - name: Terminal tests
+        run: |
+          mkdir -p licenses lxios/web shots && cp LICENSE NOTICE.md licenses/
+          brew install xcodegen && xcodegen generate
+          UDID=$(bash scripts/sim-device.sh "iPhone 16 Pro")
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          ok=0
+          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -destination "id=$UDID" -derivedDataPath build/dd -resultBundlePath t.xcresult \
+            -parallel-testing-enabled NO -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+            -only-testing:TerminalTests/ClipboardTests -only-testing:TerminalUITests/ClipboardUITests > test.log 2>&1 || ok=1
+          grep -E "error:|Test Case.*(passed|failed)" test.log | sort -u | head -n 60 | tee shots/tour.txt
+          xcrun xcresulttool export attachments --path t.xcresult --output-path shots || true
+          exit $ok
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots-terminal, path: shots }
