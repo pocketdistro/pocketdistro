@@ -221,7 +221,6 @@ T = {
     "zoxide": dict(task=("zoxide add /usr/lib && zoxide query lib", r"/usr/lib", 120)),
     "starship": dict(task=("starship prompt; echo; starship --version", r"starship \d", 120)),
     "glow": dict(task=("printf '# Title\\n\\n- item\\n' > /tmp/r.md && glow /tmp/r.md", r"Title", 120)),
-    "yt-dlp": dict(task=("yt-dlp --version", r"\d{4}\.\d", 600)),
     "rclone": dict(task=("rclone lsf /etc | head -n 40", r"os-release", 120), ui=dict(argv=["/usr/local/bin/rclone", "config"], ready=120, keys=["q"], quit=())),
     "nvim": dict(ui=dict(argv=["/usr/local/bin/nvim", "/tmp/n.txt"], ready=120, keys=["i", "h", "e", "y"], quit=("\x1b", ":wq\r")),
                  after=("cat /tmp/n.txt", r"hey", 60)),

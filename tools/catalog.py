@@ -102,7 +102,6 @@ R = [
     dict(id="starship", name="Starship", cat="cli", desc="Shell prompt", home="https://starship.rs", kind="gh", repo="starship/starship", assets={"any": r"starship-aarch64-unknown-linux-musl\.tar\.gz"}, bins=["starship"]),
     dict(id="btop", name="btop", cat="cli", desc="Resource monitor", home="https://github.com/aristocratos/btop", kind="gh", repo="aristocratos/btop", assets={"any": r"btop-aarch64-(unknown-)?linux-musl\.tbz"}, bins=["btop"], skip=True),
     dict(id="glow", name="Glow", cat="cli", desc="Markdown in the terminal", home="https://github.com/charmbracelet/glow", kind="gh", repo="charmbracelet/glow", assets={"any": r"glow_[\d.]+_Linux_arm64\.tar\.gz"}, bins=["glow"]),
-    dict(id="yt-dlp", name="yt-dlp", cat="cli", desc="Video and audio downloader", home="https://github.com/yt-dlp/yt-dlp", kind="gh", repo="yt-dlp/yt-dlp", assets={"glibc": r"yt-dlp_linux_aarch64"}, bins=["yt-dlp"]),
     dict(id="rclone", name="rclone", cat="cli", desc="Files to and from cloud storage", home="https://rclone.org", kind="gh", repo="rclone/rclone", assets={"any": r"rclone-v[\d.]+-linux-arm64\.zip"}, bins=["rclone"]),
     dict(id="restic", name="restic", cat="cli", desc="Backups", home="https://restic.net", kind="gh", repo="restic/restic", assets={"any": r"restic_[\d.]+_linux_arm64\.bz2"}, bins=["restic"], skip=True),
     # editors and terminal
