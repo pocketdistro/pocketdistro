@@ -46,12 +46,12 @@ rm -rf build/xaot; mkdir -p build/xaot/prof build/xaot/ranges build/xaot/c build
 python3 tools/aot-train-linuxapps.py "$R" build/lxrun build/xaot/prof $APPS
 ls -la build/xaot/prof; cp /tmp/train-*.log . 2>/dev/null; for f in xserver jwm websockify; do echo "   $f log:"; tail -5 /tmp/train-$f.log; done
 PROF_EXCLUDE='^_*(mem(cpy|move|set|chr|cmp)|rawmemchr|str(len|nlen|chr|chrnul|rchr|cmp|ncmp|cpy)|stpcpy)(_|$)' \
-    python3 tests/linux/prof_funcs.py "$R" $COVER build/xaot/ranges build/xaot/prof/*.prof > /dev/null 2>&1
+    python3 tests/linux/prof_funcs.py "$R" $COVER build/xaot/ranges build/xaot/prof/*.prof > /tmp/funcs.log 2>&1; tail -60 /tmp/funcs.log
 
 echo "== translated"
 # (Debian's tables have these: tools/aot-build-debian.sh)
 SKIP='^(libLLVM|libgallium|libc\.so|ld-linux|libstdc\+\+|libz\.so|liblzma|libzstd|python3|libpython|bash|libgcc_s|libapt|dpkg|liblz4|libxxhash)'
-KEEP='^(Xtigervnc|libgtk-3|libgdk-3|libcairo\.|libpango|libharfbuzz\.|libfreetype|libfontconfig|libpixman|libglib-2|libgobject|libgio-2|libX11\.|libxcb\.|libQt5(Core|Gui|Widgets)|libQt6(Core|Gui|Widgets)|libtcl8|libtk8|libgdk_pixbuf|libpng16|libexpat|libfribidi|libgraphite2)'
+KEEP=${KEEP:-'^(Xtigervnc|libgtk-3|libgdk-3|libcairo\.|libpango|libharfbuzz\.|libfreetype|libfontconfig|libpixman|libglib-2|libgobject|libgio-2|libX11\.|libxcb\.|libQt5(Core|Gui|Widgets)|libQt6(Core|Gui|Widgets)|libtcl8|libtk8|libgdk_pixbuf|libpng16|libexpat|libfribidi|libgraphite2)'}
 names=""
 for rf in build/xaot/ranges/*.ranges; do
     b=$(basename "$rf" .ranges)
@@ -64,7 +64,7 @@ for rf in build/xaot/ranges/*.ranges; do
     build/aotgen "$real" "$n" "build/xaot/c/aot_$n.c" "$rf" > /tmp/aotgen.log 2>&1 || { rm -f "build/xaot/c/aot_$n.c"; continue; }
     cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c "build/xaot/c/aot_$n.c" -o "build/xaot/o/aot_$n.o" || { rm -f "build/xaot/c/aot_$n.c"; continue; }
     names="$names aot_$n"
-    echo "   $n: $(tail -1 /tmp/aotgen.log)"
+    echo "   $n: $(tail -1 /tmp/aotgen.log), $(($(gzip -9 -c "build/xaot/o/aot_$n.o" | wc -c) / 1024)) KiB zipped"
 done
 [ -n "$names" ] || { echo "no tables"; exit 1; }
 { echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
@@ -85,3 +85,4 @@ for c in "fc-list | sort | head -20" "python3 -c 'import tkinter; print(tkinter.
 done
 [ $bad = 0 ] || { echo "outputs differ: no tables"; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT" && cp build/xaot/c/aot_*.c "$OUT/" && ls -l "$OUT" | tail -n +2 | awk '{s+=$5} END {print "== C sources:", s/1048576, "MiB"}'
+if [ -n "${AGAIN:-}" ]; then echo "== opened again with the tables"; mkdir -p build/xaot/prof2; python3 tools/aot-train-linuxapps.py "$R" build/lxrun-xaot build/xaot/prof2 $APPS | grep trained; fi

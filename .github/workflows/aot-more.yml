@@ -1,0 +1,23 @@
+name: Speed tables for more Linux apps
+on: { push: { branches: ['aot-more'] } }
+jobs:
+  tables:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 170
+    strategy: { fail-fast: false, matrix: { apps: ["writer", "filezilla wxmaxima", "librecad dia", "ghex meld"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+          fail-on-cache-miss: true
+      - run: |
+          mkdir -p la; for a in x-base ${{ matrix.apps }}; do curl -sfL -o la/$a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/$a.tar.gz; done
+          mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          sudo KEEP=. AGAIN=1 sh tools/aot-build-linuxapps.sh "$RUNNER_TEMP/deb" la out ${{ matrix.apps }}
+      - if: always()
+        run: n=$(echo "${{ matrix.apps }}" | tr ' ' -); echo "N=$n" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "aot-${{ env.N }}", path: "linuxapps-train-*.png" }

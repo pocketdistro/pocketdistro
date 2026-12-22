@@ -11,7 +11,7 @@ import os, signal, subprocess, sys, time
 
 ROOT, LXRUN, PROF = sys.argv[1], sys.argv[2], sys.argv[3]
 APPS = sys.argv[4:]
-CMD = {"thonny": "thonny", "gnumeric": "gnumeric", "abiword": "abiword", "writer": "/usr/bin/libreoffice --writer",
+CMD = {"thonny": "thonny", "gnumeric": "gnumeric", "abiword": "abiword", "writer": "/usr/lib/libreoffice/program/soffice.bin --writer --norestore",
        "gimp": "/usr/bin/gimp", "sqlitebrowser": "sqlitebrowser", "mousepad": "mousepad", "geany": "geany", "meld": "meld",
        "qalculate": "qalculate-gtk", "wxmaxima": "wxmaxima", "librecad": "librecad", "filezilla": "filezilla", "dia": "dia",
        "ghex": "ghex", "mines": "/usr/games/sgt-mines", "pcmanfm": "pcmanfm /root", "dillo": "dillo"}
