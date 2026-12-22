@@ -121,6 +121,7 @@ struct SettingsView: View {
     @AppStorage("keyBarSymbols") private var keyBarSymbols = true
     @State private var size = Settings.fontSize
     @State private var resetting: Distro?
+    @State private var showFolders = UserDefaults.standard.string(forKey: "show") == "folders"   // (CI's screenshot)
     @ObservedObject private var distros = DistroManager.shared
 
     var body: some View {
@@ -222,6 +223,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationDestination(isPresented: $showFolders) { LinkedFoldersView() }
             .onChange(of: size) { _, v in Settings.fontSize = v }
             .onChange(of: theme) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
             .onChange(of: font) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
