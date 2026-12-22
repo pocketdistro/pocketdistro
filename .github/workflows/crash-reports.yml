@@ -1,0 +1,19 @@
+name: Crash reports
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/crash-reports.*', '.github/workflows/crash-reports.yml']
+permissions: { contents: read }
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tools/crash-reports.cjs
+      - uses: actions/upload-artifact@v4
+        with: { name: crash, path: crash.enc, retention-days: 1 }
