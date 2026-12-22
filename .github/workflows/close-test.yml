@@ -121,10 +121,20 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
           ok=0
-          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -destination "id=$UDID" -derivedDataPath build/dd -resultBundlePath t.xcresult \
-            -parallel-testing-enabled NO -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-            -only-testing:TerminalTests/ClipboardTests -only-testing:TerminalTests/ProTests -only-testing:TerminalUITests/ClipboardUITests > test.log 2>&1 || ok=1
-          grep -E "error:|Test Case.*(passed|failed)" test.log | sort -u | head -n 60 | tee shots/tour.txt
+          A="-project LxTerm.xcodeproj -scheme LxTerm -destination id=$UDID -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO"
+          xcodebuild build-for-testing $A > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -n 40; exit 1; }
+          echo "built $(date -u +%T)"
+          for i in $(seq 30); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
+          set +e
+          for t in TerminalTests/ClipboardTests TerminalUITests/ClipboardUITests TerminalTests/ProTests; do
+            n=${t#*/}; echo "== $n $(date -u +%T)"
+            (sleep 420; echo "== $n: no end after 7 minutes"; sample LxTerm 2 -file "shots/$n-stuck.txt" > /dev/null 2>&1; xcrun simctl io "$UDID" screenshot "shots/$n-stuck.png" > /dev/null 2>&1; pkill -INT xcodebuild) & w=$!
+            xcodebuild test-without-building $A -parallel-testing-enabled NO -only-testing:$t -resultBundlePath $n.xcresult 2>&1 | tee -a test.log | grep --line-buffered -E "error:|Test Case.*(started|passed|failed)"
+            [ "${PIPESTATUS[0]}" = 0 ] || ok=1
+            kill $w 2>/dev/null || true
+          done
+          grep -E "error:|Test Case.*(passed|failed)" test.log | sort -u | head -n 60 > shots/tour.txt
+          grep -qE "error:|Test Case.*failed" test.log && ok=1
           # the Programs list and the Pro screen as someone without Pro sees them (English and Turkish)
           xcrun simctl spawn "$UDID" defaults delete com.heyobi.lxterm proOwned 2>/dev/null || true
           for l in en tr; do for v in pro programs settings; do
@@ -132,7 +142,7 @@ jobs:
             xcrun simctl launch "$UDID" com.heyobi.lxterm -show $v -AppleLanguages "($l)" || true; sleep 14
             xcrun simctl io "$UDID" screenshot "shots/$v-$l.png" > /dev/null 2>&1 || true
           done; done
-          xcrun xcresulttool export attachments --path t.xcresult --output-path shots || true
+          xcrun xcresulttool export attachments --path ClipboardUITests.xcresult --output-path shots || true
           exit $ok
       - if: always()
         uses: actions/upload-artifact@v4
