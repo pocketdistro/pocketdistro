@@ -23,8 +23,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Explore (display sizes, Codex's app-server)
         if: contains(inputs.parts, 'explore')
-        run: python3 tools/explore-gui.py explore 2>&1 | tee explore.txt
-      - if: contains(inputs.parts, 'explore')
+        run: |
+          timeout -k 5 240 python3 -u tools/explore-gui.py explore display > explore-display.txt 2>&1 &
+          timeout -k 5 240 python3 -u tools/explore-gui.py explore codex > explore-codex.txt 2>&1 &
+          wait || true
+      - if: always() && contains(inputs.parts, 'explore')
         uses: actions/upload-artifact@v4
         with: { name: explore, path: "explore*" }
       - uses: actions/cache/restore@v4
