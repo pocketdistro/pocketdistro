@@ -36,19 +36,19 @@ class API(http.server.BaseHTTPRequestHandler):
         ev({"type": "response.completed", "response": {"id": f"r{n}", "usage": {"input_tokens": 1, "input_tokens_details": None, "output_tokens": 1, "output_tokens_details": None, "total_tokens": 2}}})
 threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8766), API).serve_forever, daemon=True).start()
 
-m, sl = pty.openpty()
 t0 = time.time()
-q = subprocess.Popen([LX, "-e", "HOME=/root", "-C", "/root", ROOT, "/bin/bash", "-lc", "stty raw -echo; printf '\\nPOCKET-READY\\n'; cd /root; exec /opt/codex/bin/codex app-server 2>/tmp/pocket-codex.log"],
-                     stdin=sl, stdout=sl, stderr=open("lxrun-err.txt", "w"), start_new_session=True)
-os.close(sl)
+q = subprocess.Popen([LX, ROOT, "stty raw -echo; printf '\\nPOCKET-READY\\n'; cd /root; exec /opt/codex/bin/codex app-server 2>/tmp/pocket-codex.log"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open("lxrun-err.txt", "w"))
+m = q.stdout.fileno()
 got, buf, ready = [], b"", threading.Event()
 def say(*a): print(f"{time.time() - t0:7.2f}", *a, flush=True)
-def send(d): os.write(m, json.dumps(d, ensure_ascii=False).encode() + b"\n")
+def send(d): q.stdin.write(json.dumps(d, ensure_ascii=False).encode() + b"\n"); q.stdin.flush()
 def read():
     global buf
     while True:
         try: b = os.read(m, 65536)
         except OSError: return
+        if not b: return
         buf += b
         while b"\n" in buf:
             l, buf = buf.split(b"\n", 1)
@@ -77,7 +77,7 @@ def turn(i, text):
     n = sum(1 for d in got if d.get("method") == "turn/completed")
     ask(i, "turn/start", {"threadId": tid, "input": [{"type": "text", "text": text, "text_elements": []}], "approvalPolicy": "untrusted", "sandboxPolicy": {"type": "dangerFullAccess"}})
     s = time.time()
-    while time.time() - s < 60 and sum(1 for d in got if d.get("method") == "turn/completed") <= n: time.sleep(0.05)
+    while time.time() - s < 30 and sum(1 for d in got if d.get("method") == "turn/completed") <= n: time.sleep(0.05)
 turn(5, "hello ğüş 中文 " + "x" * 50000)                             # (a long message through the terminal's buffer)
 turn(6, "again")
 r = ask(7, "thread/resume", {"threadId": tid, **rules})
