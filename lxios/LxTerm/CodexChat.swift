@@ -192,8 +192,9 @@ struct CodexChat: View {
                 Section(agent.account) {
                     Button(role: .destructive) { agent.signOut() } label: { Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") }
                 }
-            } label: { circle("slider.horizontal.3") }
+            } label: { disc("slider.horizontal.3") }                   // (a menu's glass takes its label's whole frame)
             .buttonStyle(.plain)
+            .frame(width: 42, height: 42)
             .accessibilityLabel(Text("Options"))
             round("square.and.pencil", "New chat") { agent.newChat(); typing = true }
         }
@@ -201,11 +202,14 @@ struct CodexChat: View {
         .frame(maxWidth: 780)
     }
 
-    private func circle(_ symbol: String) -> some View {
+    private func disc(_ symbol: String) -> some View {
         Image(systemName: symbol).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
             .frame(width: 36, height: 36)
             .modifier(PocketGlass(shape: Circle(), interactive: true))
-            .frame(width: 42, height: 42).contentShape(Rectangle())
+    }
+
+    private func circle(_ symbol: String) -> some View {
+        disc(symbol).frame(width: 42, height: 42).contentShape(Rectangle())
     }
 
     private func round(_ symbol: String, _ label: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
