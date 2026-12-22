@@ -2,7 +2,8 @@ name: Pool test
 on: { push: { branches: ['pool-test'] } }
 jobs:
   pool:
-    runs-on: xcode-27
+    runs-on: ${{ matrix.on }}
+    strategy: { fail-fast: false, matrix: { on: [xcode-27, macos-26, macos-15] } }
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
