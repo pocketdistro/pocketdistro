@@ -1,5 +1,12 @@
 <!-- Thank you! Please read CONTRIBUTING.md first. -->
 
+## What changes, and why
+
+## Tested on
+
+<!-- Device and iOS version, with a short recording or screenshots. Engine work: measurements
+     and how to repeat them. Please also say what you did not test. -->
+
 - [ ] I agree to the contributor terms in `CONTRIBUTING.md` (GPL-3.0-or-later, plus the
       license to the maintainers for official builds in app stores).
 - [ ] Each commit has a `Signed-off-by` line (`git commit -s`).
