@@ -5,3 +5,4 @@ union res_sockaddr_union { struct sockaddr_in sin; struct sockaddr_in6 sin6; cha
 #ifndef res_getservers
 #define res_getservers(st, a, n) ((void)(a), 0)
 #endif
+#define res_ndestroy(st) res_nclose(st)
