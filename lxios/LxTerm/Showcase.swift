@@ -109,14 +109,18 @@ import WebKit
                 lay([(page, .null), (code, .null)]); await Pause.main(8); await shot("side-code")
                 lay([(shell, .null), (sheet, .null)]); await Pause.main(8); await shot("side-sheet")
                 await turn(.portrait)
-                lay([(shell, .null)]); await Pause.main(3)
+                // Every window drawn at its size first: the video only goes from one to the next.
+                // None is put away: a window that comes back is sized and drawn anew.
+                let every = [sheet, code, page, shell]
+                func front(_ w: UUID?, _ secs: Double) async { lay((every.filter { $0 != w } + [w]).map { ($0, .null) }); await Pause.main(secs) }
+                for w in every { await front(w, 12) }
+                await type("clear; head -n 24 sunflower.py\r", 3)
                 await shot("video-start")
-                await type("clear; python3 sunflower.py\r", 4)
-                lay([(page, .null)]); await Pause.main(3)
-                lay([(code, .null)]); await Pause.main(3.5)
-                lay([(sheet, .null)]); await Pause.main(3.5)
-                await turn(.landscapeRight)
-                lay([(sheet, .null), (code, .null)]); await Pause.main(5)
+                await type("python3 sunflower.py\r", 3)
+                await front(page, 4)
+                await front(code, 4)
+                await front(sheet, 4)
+                await front(page, 2.5)
                 await shot("video-stop")
             } else {
                 lay([(shell, CGRect(x: 0.55, y: 0.60, width: 0.42, height: 0.36)), (page, CGRect(x: 0.60, y: 0.03, width: 0.37, height: 0.60)), (sheet, CGRect(x: 0.04, y: 0.05, width: 0.52, height: 0.86))])
