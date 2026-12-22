@@ -1,0 +1,160 @@
+#if DEBUG
+import SwiftUI
+import WebKit
+
+/// The Desktop's App Store pictures and video (launch arguments -desktop -emptydesk -showcase,
+/// scripts/sim-showcase.sh): real programs with real files open in windows, laid out scene by
+/// scene. Each scene's name goes to Documents/shots/ready; the script answers in shots/next.
+@MainActor enum Showcase {
+    private static let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private static var dir: URL { docs.appendingPathComponent("shots") }
+    private static var text = ""
+    private static func say(_ s: String) { text += "\(Date()) \(s)\n"; try? Data(text.utf8).write(to: dir.appendingPathComponent("tour.log")) }
+
+    private static func shot(_ name: String) async {
+        Ports.shared.announced = nil
+        await Pause.main(1.5)
+        try? Data(name.utf8).write(to: dir.appendingPathComponent("ready"))
+        let t = Date()
+        while (try? String(contentsOf: dir.appendingPathComponent("next"), encoding: .utf8)) != name, Date().timeIntervalSince(t) < 120 { await Pause.main(0.2) }
+        say("shot \(name)")
+    }
+
+    private static func until(_ secs: Double, _ f: () -> Bool) async -> Bool {
+        let t = Date()
+        while Date().timeIntervalSince(t) < secs { if f() { return true }; await Pause.main(0.5) }
+        return false
+    }
+
+    static func run(_ store: Store) {
+        let desk = Desktop.shared
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let home = Distro.debian.root.appendingPathComponent("root")
+        func app(_ id: String) -> Launcher { Launcher.linuxApps.first { $0.short == id }! }
+        func id(_ f: (Desktop.Window) -> Bool) -> UUID? { desk.windows.first(where: f)?.id }
+        func linux(_ s: String) -> UUID? { id { Desktop.linuxApp($0.kind)?.short == s } }
+        /// Only these are shown, the last one in front, each in its part of the desktop (0...1).
+        func lay(_ list: [(UUID?, CGRect)]) {
+            for i in desk.windows.indices { desk.windows[i].minimized = !list.contains { $0.0 == desk.windows[i].id } }
+            for (w, r) in list {
+                guard let w, let i = desk.windows.firstIndex(where: { $0.id == w }) else { say("a window is missing"); continue }
+                desk.windows[i].maximized = r == .null
+                if r != .null { desk.move(w, to: CGRect(x: r.minX * desk.area.width, y: r.minY * desk.area.height, width: r.width * desk.area.width, height: r.height * desk.area.height)) }
+                desk.focus(w, keyboard: false)
+            }
+        }
+        /// A window carried from where it is to `to`, as a finger would.
+        func carry(_ w: UUID?, to r: CGRect, _ secs: Double) async {
+            guard let w, let from = desk.windows.first(where: { $0.id == w })?.frame else { return }
+            let to = CGRect(x: r.minX * desk.area.width, y: r.minY * desk.area.height, width: r.width * desk.area.width, height: r.height * desk.area.height)
+            let t = Date()
+            while true {
+                let p = min(1, Date().timeIntervalSince(t) / secs), e = p * p * (3 - 2 * p)
+                func m(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * e }
+                desk.move(w, to: CGRect(x: m(from.minX, to.minX), y: m(from.minY, to.minY), width: m(from.width, to.width), height: m(from.height, to.height)))
+                if p >= 1 { return }
+                await Pause.main(1.0 / 60)
+            }
+        }
+        func open(_ l: Launcher, _ command: String) async {
+            guard let port = l.port else { return }
+            if !l.linuxAppInstalled { let ok = await LinuxAppStore.shared.install(l.short); say("installed \(l.short): \(ok)") }
+            desk.opening.insert(port)
+            try? FileManager.default.removeItem(at: LinuxAppPage.step(port, Distro.debian.root))
+            store.startService(l.id, "cd /root; " + command, in: .debian)
+            desk.open(.page(URL(string: Ports.url(port).absoluteString + l.path)!))
+            let ok = await until(400) { !desk.opening.contains(port) }
+            say("\(l.short) drawn: \(ok)")
+            await Pause.main(12)                                   // (its file read, its chart drawn)
+        }
+        func turn(_ m: UIInterfaceOrientationMask) async {
+            let s = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            s?.requestGeometryUpdate(.iOS(interfaceOrientations: m)) { e in Task { @MainActor in say("turn: \(e)") } }
+            await Pause.main(3)
+            say("desktop \(desk.area)")
+        }
+        Task { @MainActor in
+            await Pause.main(4)
+            let phone = UIDevice.current.userInterfaceIdiom == .phone, fm = FileManager.default
+            for f in ["sunflower.py", "trip-budget.xlsx"] { try? fm.copyItem(at: docs.appendingPathComponent("showcase/" + f), to: home.appendingPathComponent(f)) }
+            let conf = home.appendingPathComponent(".local/share/code-server/User")
+            try? fm.createDirectory(at: conf, withIntermediateDirectories: true)
+            try? Data(#"{"workbench.startupEditor":"none","workbench.colorTheme":"Default Dark Modern","editor.fontSize":14,"editor.minimap.enabled":false,"chat.commandCenter.enabled":false,"workbench.secondarySideBar.defaultVisibility":"hidden","files.exclude":{"**/.*":true}}"#.utf8).write(to: conf.appendingPathComponent("settings.json"))
+            if !phone { await turn(.landscapeRight) }
+
+            // the shell: the script run, its page served
+            store.newSession(.debian)
+            guard let sh = store.current else { say("no shell"); return }
+            desk.open(.shell(sh.id))
+            await Pause.main(8)
+            func type(_ s: String, _ wait: Double) async { for c in s.utf8 { sh.sendKeys([c]); await Pause.main(0.05) }; await Pause.main(wait) }
+            await type("clear; python3 sunflower.py\r", 12)
+            store.startService("showcase-page", "cd /root; python3 -m http.server 8000", in: .debian)
+            _ = await until(60) { Ports.shared.list.contains { $0.port == 8000 } }
+            let url = URL(string: "http://localhost:8000/index.html")!
+            desk.open(.page(url))
+            let page = id { $0.kind == .page(url) }, shell = id { $0.kind == .shell(sh.id) }
+            await Pause.main(4)
+
+            await open(app("gnumeric"), "pocket-x 7011 'gnumeric' gnumeric /root/trip-budget.xlsx")
+            await open(app("thonny"), "pocket-x 7010 'thonny' thonny /root/sunflower.py")
+            let sheet = linux("gnumeric"), code = linux("thonny")
+
+            if phone {
+                lay([(sheet, .null)]); await Pause.main(8); await shot("sheet")
+                lay([(code, .null)]); await Pause.main(8); await shot("code")
+                lay([(page, .null)]); await Pause.main(2); await shot("page")
+                lay([(shell, .null)]); await Pause.main(2); await shot("shell")
+                await turn(.landscapeRight)
+                lay([(page, .null), (code, .null)]); await Pause.main(8); await shot("side-code")
+                lay([(shell, .null), (sheet, .null)]); await Pause.main(8); await shot("side-sheet")
+                await turn(.portrait)
+                lay([(shell, .null)]); await Pause.main(3)
+                await shot("video-start")
+                await type("clear; python3 sunflower.py\r", 4)
+                lay([(page, .null)]); await Pause.main(3)
+                lay([(code, .null)]); await Pause.main(3.5)
+                lay([(sheet, .null)]); await Pause.main(3.5)
+                await turn(.landscapeRight)
+                lay([(sheet, .null), (code, .null)]); await Pause.main(5)
+                await shot("video-stop")
+            } else {
+                lay([(shell, CGRect(x: 0.55, y: 0.60, width: 0.42, height: 0.36)), (page, CGRect(x: 0.60, y: 0.03, width: 0.37, height: 0.60)), (sheet, CGRect(x: 0.04, y: 0.05, width: 0.52, height: 0.86))])
+                await Pause.main(10); await shot("desk")
+                lay([(page, CGRect(x: 0.5, y: 0, width: 0.5, height: 1)), (code, CGRect(x: 0, y: 0, width: 0.5, height: 1))])
+                await Pause.main(10); await shot("code")
+
+                await shot("video-start")
+                lay([]); await Pause.main(1)
+                let a = CGRect(x: 0.03, y: 0.05, width: 0.46, height: 0.5)
+                lay([(shell, a)]); await type("clear; python3 sunflower.py\r", 3)
+                lay([(shell, a), (page, CGRect(x: 0.2, y: 0.2, width: 0.42, height: 0.66))]); await Pause.main(1.5)
+                await carry(page, to: CGRect(x: 0.56, y: 0.06, width: 0.42, height: 0.66), 1.4); await Pause.main(1)
+                lay([(shell, a), (page, CGRect(x: 0.56, y: 0.06, width: 0.42, height: 0.66)), (code, CGRect(x: 0.12, y: 0.28, width: 0.5, height: 0.68))]); await Pause.main(2.5)
+                withAnimation(.spring(duration: 0.4)) { lay([(page, CGRect(x: 0.5, y: 0, width: 0.5, height: 1)), (code, CGRect(x: 0, y: 0, width: 0.5, height: 1))]) }
+                await Pause.main(4)
+                lay([(page, CGRect(x: 0.5, y: 0, width: 0.5, height: 1)), (sheet, CGRect(x: 0.2, y: 0.08, width: 0.5, height: 0.86))]); await Pause.main(1.5)
+                await carry(sheet, to: CGRect(x: 0.02, y: 0.04, width: 0.5, height: 0.9), 1.2); await Pause.main(3.5)
+                await shot("video-stop")
+
+                // VS Code on the right, a program on the left (last: its download is the longest)
+                VSCode.shared.install()
+                if await until(900, { VSCode.shared.installed }) {
+                    openVSCode(store)
+                    let up = await until(400) { VSCode.shared.running }
+                    say("VS Code runs: \(up)")
+                    if let w = desk.windows.first(where: { $0.kind == .vscode }) {
+                        lay([(sheet, CGRect(x: 0, y: 0, width: 0.5, height: 1)), (w.id, CGRect(x: 0.5, y: 0, width: 0.5, height: 1))])
+                        var c = URLComponents(url: VSCode.url, resolvingAgainstBaseURL: false)!
+                        c.queryItems = [URLQueryItem(name: "folder", value: "/root"), URLQueryItem(name: "payload", value: #"[["openFile","vscode-remote://localhost:8080/root/sunflower.py"]]"#)]
+                        desk.page(w).load(c.url!)
+                        await Pause.main(150)
+                    }
+                } else { say("VS Code was not installed") }
+                await shot("vscode")
+            }
+            await shot("done")
+        }
+    }
+}
+#endif

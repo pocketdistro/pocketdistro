@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Pictures and video of the Desktop for the App Store (lxios/LxTerm/Showcase.swift lays the scenes out).
+# Usage: sim-showcase.sh "<device name>" <out dir>
+set -euo pipefail
+OUT=$2; BUNDLE=com.heyobi.lxterm; mkdir -p "$OUT"
+DEV=$(bash scripts/sim-device.sh "$1")
+xcrun simctl boot "$DEV" || true; xcrun simctl bootstatus "$DEV" -b > /dev/null
+xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+xcrun simctl install "$DEV" "$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)"
+DATA=$(xcrun simctl get_app_container "$DEV" "$BUNDLE" data)
+mkdir -p "$DATA/Documents/showcase"; cp store/showcase/* "$DATA/Documents/showcase/"
+xcrun simctl launch "$DEV" "$BUNDLE" -desktop -emptydesk -showcase
+LAST=""; REC=""
+for i in $(seq 1 5400); do
+  NAME=$(cat "$DATA/Documents/shots/ready" 2>/dev/null || true)
+  if [ -n "$NAME" ] && [ "$NAME" != "$LAST" ]; then
+    LAST=$NAME; echo "$NAME after $((i / 2)) s"
+    case "$NAME" in
+      video-start) xcrun simctl io "$DEV" recordVideo --codec h264 --force "$OUT/video.mov" & REC=$!; sleep 3 ;;
+      video-stop) kill -INT "$REC" || true; wait "$REC" || true ;;
+      done) break ;;
+      *) xcrun simctl io "$DEV" screenshot "$OUT/$NAME.png" || echo "no picture of $NAME" ;;
+    esac
+    printf '%s' "$NAME" > "$DATA/Documents/shots/next"
+  fi
+  sleep 0.5
+done
+cat "$DATA/Documents/shots/tour.log" || true
+xcrun simctl shutdown "$DEV" || true
+[ "$LAST" = done ]

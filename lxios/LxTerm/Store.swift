@@ -153,6 +153,7 @@ final class Store: ObservableObject {
         #if DEBUG
         if args.contains("-closetest") { CloseTest.run(.debian) }
         if args.contains("-keytest") { KeyTest.run(self) }
+        if args.contains("-showcase") { Showcase.run(self) }
         #endif
     }
 
