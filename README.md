@@ -1,10 +1,11 @@
 <p align="center"><img src="docs/icon.png" width="112" alt="Pocket Distro icon"></p>
 <h1 align="center">Pocket Distro: real Linux on iPhone</h1>
 <p align="center"><b>Eight unmodified Linux distributions on a normal, non-jailbroken iPhone and iPad, from the App Store.</b><br>
-Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE and Arch Linux ARM are one tap away. Real apt, dnf, zypper, pacman and apk; Python, git, SSH and tmux; web servers started with systemctl; servers that open in a built-in browser; commands from Shortcuts and Siri. Free, no ads, no in-app purchases, open source.</p>
+Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE and Arch Linux ARM are one tap away. Real apt, dnf, zypper, pacman and apk; Python, git, SSH and tmux; more than 30 developer tools, Claude Code among them, in one tap; web servers started with systemctl; servers that open in a built-in browser; commands from Shortcuts and Siri. Free, no ads, no in-app purchases, open source.</p>
 <p align="center">
 <a href="https://apps.apple.com/app/id6838355342"><img src="docs/app-store-badge.svg" height="48" alt="Download on the App Store"></a>
 </p>
+<p align="center"><b>Using it already?</b> A <a href="https://apps.apple.com/app/id6838355342?action=write-review">rating on the App Store</a> helps other people find Pocket Distro, and a ⭐ here helps developers find it.</p>
 <p align="center">
 <a href="https://github.com/pocketdistro/pocketdistro/actions/workflows/ci.yml"><img src="https://github.com/pocketdistro/pocketdistro/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later">
@@ -18,8 +19,8 @@ Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Lin
 <img src="docs/screens/v101-5-shortcuts.jpg" width="150" alt="Saved commands, Shortcuts and Siri">
 </p>
 
-Website: https://pocketdistro.com · Pocket Distro was called **LxTerm** until November 2026; the App Store listing still carries that name until the next store release.
-Status: 1.0.1 is on the App Store; 1.0.2 (faster dnf, systemctl, Repair) is in TestFlight. See [`CHANGELOG.md`](CHANGELOG.md).
+Website: https://pocketdistro.com · Pocket Distro was called **LxTerm** until November 2026.
+Status: 1.0.5 is on the App Store. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Distributions
 
@@ -39,6 +40,7 @@ None is modified. Each runs in its own tabs and colours; pick a default, repair,
 ## What you get
 
 - **A real system:** the distributions' own arm64 programs, their package managers with maintainer scripts and hooks, Python and pip (compiled wheels included), git, ssh, tmux, job control (Ctrl-C, Ctrl-Z, `fg`, `bg`).
+- **Programs:** Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools in one tap, unchanged from their projects' official releases and checked with SHA-256 before they are installed.
 - **Services:** `systemctl start/stop/enable` for programs such as httpd and nginx (a small systemctl of the app's own, no init system); enabled services start again when a tab opens.
 - **Ports:** servers you start (`python3 -m http.server`, Flask, Jupyter) are listed with the program that opened them and open in a built-in browser.
 - **Shortcuts and Siri:** run a command or a saved command, pass text in, send the output to other apps, run it every day with an automation. Seven ready-made tools: weather where you are, is a site up, your network, exchange rates, a strong password, a word's definition, Hacker News.
@@ -107,13 +109,15 @@ Pocket Distro brings its own AArch64 interpreter (`core/cpu.c`, `core/simd.c`) a
 - **Speed:** still an interpreter. Shell work, editors, git, package managers and small Python scripts feel fine; heavy computing is several times slower than native. The speed-ups can be turned off in Settings to compare.
 - **No init system, no graphical programs, no Docker.** Services run through the app's systemctl; programs that need systemd itself, or kernel features iOS does not give an app (namespaces, cgroups), do not run. MariaDB does not start yet.
 - **One core per process:** processes run in parallel, the threads of one process take turns. No GPU.
-- **In the background:** iOS suspends apps that are not on screen; servers keep running only while the app is open.
+- **In the background:** iOS suspends apps that are not on screen. On iOS 26 a command that is still working (an install, a download, a build) can carry on, with its progress in the Live Activity; servers keep running only while the app is open.
 
 ## Questions
 
 **Can I run Linux on an iPhone without a jailbreak?** Yes: install Pocket Distro from the App Store. No jailbreak, no sideloading, no cloud machine.
 
 **How is it different from iSH and a-Shell?** iSH emulates a 32-bit x86 PC (Alpine); a-Shell offers commands ported to iOS. Pocket Distro runs the distributions' own 64-bit ARM binaries, from their official images and mirrors.
+
+**Can I run Claude Code on an iPhone?** Yes, in the terminal, with your own account: install it from Programs (the box button) or as its own instructions say.
 
 **Can I use pip?** Yes: `apt install python3-pip` in Debian (or the distribution's equivalent); pip installs Linux packages from PyPI, including compiled ones such as polars.
 

@@ -3,7 +3,14 @@
 Pocket Distro was called LxTerm until November 2026. Versions are App Store versions;
 builds in between go to TestFlight first.
 
-## 1.0.2 — in TestFlight
+## 1.0.3 to 1.0.5
+
+- Programs: Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools in one tap, unchanged from their official releases and checked before install.
+- Claude Code starts about twice as fast.
+- Downloads and long commands carry on in the background, with progress on the Lock Screen and in the Dynamic Island.
+- More Rust and Go programs run, and many smaller fixes for compatibility with Linux.
+
+## 1.0.2
 
 **Faster AlmaLinux** (measured on an iPhone, AlmaLinux 10; details in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md))
 - `dnf --version` 4.2 s → 0.39 s; `dnf makecache` 2 min 22 s → 33.6 s (in TestFlight after 1.0.2: the XML parser translated too).
