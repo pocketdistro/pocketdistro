@@ -28,3 +28,4 @@ async function get(p) {
   const wrapped = crypto.publicEncrypt({ key: fs.readFileSync('tools/crash-reports.pub'), oaepHash: 'sha256' }, k);
   fs.writeFileSync('crash.enc', JSON.stringify({ k: wrapped.toString('base64'), iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), body: body.toString('base64') }));
 })();
+// read 2026-12-22T02:59:45Z
