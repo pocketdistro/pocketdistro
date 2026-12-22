@@ -121,15 +121,23 @@ struct InstalledProgram: Codable {
 
 enum ProgramInstaller {
     enum Failure: LocalizedError {
-        case http(Int), checksum, unpack(String), missing(String)
+        case http(Int), checksum, unpack(String), missing(String), space(Int64)
         var errorDescription: String? {
             switch self {
             case .http(let c): return String(localized: "The download failed (HTTP \(c)).")
             case .checksum: return String(localized: "The checksum of the download does not match: it was not used.")
             case .unpack(let e): return String(localized: "Could not unpack the download: \(e)")
+            case .space(let n): return String(localized: "There is not enough free space on this device: \(ByteCountFormatter.string(fromByteCount: n, countStyle: .file)) is needed.")
             case .missing(let b): return String(localized: "\(b) is not in the download.")
             }
         }
+    }
+
+    /// Before a download: room for it and for what comes out of it (cut off in the middle, files are left broken).
+    static func needSpace(_ n: Int64) throws {
+        let need = n + 300_000_000                                 // (iOS and Linux need some to work with)
+        let free = try? Store.rootDir.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        if let free, free > 0, free < need { throw Failure.space(need) }
     }
 
     static func recordURL(_ root: URL, _ id: String) -> URL {
@@ -200,6 +208,7 @@ enum ProgramInstaller {
         defer { try? fm.removeItem(at: work) }
 
         guard let url = URL(string: v.url) else { throw Failure.http(0) }
+        try needSpace(v.size * 5)
         let tmp = try await Downloader.shared.get(url, size: v.size) { progress(0.75 * $0) }
         let app = await UIApplication.shared                       // (unpacking: a little time in the background)
         let bg = await app.beginBackgroundTask(withName: "program", expirationHandler: nil)

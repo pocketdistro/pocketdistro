@@ -13,7 +13,7 @@ import UIKit
 @MainActor final class LinuxAppStore: ObservableObject {
     static let shared = LinuxAppStore()
 
-    struct Archive: Decodable, Sendable { let sha256: String; let size: Int64; let packages: [String] }
+    struct Archive: Decodable, Sendable { let sha256: String; let size: Int64; let unpacked: Int64?; let packages: [String] }
     struct Manifest: Decodable { let tag: String?; let base: Archive; let apps: [String: Archive] }
 
     let manifest: Manifest? = {
@@ -68,6 +68,7 @@ import UIKit
         let bg = UIApplication.shared.beginBackgroundTask(withName: "linux-app", expirationHandler: nil)   // (unpacking: a little time in the background)
         defer { progress[id] = nil; UIApplication.shared.endBackgroundTask(bg) }
         do {
+            try ProgramInstaller.needSpace(parts.reduce(Int64(0)) { $0 + $1.1.size + ($1.1.unpacked ?? 4 * $1.1.size) })
             for (pid, a) in parts {
                 guard let u = url(pid) else { throw ProgramInstaller.Failure.http(0) }
                 let start = before

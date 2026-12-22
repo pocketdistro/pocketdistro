@@ -7603,6 +7603,13 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "免費試用已結束。你的檔案和程式都還在：一次性購買 Pro 即可繼續使用。" } }
       }
     },
+    "There is not enough free space on this device: %@ is needed.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu cihazda yeterli boş yer yok: %@ gerekiyor." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此设备的可用空间不足：需要 %@。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "此裝置的可用空間不足：需要 %@。" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {
