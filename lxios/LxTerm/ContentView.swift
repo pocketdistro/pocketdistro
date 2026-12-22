@@ -311,6 +311,9 @@ struct TabStrip: View {
         .onReceive(NotificationCenter.default.publisher(for: .lxShowPro)) { _ in showPro = true }
         .onAppear { Pause.after(2) { if pro.tellTrialEnded() { showPro = true } } }
         .onAppear { if ProcessInfo.processInfo.arguments.contains("-pro") { showPro = true } }   // (CI's screenshot)
+        .onAppear {                                                // (CI's screenshots: -show pro, programs, settings)
+            switch UserDefaults.standard.string(forKey: "show") { case "pro": showPro = true; case "programs": showPrograms = true; case "settings": showSettings = true; default: break }
+        }
     }
 }
 

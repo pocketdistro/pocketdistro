@@ -123,6 +123,13 @@ jobs:
             -parallel-testing-enabled NO -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
             -only-testing:TerminalTests/ClipboardTests -only-testing:TerminalTests/ProTests -only-testing:TerminalUITests/ClipboardUITests > test.log 2>&1 || ok=1
           grep -E "error:|Test Case.*(passed|failed)" test.log | sort -u | head -n 60 | tee shots/tour.txt
+          # the Programs list and the Pro screen as someone without Pro sees them (English and Turkish)
+          xcrun simctl spawn "$UDID" defaults delete com.heyobi.lxterm proOwned 2>/dev/null || true
+          for l in en tr; do for v in pro programs settings; do
+            xcrun simctl terminate "$UDID" com.heyobi.lxterm 2>/dev/null || true
+            xcrun simctl launch "$UDID" com.heyobi.lxterm -show $v -AppleLanguages "($l)" || true; sleep 14
+            xcrun simctl io "$UDID" screenshot "shots/$v-$l.png" > /dev/null 2>&1 || true
+          done; done
           xcrun xcresulttool export attachments --path t.xcresult --output-path shots || true
           exit $ok
       - if: always()
