@@ -38,6 +38,8 @@ lx_session *lx_session_start(const char *root, const char *snap, int cols, int r
 lx_session *lx_session_run(const char *root, const char *command,
                            void (*out)(void *ctx, const char *s, size_t n), void (*exited)(void *ctx), void *ctx);
 void lx_session_input(lx_session *s, const char *b, size_t n);
+/* Bytes given to it that its program has not read yet (it takes 64 KB; more is lost). */
+size_t lx_session_pending(lx_session *s);
 void lx_session_resize(lx_session *s, int cols, int rows);
 /* Saves the shell to its snapshot file (waits up to ~4 s): 0 saved, 1 not now (a program
  * is running in it, or it is busy), -1 failed. */

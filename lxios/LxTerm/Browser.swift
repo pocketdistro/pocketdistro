@@ -104,7 +104,7 @@ struct BrowserView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                     ToolbarItem(placement: .principal) {
                         Menu {
-                            ForEach(ports.list) { p in
+                            ForEach(ports.shown) { p in
                                 Button { model.load(Ports.url(p.port)) } label: {
                                     Text(verbatim: p.program.isEmpty ? "localhost:\(p.port)" : "localhost:\(p.port) · \(p.program)")
                                 }
@@ -116,7 +116,7 @@ struct BrowserView: View {
                             }
                             .foregroundStyle(.primary)
                         }
-                        .disabled(ports.list.count < 2)
+                        .disabled(ports.shown.count < 2)
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button { model.web.goBack() } label: { Image(systemName: "chevron.backward") }

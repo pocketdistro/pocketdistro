@@ -187,10 +187,58 @@ struct Distro: Identifiable, Hashable {
         // (--headless goes to the real program, if there is one)
         for name in ["firefox", "firefox-esr", "chromium", "chromium-browser", "google-chrome", "gimp", "libreoffice", "thunderbird"] {
             helpers.append((name, "#!/bin/sh\n# Pocket Distro: graphical programs need a display server, which iOS does not have\n"
+                + "[ -n \"$DISPLAY\" ] && [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\"\n"
                 + "for a in \"$@\"; do case \"$a\" in --headless*) [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\" ;; esac; done\n"
-                + "echo '\(name) is a graphical program: it needs a display server, which iOS does not have, so it cannot open here.' >&2\n"
+                + "echo '\(name) is a graphical program: open it from Linux Apps in the Pocket menu on the Desktop, where it gets a window.' >&2\n"
                 + "echo 'Terminal programs and anything with a web page work: open links with xdg-open, web servers show up as windows on the Desktop.' >&2\nexit 1\n"))
         }
+        // Linux programs with windows (Desktop, Linux Apps): a display of their own (TigerVNC),
+        // JWM keeping them full size, noVNC (websockify) for the window's page. Installed once.
+        helpers.append(("pocket-x", """
+            #!/bin/sh
+            # Pocket Distro: a Linux program with a window, shown as a window on the Desktop.
+            # pocket-x PORT 'packages' command [arguments]
+            port=$1; pk=$2; shift 2
+            n=$((port - 7000))
+            base="tigervnc-standalone-server x11-utils jwm fonts-dejavu-core"
+            [ -f /usr/share/novnc/vnc.html ] && [ -x /usr/bin/websockify ] || base="$base novnc python3-websockify"
+            missing=""
+            for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done
+            if [ -n "$missing" ]; then
+                echo "Installing$missing (the first time only; a few minutes)…"
+                apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing || { echo "It could not be installed."; exit 1; }
+                apt-get clean
+            fi
+            if [ -f /var/lib/pocketdistro/post-needed ]; then   # ready-made archives just unpacked: the caches they share
+                rm -f /var/lib/pocketdistro/post-needed
+                ldconfig 2> /dev/null
+                [ -d /usr/share/glib-2.0/schemas ] && glib-compile-schemas /usr/share/glib-2.0/schemas 2> /dev/null
+                [ -d /usr/share/icons/hicolor ] && gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2> /dev/null
+            fi
+            rc=/root/.config/pocket-x/jwmrc
+            mkdir -p /root/.config/pocket-x
+            [ -f $rc ] || printf '%s\\n' '<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group><Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>' > $rc
+            lo=/root/.config/libreoffice/4/user/registrymodifications.xcu   # LibreOffice: no welcome and tip windows (wider than a phone)
+            case "$1" in *libreoffice*) [ -f $lo ] || { mkdir -p "${lo%/*}"; printf '%s\\n' '<?xml version="1.0" encoding="UTF-8"?>' '<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse"><value>25.2</value></prop></item>' '</oor:items>' > $lo; };; esac
+            if [ -S /tmp/.X11-unix/X$n ] && xdpyinfo -display :$n > /dev/null 2>&1; then
+                export DISPLAY=:$n NO_AT_BRIDGE=1
+                exec "$@"
+            fi
+            rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
+            Xtigervnc :$n -geometry 1024x768 -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
+            x=$!
+            i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
+            export DISPLAY=:$n NO_AT_BRIDGE=1
+            jwm -f $rc > /dev/null 2>&1 &
+            w=$!
+            websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &
+            s=$!
+            echo "$1 is on display :$n. Close its window, or press Ctrl-C here, to stop it."
+            "$@"
+            kill $s $w $x 2> /dev/null
+            rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
+
+            """))
         helpers += [("sensible-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n"),
                     ("www-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n")]
         for (name, text) in helpers {

@@ -53,6 +53,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     var logPath: URL { Store.sessionsDir.appendingPathComponent("\(id).log") }
 
     private func makeView() -> TerminalView {
+        _ = ShellTerminalView.caretOnCursor
         let tv = ShellTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         tv.accessibilityIdentifier = "terminal"
         tv.terminalDelegate = self
@@ -75,14 +76,16 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     private func installKeyBar(on terminal: TerminalView) {
         // The keyboard host takes its accessory height when the view is installed.
         let layout = KeyBar.Layout()
-        guard keyBar?.layout != layout else { return }
+        // (asked of the view itself: one made while another was being made kept SwiftTerm's own
+        // bar, F1 and a key page instead of ^C, ^D and Paste, as on the desktop in build 132)
+        if let bar = terminal.inputAccessoryView as? KeyBar, bar.layout == layout { keyBar = bar; return }
         let bar = KeyBar(session: self, layout: layout)
         keyBar = bar
         terminal.inputAccessoryView = bar
         if terminal.isFirstResponder { terminal.reloadInputViews() }
     }
 
-    @objc private func refreshKeyBar() {
+    @objc func refreshKeyBar() {
         installKeyBar(on: view)
     }
 
@@ -98,6 +101,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// went away (after Safari's sheet for a sign-in, say): then it is asked for again.
     func showKeyboard() {
         Session.watchKeyboard()
+        installKeyBar(on: view)
         if view.isFirstResponder {
             if Session.keyboardVisible { return }
             _ = view.resignFirstResponder()
@@ -183,6 +187,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if view.font.pointSize != points { view.font = view.font.withSize(points) }
     }
 
+    private var links: [SessionLink] = []                         // what the engine holds, one per shell started
     private var typeAfterStart: String?
     /// Keys typed once the shell is up (Shortcuts).
     func typeWhenStarted(_ s: String) {
@@ -212,7 +217,9 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             if ProcessInfo.processInfo.arguments.contains("-accel") || ProcessInfo.processInfo.arguments.contains("-accel2") { accelTest() }
             return
         }
-        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        let link = SessionLink(self)
+        links.append(link)
+        let ctx = Unmanaged.passRetained(link).toOpaque()         // (kept for good, a few bytes: programs may print after the tab closed)
         var res: Int32 = 0
         let term = view.getTerminal()
         let cols = Int32(max(term.cols, 20)), rows = Int32(max(term.rows, 5))
@@ -222,11 +229,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         lx_engine_prepare_root(distro.root.path)                  // (the DNS servers of the network the phone is on now)
         handle = lx_session_start(distro.builtIn ? nil : distro.root.path, snapPath, cols, rows, { ctx, s, n in
             guard let ctx, let s else { return }
-            Unmanaged<Session>.fromOpaque(ctx).takeUnretainedValue().output(UnsafeRawPointer(s), n)
+            Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { $0.output(UnsafeRawPointer(s), n) }
         }, { ctx in
             guard let ctx else { return }
-            let me = Unmanaged<Session>.fromOpaque(ctx).takeUnretainedValue()
-            DispatchQueue.main.async { me.shellEnded() }
+            Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { me in DispatchQueue.main.async { me.shellEnded() } }
         }, ctx, &res)
         resumed = res != 0
         if handle == nil {                                         // (no blank tab: say why)
@@ -293,8 +299,8 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     private func output(_ p: UnsafeRawPointer, _ n: Int) {
         let bytes = UnsafeRawBufferPointer(start: p, count: n)
+        lock.lock()                                               // (two programs may print at once, each on its own thread)
         if bytes.contains(0x1b) || !oscCarry.isEmpty { scanNotifications(bytes) }
-        lock.lock()
         pending.append(contentsOf: bytes)
         history.append(contentsOf: bytes)
         lastOutput = Date()
@@ -373,6 +379,8 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     func close() {
         if webRunning { WebEngine.shared.close(self); webID = nil }
+        for l in links { l.cut() }                                // (first: nothing reaches this session any more)
+        links = []
         if let handle { lx_session_close(handle) }
         handle = nil
         try? FileManager.default.removeItem(atPath: snapPath)
@@ -511,6 +519,14 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         vc.dismissButtonStyle = .close
         top.present(vc, animated: true)
     }
+
+    /// A sign-in that is done puts its Safari page away.
+    static func dismissSafari() {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let p = top.presentedViewController { top = p }
+        if top is SFSafariViewController { top.dismiss(animated: true) }
+    }
 }
 
 extension Notification.Name {
@@ -522,6 +538,27 @@ extension Notification.Name {
 
 private final class ShellTerminalView: TerminalView, UIGestureRecognizerDelegate {
     private(set) var isPasting = false
+
+    /// SwiftTerm tells iOS its caret is the whole view (caretRect, firstRect: bounds), so
+    /// the system's caret and its keyboard-language bubble showed at the top of the screen,
+    /// under the Dynamic Island, each time the keyboard came or went. They now sit on the
+    /// terminal's cursor. (Not overridable from here: added to this class at run time.)
+    static let caretOnCursor: Void = {
+        for name in ["caretRectForPosition:", "firstRectForRange:"] {
+            let sel = NSSelectorFromString(name)
+            guard let m = class_getInstanceMethod(TerminalView.self, sel) else { continue }
+            let block: @convention(block) (ShellTerminalView, AnyObject) -> CGRect = { v, _ in v.cursorRect() }
+            class_addMethod(ShellTerminalView.self, sel, imp_implementationWithBlock(block), method_getTypeEncoding(m))
+        }
+    }()
+
+    func cursorRect() -> CGRect {
+        let t = getTerminal()
+        guard t.rows > 0, t.cols > 0, bounds.height > 0 else { return CGRect(x: bounds.minX, y: bounds.minY, width: 2, height: 16) }
+        let cellW = bounds.width / CGFloat(t.cols), cellH = bounds.height / CGFloat(t.rows)
+        let c = t.getCursorLocation()
+        return CGRect(x: CGFloat(c.x) * cellW, y: bounds.minY + CGFloat(c.y) * cellH, width: 2, height: cellH)
+    }
 
     /// SwiftTerm adds a drag of its own once text is selected (Select, Select All, a double
     /// tap) and keeps it after the selection is gone: every drag then moved the selection,
@@ -562,4 +599,22 @@ private final class ShellTerminalView: TerminalView, UIGestureRecognizerDelegate
         defer { isPasting = false }
         super.paste(sender)
     }
+}
+
+/// What the engine holds instead of the session itself. Programs still print for a moment after
+/// their tab was closed, and the session is gone by then (build 133 crashed there).
+final class SessionLink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: Session?
+
+    init(_ s: Session) { session = s }
+
+    /// `f` with the session, unless its tab was closed.
+    func use(_ f: (Session) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        if let session { f(session) }
+    }
+
+    /// The tab closes. Waits for output that is being taken in.
+    func cut() { lock.lock(); session = nil; lock.unlock() }
 }

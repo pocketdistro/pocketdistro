@@ -14,7 +14,7 @@ R=$(cd "$1" && pwd); A=$(cd "$2" && pwd); OUT=$3; shift 3
 APPS=${*:-thonny mousepad gnumeric abiword geany pcmanfm mines dillo sqlitebrowser qalculate}
 cd "$DIR" || exit 1
 CORE=$(sed -n 's/^CORE *:= //p' Makefile)
-COVER=${COVER:-0.97}
+COVER=${COVER:-0.92}
 mkdir -p build
 make -s build/lxrun || exit 1
 cc -O2 -Wall -o build/aotgen tools/aotgen.c || exit 1
@@ -51,10 +51,12 @@ PROF_EXCLUDE='^_*(mem(cpy|move|set|chr|cmp)|rawmemchr|str(len|nlen|chr|chrnul|rc
 echo "== translated"
 # (Debian's tables have these: tools/aot-build-debian.sh)
 SKIP='^(libLLVM|libgallium|libc\.so|ld-linux|libstdc\+\+|libz\.so|liblzma|libzstd|python3|libpython|bash|libgcc_s|libapt|dpkg|liblz4|libxxhash)'
+KEEP='^(Xtigervnc|libgtk-3|libgdk-3|libcairo\.|libpango|libharfbuzz\.|libfreetype|libfontconfig|libpixman|libglib-2|libgobject|libgio-2|libX11\.|libxcb\.|libQt5(Core|Gui|Widgets)|libQt6(Core|Gui|Widgets)|libtcl8|libtk8|libgdk_pixbuf|libpng16|libexpat|libfribidi|libgraphite2)'
 names=""
 for rf in build/xaot/ranges/*.ranges; do
     b=$(basename "$rf" .ranges)
     echo "$b" | grep -Eq "$SKIP" && continue
+    echo "$b" | grep -Eq "$KEEP" || continue                     # (what every app draws through; an app's own code is left out: size)
     [ "$(wc -l < "$rf")" -ge 4 ] || continue                   # (a few samples: not worth a table)
     real=$(find "$R/usr" -name "$b" -type f 2>/dev/null | grep -v /usr/lib/debug | head -1)
     [ -n "$real" ] || { echo "   (no file $b)"; continue; }

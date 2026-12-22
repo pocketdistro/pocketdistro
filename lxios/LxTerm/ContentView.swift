@@ -285,7 +285,7 @@ struct TabStrip: View {
                     }
                     Divider()
                     Button { showPorts = true } label: {
-                        Label(ports.list.isEmpty ? String(localized: "Ports") : String(localized: "Ports (\(ports.list.count))"), systemImage: "dot.radiowaves.left.and.right")
+                        Label(ports.shown.isEmpty ? String(localized: "Ports") : String(localized: "Ports (\(ports.shown.count))"), systemImage: "dot.radiowaves.left.and.right")
                     }
                     Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
                     Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
@@ -294,7 +294,7 @@ struct TabStrip: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .overlay(alignment: .topTrailing) {
-                            if !ports.list.isEmpty { Circle().fill(.green).frame(width: 8, height: 8).offset(x: 3, y: -2) }
+                            if !ports.shown.isEmpty { Circle().fill(.green).frame(width: 8, height: 8).offset(x: 3, y: -2) }
                         }
                 }
                 .accessibilityLabel(Text("More"))
@@ -318,6 +318,22 @@ struct GlassCapsule: ViewModifier {
             content.glassEffect(.regular.interactive(), in: .capsule)
         } else {
             content.background(.thinMaterial, in: Capsule())
+        }
+    }
+}
+
+/// iOS 26's Liquid Glass in a shape, lightly tinted; before iOS 26 the given fill.
+struct PocketGlass<S: Shape>: ViewModifier {
+    var shape: S
+    var tint: SwiftUI.Color? = nil
+    var interactive = false
+    var fallback: AnyShapeStyle = AnyShapeStyle(.thinMaterial)
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(interactive ? .regular.tint(tint).interactive() : .regular.tint(tint), in: shape)
+        } else {
+            content.background(fallback, in: shape)
         }
     }
 }
@@ -384,6 +400,7 @@ struct TerminalHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> TerminalView {
         let v = session.view
+        session.refreshKeyBar()
         DispatchQueue.main.async {
             session.start()
             if focus { _ = v.becomeFirstResponder() }

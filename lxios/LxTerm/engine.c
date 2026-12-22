@@ -264,6 +264,7 @@ lx_session *lx_session_run(const char *root, const char *command,
 }
 
 void lx_session_input(lx_session *s, const char *b, size_t n) { if (s && s->tty) { aoi_tty_input(s->tty, b, n); aoi_wake_seq++; } }   /* (a reader waiting on it looks again now, first) */
+size_t lx_session_pending(lx_session *s) { return s && s->tty ? aoi_tty_pending(s->tty) : 0; }
 void lx_session_resize(lx_session *s, int cols, int rows) { if (s && s->tty && cols > 0 && rows > 0) aoi_tty_resize(s->tty, cols, rows); }
 
 int lx_session_save(lx_session *s)

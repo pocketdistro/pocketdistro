@@ -19,6 +19,7 @@ final class Desktop: ObservableObject {
         case vscode
         case files(String)            // a folder inside the distribution, e.g. /root
         case editor(String)           // a file inside the distribution
+        case codex                    // Codex in the app's own chat window
     }
 
     struct Window: Identifiable, Equatable {
@@ -27,12 +28,37 @@ final class Desktop: ObservableObject {
         var frame: CGRect
         var minimized = false
         var maximized = false
+        var born = 0                  // (the taskbar's order: it does not change when a window comes to the front)
     }
+    private var made = 0
+    var inOrder: [Window] { windows.sorted { $0.born < $1.born } }
 
-    @Published var windows: [Window] = [] { didSet { if restored { saveLayout() } } }   // back to front
+    @Published var windows: [Window] = [] { didSet {
+        for i in windows.indices where windows[i].born == 0 { made += 1; windows[i].born = made }
+        if restored { saveLayout() }
+    } }   // back to front
     private var restored = false
     @Published var area = CGSize(width: 1024, height: 700)
     private var pages: [UUID: BrowserModel] = [:]
+    private var keyboards: [UUID: LinuxKeyboard] = [:]            // (a Linux app's window: the iPhone's keyboard for it)
+
+    static func isLinuxApp(_ u: URL) -> Bool { u.path.hasSuffix("vnc.html") }
+
+    func keyboard(_ w: Window) -> LinuxKeyboard {
+        if let k = keyboards[w.id] { return k }
+        let k = LinuxKeyboard(page(w).web)
+        keyboards[w.id] = k
+        return k
+    }
+
+    /// A Linux app ended by itself (its own Quit): its display is gone, and its window goes too.
+    private var displays = Set<Int>()
+    func portsChanged(_ list: [Ports.Port]) {
+        let now = Set(list.map(\.port).filter { (7010..<7100).contains($0) })
+        let gone = displays.subtracting(now)
+        displays = now
+        for w in windows { if case .page(let u) = w.kind, Desktop.isLinuxApp(u), let p = u.port, gone.contains(p) { close(w.id) } }
+    }
     private var cascade = 0
 
     var front: Window? { windows.last { !$0.minimized } }
@@ -54,6 +80,11 @@ final class Desktop: ObservableObject {
             """
             m.web.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
+        if case .page(let u) = w.kind, Desktop.isLinuxApp(u) {
+            m.web.configuration.userContentController.addUserScript(WKUserScript(source: LinuxAppPage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            m.web.allowsBackForwardNavigationGestures = false
+            m.web.scrollView.isScrollEnabled = false
+        }
         switch w.kind {
         case .page(let u): m.load(u)
         case .vscode: m.load(VSCode.url)
@@ -67,10 +98,13 @@ final class Desktop: ObservableObject {
         if case .shell(let id) = kind, let i = windows.firstIndex(where: { $0.kind == kind }) {
             windows[i].minimized = false; focus(windows[i].id); _ = id; return
         }
-        if kind == .vscode, let i = windows.firstIndex(where: { $0.kind == .vscode }) {
+        if case .page(let u) = kind, Desktop.isLinuxApp(u), let i = windows.firstIndex(where: { $0.kind == kind }) {
             windows[i].minimized = false; focus(windows[i].id); return
         }
-        let big: Bool = { switch kind { case .vscode, .page: return true; default: return false } }()
+        if kind == .vscode || kind == .codex, let i = windows.firstIndex(where: { $0.kind == kind }) {
+            windows[i].minimized = false; focus(windows[i].id); return
+        }
+        let big: Bool = { switch kind { case .vscode, .page, .codex: return true; default: return false } }()
         let w = min(area.width - 40, big ? max(640, area.width * 0.7) : max(480, area.width * 0.5))
         let h = min(area.height - 40, big ? max(420, area.height * 0.8) : max(320, area.height * 0.6))
         let off = CGFloat(cascade % 6) * 32
@@ -93,6 +127,7 @@ final class Desktop: ObservableObject {
             let w = windows.remove(at: i)
             windows.append(w)
         }
+        for (k, v) in keyboards where k != id { v.hide() }
         if keyboard || keyboardUp { focusShell() }
     }
 
@@ -120,6 +155,8 @@ final class Desktop: ObservableObject {
     func close(_ id: UUID) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
         let w = windows.remove(at: i)
+        if w.kind == .codex { CodexAgent.shared.stop() }
+        keyboards[id]?.hide(); keyboards[id] = nil
         pages[id] = nil
         if case .shell(let sid) = w.kind, let store = Store.shared, let s = store.sessions.first(where: { $0.id == sid }) {
             store.close(s, keepOne: false)
@@ -133,8 +170,38 @@ final class Desktop: ObservableObject {
 
     func toggleMaximize(_ id: UUID) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
-        windows[i].maximized.toggle()
+        if windows[i].maximized {                                  // a window again: its own size, or a smaller one if it had none
+            let f = windows[i].frame
+            unmaximize(id, under: f.width >= area.width - 10 ? area.width / 2 : f.midX)
+            if f.width < area.width - 10 && f.height < area.height - 10 { windows[i].frame = f }
+        } else {
+            windows[i].maximized = true
+        }
         focus(id, keyboard: false)
+    }
+
+    /// A full-size window dragged down by its title: back to a window's size, under the finger.
+    func unmaximize(_ id: UUID, under x: CGFloat) {
+        guard let i = windows.firstIndex(where: { $0.id == id }), windows[i].maximized else { return }
+        var f = windows[i].frame
+        if f.width >= area.width - 10 || f.height >= area.height - 10 {
+            f.size = compact ? CGSize(width: area.width * 0.92, height: max(260, area.height * 0.62))
+                             : CGSize(width: max(480, area.width * 0.6), height: max(320, area.height * 0.7))
+        }
+        f.origin = CGPoint(x: min(max(0, x - f.width / 2), max(0, area.width - f.width)), y: 0)
+        windows[i].frame = f
+        windows[i].maximized = false
+    }
+
+    /// A phone: a swipe on the title goes to the next window (left) or the one before (right).
+    func cycle(from id: UUID, forward: Bool) {
+        let shown = windows.filter { !$0.minimized }
+        guard shown.count > 1, let i = windows.firstIndex(where: { $0.id == id }) else { return }
+        if forward {
+            let w = windows.remove(at: i); windows.insert(w, at: 0)     // this one to the back: the next comes up
+        } else if let back = shown.first {
+            focus(back.id, keyboard: false)                             // the backmost to the front
+        }
     }
 
     func move(_ id: UUID, to frame: CGRect) {
@@ -149,9 +216,9 @@ final class Desktop: ObservableObject {
 
     /// A window let go: against the left or right edge it takes that half, against the top
     /// the whole desktop (as on a Mac or in Stage Manager); anywhere else it stays there.
-    func drop(_ id: UUID, at point: CGPoint, in area: CGSize, to frame: CGRect) {
+    func drop(_ id: UUID, finger: CGPoint, in area: CGSize, to frame: CGRect) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
-        let x = frame.minX + point.x, y = frame.minY + point.y           // (the finger, on the desktop)
+        let x = finger.x, y = finger.y                                  // (the finger, on the desktop)
         let half = CGSize(width: area.width / 2, height: area.height)
         if x < 24 { windows[i].frame = CGRect(origin: .zero, size: half); return }
         if x > area.width - 24 { windows[i].frame = CGRect(origin: CGPoint(x: area.width / 2, y: 0), size: half); return }
@@ -172,6 +239,7 @@ final class Desktop: ObservableObject {
             case .page(let u): (k, a) = ("page", u.absoluteString)
             case .files(let p): (k, a) = ("files", p)
             case .editor(let p): (k, a) = ("editor", p)
+            case .codex: (k, a) = ("codex", "")
             case .vscode: return nil                               // (its server is not running after a launch)
             }
             return Saved(kind: k, arg: a, x: w.frame.minX, y: w.frame.minY, w: w.frame.width, h: w.frame.height, min: w.minimized, max: w.maximized)
@@ -186,9 +254,10 @@ final class Desktop: ObservableObject {
             let kind: Kind
             switch v.kind {
             case "shell" where ids.contains(v.arg): kind = .shell(v.arg)
-            case "page": guard let u = URL(string: v.arg) else { continue }; kind = .page(u)
+            case "page": guard let u = URL(string: v.arg), !Desktop.isLinuxApp(u) else { continue }; kind = .page(u)
             case "files": kind = .files(v.arg)
             case "editor": kind = .editor(v.arg)
+            case "codex": kind = .codex
             default: continue
             }
             guard !windows.contains(where: { $0.kind == kind }) else { continue }
@@ -212,6 +281,7 @@ final class Desktop: ObservableObject {
         case .files(let p): (k, a) = ("files", p)
         case .editor(let p): (k, a) = ("editor", p)
         case .vscode: (k, a) = ("vscode", "")
+        case .codex: (k, a) = ("codex", "")
         }
         return Saved(kind: k, arg: a, x: w.frame.minX, y: w.frame.minY, w: w.frame.width, h: w.frame.height, min: w.minimized, max: w.maximized)
     }
@@ -256,6 +326,7 @@ final class Desktop: ObservableObject {
             case "page": if let u = URL(string: v.arg) { open(.page(u)); id = windows.last?.id }
             case "files": open(.files(v.arg)); id = windows.last?.id
             case "editor": open(.editor(v.arg)); id = windows.last?.id
+            case "codex": open(.codex); id = windows.first { $0.kind == .codex }?.id
             case "vscode": openVSCode(store); id = windows.first { $0.kind == .vscode }?.id
             default: continue
             }
@@ -283,24 +354,47 @@ final class Desktop: ObservableObject {
 
     func launch(_ l: Launcher, _ store: Store) {
         guard let d = Distro.preferred else { return }
+        let apps = LinuxAppStore.shared
+        if l.id.hasPrefix("x-"), !l.linuxAppInstalled, apps.ready(String(l.id.dropFirst(2))) {
+            // its ready-made archive: downloaded and unpacked by iOS (a minute or two), then opened
+            Task { @MainActor in
+                if await apps.install(String(l.id.dropFirst(2)), into: d), l.linuxAppInstalled { self.launch(l, store) }
+            }
+            return
+        }
         if let port = l.port {                                     // a web program: its server behind, its page in front
-            let url = Ports.url(port)
+            let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
             if Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
             webPorts.insert(port)
+            let installing = l.id.hasPrefix("x-") && !l.linuxAppInstalled   // (its first open: apt in front, so the wait is seen)
             store.runInterpreted(l.command, in: d)
-            if let s = store.sessions.last { openBehind(.shell(s.id)) }
+            let shell = store.sessions.last?.id
+            if let shell { installing ? open(.shell(shell)) : openBehind(.shell(shell)) }
+            if l.id.hasPrefix("x-"), !installing { open(.page(url)) }   // (at once: it says that the program is starting)
             Task { @MainActor in
-                for _ in 0..<600 {
-                    if Ports.shared.list.contains(where: { $0.port == port }) { self.open(.page(url)); return }
+                for _ in 0..<(installing ? 2400 : 600) {
+                    if Ports.shared.list.contains(where: { $0.port == port }) {
+                        if installing || !l.id.hasPrefix("x-") { self.open(.page(url)) }   // (a Linux app's window is there already)
+                        if l.id.hasPrefix("x-"), let shell, let w = self.windows.first(where: { $0.kind == .shell(shell) }) { self.minimize(w.id) }
+                        return
+                    }
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
             return
         }
+        if l.id == "codex" { open(.codex); askNotes(); return }     // (its own chat window; the terminal is in its menu)
+        launchInTerminal(l, store)
+    }
+
+    private func askNotes() { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
+
+    func launchInTerminal(_ l: Launcher, _ store: Store) {
+        guard let d = Distro.preferred else { return }
         store.run(l.command, in: d)
         if let s = store.current { open(.shell(s.id)); focusShell() }
         if ["claude", "codex", "opencode", "gemini"].contains(l.id) {    // a note when it waits for you in the background
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            askNotes()
         }
     }
 
@@ -313,8 +407,11 @@ final class Desktop: ObservableObject {
     func title(_ w: Window, _ store: Store) -> String {
         switch w.kind {
         case .shell(let id): return store.sessions.first { $0.id == id }?.title ?? "Shell"
+        case .page(let u) where Desktop.isLinuxApp(u):   // a Linux app: its name, not noVNC's page title
+            return Launcher.linuxApps.first { $0.port == u.port }?.name ?? "Linux"
         case .page(let u): return pages[w.id]?.title.isEmpty == false ? pages[w.id]!.title : (u.host ?? "") + (u.port.map { ":\($0)" } ?? "")
         case .vscode: return "VS Code"
+        case .codex: return "Codex"
         case .files(let p): return p == "/root" ? String(localized: "Home") : (p as NSString).lastPathComponent
         case .editor(let p): return (p as NSString).lastPathComponent
         }
@@ -323,8 +420,10 @@ final class Desktop: ObservableObject {
     func icon(_ w: Window) -> String {
         switch w.kind {
         case .shell: return "terminal"
+        case .page(let u) where Desktop.isLinuxApp(u): return Launcher.linuxApps.first { $0.port == u.port }?.symbol ?? "macwindow"
         case .page: return "globe"
         case .vscode: return "chevron.left.forwardslash.chevron.right"
+        case .codex: return "brain"
         case .files: return "folder"
         case .editor: return "doc.text"
         }
@@ -472,6 +571,7 @@ struct DesktopView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var desk = Desktop.shared
     @ObservedObject private var ports = Ports.shared
+    @ObservedObject private var linuxApps = LinuxAppStore.shared
     @AppStorage("desktop") private var desktopOn = false
     @State private var showPrograms = false
     @State private var showSettings = false
@@ -493,12 +593,19 @@ struct DesktopView: View {
                         }
                     }
                 }
+                .coordinateSpace(name: "desk")                     // (a window's drag measured on the desktop, not on the window that moves)
                 .animation(.spring(duration: 0.28), value: desk.windows.map { "\($0.id)\($0.minimized)" })
                 .onAppear {
                     desk.area = proxy.size; desk.sync(with: store)
                     if ProcessInfo.processInfo.arguments.contains("-desktop"), desk.windows.count < 3 {   // (CI's screenshot)
                         desk.open(.files("/root")); desk.open(.vscode)
+                        #if DEBUG
+                        if ProcessInfo.processInfo.arguments.contains("-codexdemo") { CodexAgent.shared.demo(); desk.open(.codex) }
+                        #endif
                     }
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-emptydesk") { for i in desk.windows.indices { desk.windows[i].minimized = true } }
+                    #endif
                 }
                 .onChange(of: proxy.size) { _, s in desk.area = s }
                 .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in   // a link to a server in Linux
@@ -516,6 +623,11 @@ struct DesktopView: View {
                 }
             }
             .animation(.spring(duration: 0.3), value: ports.announced)
+            .overlay(alignment: .top) { LinuxAppProgress().padding(.top, 8) }
+            .animation(.spring(duration: 0.3), value: linuxApps.progress.isEmpty)
+            .alert("It could not be downloaded", isPresented: Binding(get: { linuxApps.failure != nil }, set: { if !$0 { linuxApps.failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(verbatim: linuxApps.failure ?? "") }
             .overlay(alignment: .bottomLeading) {                  // the first time: where the menu and the way out are
                 if !hintShown {
                     HStack(spacing: 10) {
@@ -525,7 +637,7 @@ struct DesktopView: View {
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Capsule().fill(Color.green.opacity(0.85)))
+                    .modifier(PocketGlass(shape: Capsule(), tint: .green.opacity(0.55), fallback: AnyShapeStyle(Color.green.opacity(0.85))))
                     .padding(.leading, 12).padding(.bottom, 10)
                     .onTapGesture { hintShown = true }
                     .task { try? await Task.sleep(for: .seconds(12)); hintShown = true }
@@ -534,7 +646,7 @@ struct DesktopView: View {
             }
             // on its side with the keyboard up: every point for the windows. Folded away, not removed:
             // its question boxes (a workspace's name, a server's address) stay open while typing.
-            let folded = keyboardShown && vSize == .compact
+            let folded = keyboardShown && (vSize == .compact || desk.compact)   // (a phone upright too: the bar sat between the text and the keys)
             Taskbar(showPrograms: $showPrograms, showSettings: $showSettings)
                 .frame(maxHeight: folded ? 0 : nil)
                 .opacity(folded ? 0 : 1)
@@ -553,6 +665,7 @@ struct DesktopView: View {
             }
         }
         .onChange(of: ports.list) { _, list in                   // VS Code's server answers: its window
+            desk.portsChanged(list)
             if list.contains(where: { $0.port == VSCode.port }), VSCode.shared.starting {
                 desk.open(.vscode)                                 // (in front, also if already open)
             }
@@ -591,6 +704,27 @@ struct Wallpaper: View {
     }
 }
 
+/// An icon's colour: the same one for a program wherever it is shown.
+enum AppColor {
+    private static let all: [Color] = [.blue, .indigo, .purple, .pink, .orange, .teal, .green, .brown, .cyan, .red]
+    private static let set: [String: Color] = [
+        "terminal": Color(white: 0.24), "chevron.left.forwardslash.chevron.right": .blue, "folder": .cyan, "shippingbox": .brown,
+        "macwindow.on.rectangle": .indigo, "sparkle": .orange, "brain": Color(white: 0.32), "doc.text": .blue, "tablecells": .green,
+        "paintbrush": .pink, "note.text": .yellow, "graduationcap": .teal, "globe": .purple]
+    static func of(_ symbol: String) -> Color {
+        set[symbol] ?? all[symbol.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % all.count]
+    }
+}
+
+/// The title bar's keyboard button, the same in a terminal and a Linux app.
+struct KeyboardKey: View {
+    var body: some View {
+        Image(systemName: "keyboard").font(.footnote.weight(.medium)).foregroundStyle(.white)
+            .frame(width: 42, height: 26).background(Capsule().fill(.white.opacity(0.16)))
+            .frame(width: 48, height: 40).contentShape(Rectangle())
+    }
+}
+
 /// The desktop's icons: double-click (or tap) to open.
 struct DesktopIcons: View {
     @EnvironmentObject var store: Store
@@ -604,18 +738,31 @@ struct DesktopIcons: View {
             icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
             icon("folder", "Home") { desk.open(.files("/root")) }
             icon("shippingbox", "Programs") { showPrograms = true }
+            icon("macwindow.on.rectangle", "Linux Apps") { showLinuxApps = true }
             ForEach(launchers) { l in
                 icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
             }
+            ForEach(linuxApps) { l in                              // the Linux apps installed: their own icons
+                icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
+            }
         }
+        .sheet(isPresented: $showLinuxApps) { LinuxAppsView { l in showLinuxApps = false; desk.launch(l, store) } }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { launchers = Launcher.installed() }
-        .onChange(of: programs.revision) { _, _ in launchers = Launcher.installed() }
-        .onChange(of: store.sessions.count) { _, _ in launchers = Launcher.installed() }   // (installed from a shell)
+        .onAppear { refresh() }
+        .onChange(of: programs.revision) { _, _ in refresh() }
+        .onChange(of: store.sessions.count) { _, _ in refresh() }   // (installed from a shell)
+        .onChange(of: desk.windows.count) { _, _ in refresh() }     // (a Linux app's window came: it is installed)
+    }
+
+    private func refresh() {
+        launchers = Launcher.installed()
+        linuxApps = Launcher.linuxApps.filter(\.linuxAppInstalled)
     }
 
     @State private var launchers: [Launcher] = []
+    @State private var linuxApps: [Launcher] = []
+    @State private var showLinuxApps = false
     @ObservedObject private var programs = ProgramManager.shared
 
     private func icon(_ name: String, _ title: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
@@ -625,10 +772,12 @@ struct DesktopIcons: View {
 
     private func iconLabel(_ name: String, _ title: LocalizedStringKey) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: name).font(.system(size: 26)).foregroundStyle(.white)
-                .frame(width: 54, height: 54)
-                .background(RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.12)))
-            Text(title).font(.caption).foregroundStyle(.white).shadow(radius: 2)
+            Image(systemName: name).font(.system(size: 25, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(AppColor.of(name).gradient))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.3), radius: 5, y: 3)
+            Text(title).font(.caption).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2).shadow(radius: 2)
         }
         .frame(width: 78)
     }
@@ -693,6 +842,49 @@ struct Launcher: Identifiable {
     let command: String
     var port: Int? = nil                                           // a web program: its page opens as a window
     var bin: String? = nil                                         // (the command it is installed as, if not the first word)
+    var path: String = ""                                          // (its page's path and query, after the port)
+    /// The smallest display its window fits (measured in CI on 2026-12-21): a smaller one shows it smaller.
+    var smallest = CGSize(width: 390, height: 300)
+    func needs(_ w: CGFloat, _ h: CGFloat) -> Launcher { var l = self; l.smallest = CGSize(width: w, height: h); return l }
+    var xprog: String? = nil                                       // (a Linux app: its program, there once installed)
+
+    /// Linux programs with windows (X11): each on a display of its own, shown through noVNC as
+    /// a window on the Desktop (pocket-x, Distros.swift). Measured in CI on 2026-12-21: each one's
+    /// window up in 1-10 s; installed (apt) on the first open.
+    static func linuxApp(_ k: Int, _ id: String, _ name: String, _ symbol: String, _ packages: String, _ command: String) -> Launcher {
+        let port = 7010 + k
+        return Launcher(id: "x-" + id, name: name, symbol: symbol, command: "pocket-x \(port) '\(packages)' \(command)", port: port,
+                        path: "vnc.html?autoconnect=true&resize=remote&reconnect=true&reconnect_delay=1000",
+                        xprog: String(command.split(separator: " ").first ?? ""))
+    }
+
+    static let linuxApps: [Launcher] = [
+        linuxApp(0, "thonny", "Thonny", "graduationcap", "thonny", "thonny").needs(480, 400),
+        linuxApp(1, "gnumeric", "Gnumeric", "tablecells", "gnumeric", "gnumeric").needs(500, 300),
+        linuxApp(2, "abiword", "AbiWord", "doc.richtext", "abiword", "abiword").needs(526, 300),
+        linuxApp(3, "writer", "LibreOffice Writer", "doc.text", "libreoffice-writer libreoffice-gtk3", "/usr/bin/libreoffice --writer").needs(390, 300),
+        linuxApp(4, "gimp", "GIMP", "paintbrush", "gimp", "/usr/bin/gimp").needs(540, 420),
+        linuxApp(5, "sqlitebrowser", "DB Browser for SQLite", "cylinder.split.1x2", "sqlitebrowser", "sqlitebrowser").needs(636, 716),   // (Qt: opens since the futex WAKE_OP fix)
+        linuxApp(6, "mousepad", "Mousepad", "note.text", "mousepad", "mousepad").needs(390, 300),
+        linuxApp(7, "geany", "Geany", "curlybraces.square", "geany", "geany").needs(482, 300),
+        linuxApp(8, "meld", "Meld", "rectangle.split.2x1", "meld", "meld").needs(474, 406),
+        linuxApp(9, "qalculate", "Qalculate!", "function", "qalculate-gtk", "qalculate-gtk").needs(788, 520),
+        linuxApp(10, "wxmaxima", "wxMaxima", "sum", "wxmaxima", "wxmaxima").needs(719, 400),
+        linuxApp(11, "librecad", "LibreCAD", "pencil.and.ruler", "librecad", "librecad").needs(720, 440),
+        linuxApp(12, "filezilla", "FileZilla", "arrow.up.arrow.down.circle", "filezilla", "filezilla").needs(696, 506),
+        linuxApp(13, "dia", "Dia", "flowchart", "dia", "dia").needs(536, 423),
+        linuxApp(14, "ghex", "GHex", "number", "ghex", "ghex").needs(418, 300),
+        linuxApp(15, "mines", "Mines", "flag.checkered", "sgt-puzzles", "/usr/games/sgt-mines").needs(300, 300),
+        linuxApp(16, "pcmanfm", "PCManFM", "folder", "pcmanfm", "pcmanfm /root").needs(408, 300),
+        linuxApp(17, "dillo", "Dillo", "globe", "dillo", "dillo").needs(390, 300),
+    ]
+
+    /// A Linux app's program file is in the distribution (its packages are installed).
+    var linuxAppInstalled: Bool {
+        guard let prog = xprog, let root = Distro.preferred?.root else { return false }
+        let path = prog.hasPrefix("/") ? String(prog.dropFirst()) : "usr/bin/" + prog
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+    }
 
     static let known: [Launcher] = [
         Launcher(id: "filebrowser", name: "File Browser", symbol: "externaldrive.connected.to.line.below",
@@ -724,6 +916,50 @@ struct Launcher: Identifiable {
     }
 }
 
+/// Every Linux app with a window, installed or not: one tap opens it (the first time it is
+/// downloaded with apt, in a terminal window in front, then its own window comes).
+struct LinuxAppsView: View {
+    let open: (Launcher) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var store = LinuxAppStore.shared
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Launcher.linuxApps) { l in
+                        Button { open(l) } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: l.symbol).font(.callout.weight(.medium)).foregroundStyle(.white).frame(width: 34, height: 34)
+                                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(AppColor.of(l.symbol).gradient))
+                                Text(verbatim: l.name).foregroundStyle(.primary)
+                                Spacer()
+                                if let f = store.progress[String(l.id.dropFirst(2))] {
+                                    ProgressView(value: f).frame(width: 80)
+                                } else if l.linuxAppInstalled {
+                                    Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                                } else {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Label("Get", systemImage: "arrow.down.circle").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                                        if let d = Distro.preferred, store.ready(String(l.id.dropFirst(2))) {
+                                            Text(verbatim: "\(store.megabytes(String(l.id.dropFirst(2)), d)) MB").font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Linux programs with windows, ready-made: Get downloads one (a minute or two on Wi-Fi) and opens it as a window on the Desktop.")
+                }
+            }
+            .navigationTitle("Linux Apps")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
 // MARK: - a window
 
 struct DesktopWindowView: View {
@@ -732,10 +968,11 @@ struct DesktopWindowView: View {
     let window: Desktop.Window
     let area: CGSize
     @State private var drag: CGSize = .zero
+    @State private var dragBase: CGSize = .zero                    // (where a full-size window became a window)
     @State private var resize: CGSize = .zero
 
     private var frame: CGRect {
-        if window.maximized || desk.compact { return CGRect(origin: .zero, size: area) }
+        if window.maximized { return CGRect(origin: .zero, size: area) }      // (a phone too: green makes it a window you move)
         if desk.halves {                                           // a phone on its side: the front window right, the one before it left
             let w = (area.width - 6) / 2
             return CGRect(x: desk.rightHalf(window.id) ? w + 6 : 0, y: 0, width: w, height: area.height)
@@ -754,17 +991,22 @@ struct DesktopWindowView: View {
                 .background(Color.black)
                 .simultaneousGesture(TapGesture().onEnded { if !isFront { desk.focus(window.id) } else if case .shell = window.kind { desk.focusShell() } })
         }
-        .clipShape(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10))
-        .overlay(RoundedRectangle(cornerRadius: window.maximized || desk.compact ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
-        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.compact && !desk.halves { resizeHandle } }
-        .shadow(color: .black.opacity(isFront ? 0.55 : 0.3), radius: isFront ? 18 : 8, y: 6)
+        .clipShape(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10))
+        .overlay(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10).stroke(.white.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
+        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.halves { resizeHandle } }
+        .scaleEffect(drag == .zero ? 1 : 1.015)                  // lifted while it moves, set down with a little spring
+        .shadow(color: .black.opacity(drag != .zero ? 0.65 : isFront ? 0.55 : 0.3), radius: drag != .zero ? 28 : isFront ? 18 : 8, y: drag != .zero ? 12 : 6)
+        .animation(.spring(duration: 0.3, bounce: 0.25), value: drag == .zero)
         .frame(width: frame.width, height: frame.height)
-        .offset(x: frame.minX, y: frame.minY)
+        .offset(x: frame.minX + (fixedPlace || window.maximized ? drag.width : 0), y: frame.minY + (fixedPlace ? drag.height : 0))
     }
+
+    /// A phone on its side (two halves): a drag only hints (a swipe to the next window, down to put it away).
+    private var fixedPlace: Bool { desk.halves }
 
     private var titleBar: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 2) {
+            HStack(spacing: 0) {
                 dot(.red, "xmark") { desk.close(window.id) }
                 dot(.yellow, "minus") { desk.minimize(window.id) }
                 dot(.green, window.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { desk.toggleMaximize(window.id) }
@@ -774,22 +1016,56 @@ struct DesktopWindowView: View {
             Spacer(minLength: 0)
             if case .shell = window.kind {                         // the keyboard, on purpose (a tap on the title never opens it)
                 Button { desk.focus(window.id) } label: {
-                    Image(systemName: "keyboard").font(.footnote).foregroundStyle(.secondary).frame(width: 34, height: 32).contentShape(Rectangle())
+                    KeyboardKey()
+                }
+                .buttonStyle(.plain).accessibilityLabel(Text("Show keyboard"))
+            }
+            if case .page(let u) = window.kind, Desktop.isLinuxApp(u) {
+                Button { if !isFront { desk.focus(window.id) }; desk.keyboard(window).toggle() } label: {
+                    KeyboardKey()
                 }
                 .buttonStyle(.plain).accessibilityLabel(Text("Show keyboard"))
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background(isFront ? Color(white: 0.2) : Color(white: 0.14))
+        .padding(.horizontal, 6)
+        .frame(height: desk.compact ? 40 : 36)
+        .modifier(PocketGlass(shape: Rectangle(), tint: Color(white: isFront ? 0.22 : 0.12).opacity(0.75),
+                              fallback: AnyShapeStyle(isFront ? Color(white: 0.2) : Color(white: 0.14))))
+        .background(window.maximized ? Color(white: 0.1) : .clear)     // (full size: the title of the window behind showed through)
         .contentShape(Rectangle())
         .gesture(
-            DragGesture(minimumDistance: 2)
-                .onChanged { v in if !window.maximized && !desk.compact && !desk.halves { drag = v.translation } }
+            DragGesture(minimumDistance: 2, coordinateSpace: .named("desk"))
+                .onChanged { v in
+                    if fixedPlace {                                // follows the finger a little: a swipe, or down to put it away
+                        drag = CGSize(width: v.translation.width * 0.3, height: max(0, v.translation.height) * 0.3)
+                        return
+                    }
+                    if window.maximized {                          // pulled down: a window again, under the finger
+                        if v.translation.height > 28 && v.translation.height > abs(v.translation.width) { desk.unmaximize(window.id, under: v.location.x); dragBase = v.translation }
+                        else if desk.compact { drag = CGSize(width: v.translation.width * 0.3, height: 0) }   // (a phone: sideways to the next window)
+                        return
+                    }
+                    drag = CGSize(width: v.translation.width - dragBase.width, height: v.translation.height - dragBase.height)
+                }
                 .onEnded { v in
-                    if window.maximized || desk.compact || desk.halves { return }
+                    defer { dragBase = .zero }
+                    if fixedPlace {
+                        withAnimation(.spring(duration: 0.32, bounce: 0.2)) {
+                            if v.translation.height > 90 && abs(v.translation.height) > abs(v.translation.width) { desk.minimize(window.id) }
+                            else if abs(v.translation.width) > 70 { desk.cycle(from: window.id, forward: v.translation.width < 0) }
+                            drag = .zero
+                        }
+                        return
+                    }
+                    if window.maximized {
+                        withAnimation(.spring(duration: 0.32, bounce: 0.2)) {
+                            if desk.compact && abs(v.translation.width) > 70 && abs(v.translation.width) > v.translation.height { desk.cycle(from: window.id, forward: v.translation.width < 0) }
+                            drag = .zero
+                        }
+                        return
+                    }
                     withAnimation(.spring(duration: 0.3)) {
-                        desk.drop(window.id, at: v.location, in: area, to: window.frame.offsetBy(dx: v.translation.width, dy: v.translation.height))
+                        desk.drop(window.id, finger: v.location, in: area, to: window.frame.offsetBy(dx: drag.width, dy: drag.height))
                         drag = .zero
                     }
                 }
@@ -800,9 +1076,9 @@ struct DesktopWindowView: View {
 
     private func dot(_ c: Color, _ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Circle().fill(c.opacity(0.9)).frame(width: 13, height: 13)
-                .overlay(Image(systemName: symbol).font(.system(size: 7, weight: .black)).foregroundStyle(.black.opacity(0.6)))
-                .frame(width: 28, height: 32).contentShape(Rectangle())   // (a finger's room)
+            Circle().fill(c.opacity(0.9)).frame(width: 16, height: 16)
+                .overlay(Image(systemName: symbol).font(.system(size: 8, weight: .black)).foregroundStyle(.black.opacity(0.6)))
+                .frame(width: 40, height: 40).contentShape(Rectangle())   // (a finger's room: 40 points)
         }
         .buttonStyle(.plain)
     }
@@ -814,7 +1090,7 @@ struct DesktopWindowView: View {
             .frame(width: 26, height: 26)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 1)
+                DragGesture(minimumDistance: 1, coordinateSpace: .named("desk"))
                     .onChanged { v in resize = v.translation }
                     .onEnded { v in
                         var f = window.frame
@@ -829,10 +1105,14 @@ struct DesktopWindowView: View {
         switch window.kind {
         case .shell(let id):
             if let s = store.sessions.first(where: { $0.id == id }) { TerminalHost(session: s, focus: false).id(s.id) } else { Color.black }
+        case .page(let u) where Desktop.isLinuxApp(u):
+            LinuxAppPage(model: desk.page(window), app: Launcher.linuxApps.first { $0.port == u.port }, keyboard: desk.keyboard(window))
         case .page:
             DesktopPage(model: desk.page(window))
         case .vscode:
             VSCodeWindow(window: window)
+        case .codex:
+            CodexChat()
         case .files(let path):
             FilesWindow(path: path)
         case .editor(let path):
@@ -845,8 +1125,7 @@ struct DesktopWindowView: View {
 struct DesktopPage: View {
     @ObservedObject var model: BrowserModel
 
-    var body: some View {
-        VStack(spacing: 0) {
+    private var addressRow: some View {
             HStack(spacing: 12) {
                 Button { model.web.goBack() } label: { Image(systemName: "chevron.backward") }.disabled(!model.canBack)
                 Button { model.web.reload() } label: { Image(systemName: "arrow.clockwise") }
@@ -857,6 +1136,11 @@ struct DesktopPage: View {
             .buttonStyle(.plain).font(.footnote)
             .padding(.horizontal, 10).frame(height: 26)
             .background(Color(white: 0.11))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            addressRow
             DesktopWeb(model: model)
                 .overlay {
                     if let f = model.failed {
@@ -870,18 +1154,24 @@ struct DesktopPage: View {
     }
 }
 
-private struct DesktopWeb: UIViewRepresentable {
+struct DesktopWeb: UIViewRepresentable {
     let model: BrowserModel
+    var retry = false                                              // (its server is still starting: asked again until it answers)
     final class Coordinator: NSObject, WKNavigationDelegate {
         let model: BrowserModel
-        init(_ m: BrowserModel) { model = m }
+        let retry: Bool
+        init(_ m: BrowserModel, _ r: Bool) { model = m; retry = r }
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
             if (e as NSError).code == NSURLErrorCancelled { return }
+            if retry, let u = (e as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL {
+                Task { @MainActor [weak model] in try? await Task.sleep(for: .seconds(1)); model?.load(u) }
+                return
+            }
             Task { @MainActor in model.failed = e.localizedDescription }
         }
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) { Task { @MainActor in model.failed = nil } }
     }
-    func makeCoordinator() -> Coordinator { Coordinator(model) }
+    func makeCoordinator() -> Coordinator { Coordinator(model, retry) }
     func makeUIView(context: Context) -> WKWebView { model.web.navigationDelegate = context.coordinator; return model.web }
     func updateUIView(_ w: WKWebView, context: Context) {}
 }
@@ -1129,7 +1419,7 @@ struct Taskbar: View {
                     Button("Cancel", role: .cancel) { serverAddress = "" }
                 } message: { Text("It opens in a terminal window. A password is typed there; with My SSH Key on the server, none is needed.") }
                 .alert("What Runs Here", isPresented: $showAbout) { Button("OK", role: .cancel) {} } message: {
-                    Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.")
+                    Text("Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux Apps in the Pocket menu opens Linux programs with windows, each in a window of its own; the first open installs it.")
                 }
             Menu {
                 Section {
@@ -1139,9 +1429,14 @@ struct Taskbar: View {
                 }
                 Button { openVSCode(store) } label: { Label("VS Code", systemImage: "chevron.left.forwardslash.chevron.right") }
                 Button { desk.open(.files("/root")) } label: { Label("Home", systemImage: "folder") }
-                if !ports.list.isEmpty {
+                Menu {
+                    ForEach(Launcher.linuxApps) { l in
+                        Button { desk.launch(l, store) } label: { Label { Text(verbatim: l.name) } icon: { Image(systemName: l.symbol) } }
+                    }
+                } label: { Label("Linux Apps", systemImage: "macwindow.on.rectangle") }
+                if !ports.shown.isEmpty {
                     Menu {
-                        ForEach(ports.list) { p in
+                        ForEach(ports.shown) { p in
                             Button { desk.open(.page(Ports.url(p.port))) } label: { Text(verbatim: p.program.isEmpty ? "localhost:\(p.port)" : "localhost:\(p.port) · \(p.program)") }
                         }
                     } label: { Label("Servers", systemImage: "globe") }
@@ -1186,11 +1481,11 @@ struct Taskbar: View {
                     Text("Pocket").font(.subheadline.weight(.semibold))
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(Color.green.opacity(0.28)))
+                .modifier(PocketGlass(shape: Capsule(), tint: .green.opacity(0.35), interactive: true, fallback: AnyShapeStyle(Color.green.opacity(0.28))))
             }
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollViewReader { bar in ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
-                    ForEach(desk.windows) { w in
+                    ForEach(desk.inOrder) { w in
                         Button {
                             if let i = desk.windows.firstIndex(of: w) {
                                 if desk.front?.id == w.id { desk.minimize(w.id) } else { desk.windows[i].minimized = false; desk.focus(w.id) }
@@ -1202,15 +1497,33 @@ struct Taskbar: View {
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .frame(maxWidth: 170)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(desk.front?.id == w.id ? Color.white.opacity(0.2) : Color.white.opacity(w.minimized ? 0.04 : 0.1)))
+                            .opacity(w.minimized ? 0.6 : 1)
+                            .modifier(PocketGlass(shape: Capsule(), tint: desk.front?.id == w.id ? Color.white.opacity(0.18) : nil, interactive: true,
+                                                  fallback: AnyShapeStyle(desk.front?.id == w.id ? Color.white.opacity(0.2) : Color.white.opacity(w.minimized ? 0.04 : 0.1))))
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {                             // (held: without bringing it to the front first)
+                            Button { desk.toggleMaximize(w.id) } label: { Label(w.maximized ? "Make It a Window" : "Full Size", systemImage: "arrow.up.left.and.arrow.down.right") }
+                            Button { desk.minimize(w.id) } label: { Label("Put Away", systemImage: "minus") }
+                            Button(role: .destructive) { desk.close(w.id) } label: { Label("Close", systemImage: "xmark") }
+                        }
+                        .id(w.id)
                     }
                 }
             }
+            .onChange(of: desk.front?.id, initial: true) { _, id in if let id { withAnimation { bar.scrollTo(id, anchor: .center) } } }   // (the front one's button in sight)
+            }
             Spacer(minLength: 0)
-            if !ports.list.isEmpty {
-                Label("\(ports.list.count)", systemImage: "dot.radiowaves.left.and.right").font(.caption).foregroundStyle(.green)
+            if !ports.shown.isEmpty {                              // the servers that run: tapped, their list
+                Menu {
+                    ForEach(ports.shown) { p in
+                        Button { desk.open(.page(Ports.url(p.port))) } label: { Text(verbatim: p.program.isEmpty ? "localhost:\(p.port)" : "localhost:\(p.port) · \(p.program)") }
+                    }
+                } label: {
+                    Label("\(ports.shown.count)", systemImage: "dot.radiowaves.left.and.right").font(.caption).foregroundStyle(.green)
+                        .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Servers"))
             }
             TimelineView(.everyMinute) { ctx in
                 Text(ctx.date, style: .time).font(.caption.monospacedDigit())
