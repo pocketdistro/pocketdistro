@@ -130,6 +130,7 @@ final class Store: ObservableObject {
         if args.contains("-distros") { DistroTest.run(self) }
         #if DEBUG
         if args.contains("-closetest") { CloseTest.run(.debian) }
+        if args.contains("-keytest") { KeyTest.run(self) }
         #endif
     }
 

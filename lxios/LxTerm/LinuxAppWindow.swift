@@ -16,13 +16,14 @@ struct LinuxAppPage: View {
     @State private var tries = 0
     @State private var late = false
     @State private var began = Date()
+    @State private var settling: Task<Void, Never>?
     @ObservedObject private var ports = Ports.shared
     @AppStorage("linuxKeyboardHint") private var hintShown = false
 
     var body: some View {
         GeometryReader { g in
             DesktopWeb(model: model, retry: true)
-                .onAppear { fit(g.size) }
+                .onAppear { hold(); fit(g.size) }
                 .onChange(of: g.size) { _, s in fit(s) }
                 .onChange(of: model.loading) { _, l in if !l { fit(g.size) } }
         }
@@ -97,7 +98,41 @@ struct LinuxAppPage: View {
         let need = app?.smallest ?? CGSize(width: 390, height: 300)
         let s = max(0.5, min(1, size.width / need.width, size.height / need.height))
         model.web.evaluateJavaScript("window.pocketScale&&pocketScale(\(s))", completionHandler: nil)
+        settling?.cancel()
+        settling = Task { @MainActor in                            // (the keyboard's animation, then the program's own drawing)
+            for wait in [400, 1200, 2500] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                if Task.isCancelled || !Self.holds { return }
+                let v = model.web.scrollView
+                if v.contentInset != .zero { v.contentInset = .zero }
+                if v.contentOffset != .zero { v.contentOffset = .zero }
+                _ = try? await model.web.evaluateJavaScript("window.pocketFit&&pocketFit();0")
+            }
+        }
     }
+
+    /// The display fills the window and nothing in it scrolls: when the keyboard comes, the
+    /// window gets smaller, and WebKit must not also move the page out of the keyboard's way
+    /// (it did, and did not always move it back).
+    private func hold() {
+        guard Self.holds else { return }
+        let w = model.web
+        for n in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification, UIResponder.keyboardWillHideNotification,
+                  UIResponder.keyboardDidHideNotification, UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification] {
+            NotificationCenter.default.removeObserver(w, name: n, object: nil)
+        }
+        w.scrollView.contentInsetAdjustmentBehavior = .never
+        w.scrollView.isScrollEnabled = false
+        w.scrollView.showsVerticalScrollIndicator = false
+        w.scrollView.showsHorizontalScrollIndicator = false
+        w.allowsBackForwardNavigationGestures = false              // (a drag from the edge is the program's)
+    }
+
+    #if DEBUG
+    static let holds = !ProcessInfo.processInfo.arguments.contains("-nohold")   // (CI: how it was before)
+    #else
+    static let holds = true
+    #endif
 
     /// Until something other than the empty (black) display is there.
     private func watch() async {
@@ -129,6 +164,9 @@ struct LinuxAppPage: View {
       if(!v){v=document.createElement('meta');v.name='viewport';document.head.appendChild(v);}
       var c='width=device-width, initial-scale='+k+', minimum-scale='+k+', maximum-scale='+k+', user-scalable=no';if(v.content!==c)v.content=c;};
     function canvas(){return document.querySelector('#noVNC_container canvas');}
+    window.pocketFit=function(){window.scrollTo(0,0);var c=canvas(),b=document.getElementById('noVNC_container');if(!c||!b)return;
+      var r=b.getBoundingClientRect();if(Math.abs(c.width-Math.floor(r.width))<2&&Math.abs(c.height-Math.floor(r.height))<2)return;
+      b.style.height=(r.height-1)+'px';setTimeout(function(){b.style.height='';},250);};
     window.pocketDrawn=function(){var c=canvas();if(!c||!c.width||!c.height)return false;
       var t=document.createElement('canvas');t.width=t.height=24;var x=t.getContext('2d');x.drawImage(c,0,0,24,24);
       var d=x.getImageData(0,0,24,24).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;return n>30;};
