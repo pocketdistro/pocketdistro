@@ -50,6 +50,26 @@ with sync_playwright() as pw:
     start_cpu = hist[-1][1]; pg.screenshot(path=f"gui-{APP}-1.png")
     if not win: bad.append("no window")
     if not ready: bad.append("never quiet in 240 s")
+    if os.environ.get("TURNS"):      # the window's size changes as when a phone is turned: does the program follow each time?
+        W = int(os.environ["TURNS"]); fill = """() => { const c = document.querySelector('#noVNC_container canvas'), x = c.getContext('2d'), h = c.height, w = c.width;
+          const black = d => { for (let i = 0; i < d.length; i += 4) if (d[i] + d[i+1] + d[i+2]) return false; return true; };
+          let n = 0; while (n < h && black(x.getImageData(0, h - 1 - n, w, 1).data)) n++; let r = 0; while (r < w && black(x.getImageData(w - 1 - r, 0, 1, h).data)) r++;
+          return [w, h, n, r]; }"""
+        nudge = "() => { const b = document.getElementById('noVNC_container'); b.style.height = (b.getBoundingClientRect().height - 8) + 'px'; setTimeout(() => { b.style.height = ''; }, 1500); }"
+        n = missed = healed = 0
+        for gap in (0, .3, .55, .7, .9, 1.2, 1.6, 2.5):
+            for _ in range(3):
+                for steps in ([(W, 700)], [(W + 12, 338), (W + 12, 383)]):
+                    for i, (w, h) in enumerate(steps):
+                        if i: time.sleep(gap)
+                        pg.set_viewport_size({"width": w, "height": h})
+                    time.sleep(7); r = pg.evaluate(fill); n += 1
+                    if r[2] > 2 or r[3] > 2 or r[1] != h:
+                        missed += 1; print(f"TURN {APP} gap {gap}: wanted {w}x{h}, display {r[0]}x{r[1]}, black below {r[2]}, right {r[3]}", flush=True)
+                        if missed == 1: pg.screenshot(path=f"gui-{APP}-turn.png")
+                        pg.evaluate(nudge); time.sleep(7); r = pg.evaluate(fill); ok = r[2] <= 2 and r[3] <= 2 and r[1] == h; healed += ok
+                        print(f"  after a nudge: {r} {'healed' if ok else 'STILL'}", flush=True)
+        print(f"TURNS {APP}: {n} changes, {missed} missed, {healed} healed by a nudge"); pg.set_viewport_size({"width": 402, "height": 700}); time.sleep(5)
     c0 = cpu(a) if a.poll() is None else 0
     pg.mouse.click(200, 350); time.sleep(1); pg.keyboard.type("12+34 hello", delay=60); time.sleep(4)
     pg.screenshot(path=f"gui-{APP}-2.png")
