@@ -5,9 +5,9 @@ on:
     paths: ['tools/check-size.sh', '.github/workflows/check-size.yml']
 jobs:
   size:
-    strategy: { fail-fast: false, matrix: { app: [mousepad, wxmaxima, dia] } }
+    strategy: { fail-fast: false, matrix: { app: [mousepad gnumeric abiword geany, wxmaxima sqlitebrowser qalculate-gtk, pcmanfm librecad filezilla dia, meld ghex thonny dillo, libreoffice-writer gimp] } }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - run: docker run --rm -v "$PWD:/w" -w /w debian:trixie bash -c 'apt-get update -qq; apt-get install -y -qq sudo > /dev/null 2>&1; timeout 200 bash tools/check-size.sh ${{ matrix.app }}'
+      - run: docker run --rm -v "$PWD:/w" -w /w debian:trixie bash -c 'apt-get update -qq; apt-get install -y -qq sudo > /dev/null 2>&1; for a in ${{ matrix.app }}; do timeout 120 bash tools/check-size.sh $a; done'
