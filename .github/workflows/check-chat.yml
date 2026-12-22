@@ -2,7 +2,7 @@ name: Check chat and keys
 on:
   push:
     branches: [speed-measure]
-    paths: ['tools/check-*.py', '.github/workflows/check-chat.yml']
+    paths: ['tools/check-*.py', 'core/**', 'tests/linux/seqpacket.py', '.github/workflows/check-chat.yml']
 jobs:
   codex:
     runs-on: ubuntu-24.04-arm
