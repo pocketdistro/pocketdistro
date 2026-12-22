@@ -37,7 +37,7 @@ import WebKit
 @MainActor enum KeyTest {
     /// One in three of the Linux apps: got, opened, typed into, closed as a person closes it,
     /// opened again, the last one taken away. Part 0 also tries files, the editor and Jupyter's kind of page.
-    private static func tour(_ what: String, _ store: Store, _ say: (String) -> Void, _ drawn: @MainActor ([Launcher], Int) async -> Void, _ step: (Launcher) -> String) async {
+    private static func tour(_ what: String, _ store: Store, _ say: @escaping (String) -> Void, _ drawn: @MainActor ([Launcher], Int) async -> Void, _ step: (Launcher) -> String) async {
         let desk = Desktop.shared
         let part = Int(what)
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
