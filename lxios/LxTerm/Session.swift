@@ -236,6 +236,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             guard let ctx else { return }
             Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { me in DispatchQueue.main.async { me.shellEnded() } }
         }, ctx, &res)
+        if service != nil { lx_session_whole(handle) }
         resumed = res != 0
         if handle == nil {                                         // (no blank tab: say why)
             let root = distro.root.path

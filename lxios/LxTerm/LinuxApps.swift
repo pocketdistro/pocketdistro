@@ -246,7 +246,7 @@ struct DownloadNote: View {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.down.circle")
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Getting \(ProgramManager.name(k))…").font(.footnote.weight(.semibold)).lineLimit(1)
+                        Text("Getting \(ProgramManager.name(k))…").font(.footnote.weight(.semibold)).lineLimit(1).fixedSize()
                         ProgressView(value: f).frame(width: 180)
                     }
                     Text(verbatim: "\(Int(f * 100))%" + (all.count > 1 ? " +\(all.count - 1)" : "")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)

@@ -85,6 +85,7 @@ static char lx_procdir[AOI_PATH];               /* Linux mode: the host tree beh
 static int64_t lx_boot_ns;                       /* Linux mode: when the first process started */
 static void lx_proc_refresh(void);
 static void lx_piddir(const char *base, const char *name);
+static uint16_t lx_tag[65536];                   /* (aoi_proc_tag) */
 static pthread_mutex_t lx_proc_mu;                /* (defined with its initializer below) */
 static int lx_proc_file(struct aoi_proc *p, const char *g, FILE *t);
 static int lx_proc_link(struct aoi_proc *p, const char *g, char *out, size_t n);
@@ -3969,6 +3970,7 @@ static uint64_t vfork_exec(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, u
     if (p->linux_mode) {                                           /* a process of the Linux userland */
         np->linux_mode = 1;
         np->pid = p->vf->pid; np->ppid = PID(p); np->pgid = p->vf->pgid; np->sid = p->vf->sid;
+        lx_tag[np->pid & 0xffff] = lx_tag[p->pid & 0xffff];
         np->th[0].tid = np->pid;
         np->th[0].sigmask = p->th[p->vf->thread].sigmask;
         memcpy(np->cred, p->cred, sizeof np->cred);
@@ -4266,6 +4268,7 @@ void aoi_proc_linux(struct aoi_proc *p, const char *cwd)
     umask(0);                                                      /* (the guest's: p->umask, applied here) */
     pthread_mutex_lock(&lx_mu);                                    /* the first is 1000; more sessions their own */
     p->pid = p->pgid = p->sid = lx_find(GUEST_PID) ? lx_newpid() : GUEST_PID;
+    lx_tag[p->pid & 0xffff] = 0;
     pthread_mutex_unlock(&lx_mu);
     p->ppid = 1;
     p->th[0].tid = p->pid;
@@ -4646,6 +4649,33 @@ int aoi_proc_children(struct aoi_proc *p)
     return n;
 }
 
+/* A process and everything it starts, setsid()ed helpers too (a desktop window's program: all of
+ * it goes with the window). By process id, beside struct aoi_proc (snapshots keep its size). */
+static uint16_t lx_tag[65536];
+
+int aoi_proc_tag(struct aoi_proc *p)
+{
+    static uint16_t last;
+    int t;
+    pthread_mutex_lock(&lx_mu);
+    if (!++last) last = 1;
+    lx_tag[p->pid & 0xffff] = last;
+    t = last;
+    pthread_mutex_unlock(&lx_mu);
+    return t;
+}
+
+int aoi_proc_kill_tag(int tag, int sig)
+{
+    int i, n = 0;
+    if (!tag) return 0;
+    pthread_mutex_lock(&lx_mu);
+    for (i = 0; i < LX_PROCS; i++)
+        if (lx_procs[i] && lx_tag[lx_procs[i]->pid & 0xffff] == tag) { lx_post(lx_procs[i], sig); n++; }
+    pthread_mutex_unlock(&lx_mu);
+    return n;
+}
+
 int aoi_proc_kill_session(int sid, int sig)
 {
     int i, n = 0;
@@ -4757,6 +4787,7 @@ static uint64_t lx_fork(struct aoi_proc *p, struct aoi_cpu *c, uint64_t flags, u
     t->cpu = np->cpu;
     np->cur = 0;
     np->pid = pid; np->ppid = PID(p); np->pgid = p->pgid; np->sid = p->sid;
+    lx_tag[pid & 0xffff] = lx_tag[p->pid & 0xffff];
     np->xsig = 0; np->term_sig = 0;
     np->itimer_at = np->itimer_iv = 0;                             /* (timers: not inherited) */
     np->child = NULL; np->nchild = 0; np->vf = NULL;

@@ -252,6 +252,8 @@ void aoi_proc_linux_resume(struct aoi_proc *p);
 /* Linux mode: live child processes; SIGs to a whole session; the name of a group's leader. */
 int aoi_proc_children(struct aoi_proc *p);
 int aoi_proc_kill_session(int sid, int sig);
+int aoi_proc_tag(struct aoi_proc *p);              /* marks it and all it will start; */
+int aoi_proc_kill_tag(int tag, int sig);           /* and a signal to all of them */
 int aoi_proc_name_of_pgrp(int pgrp, char *out, size_t n);
 /* The program that last started listening on TCP `port` (0), or -1 if none was noted. */
 int aoi_proc_listener_name(int port, char *out, size_t n);

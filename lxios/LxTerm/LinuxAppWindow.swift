@@ -214,9 +214,10 @@ struct LinuxAppPage: View {
     window.pocketFit=function(){window.scrollTo(0,0);var c=canvas(),b=document.getElementById('noVNC_container');if(!c||!b)return;
       var r=b.getBoundingClientRect();if(Math.abs(c.width-Math.floor(r.width))<2&&Math.abs(c.height-Math.floor(r.height))<2)return;
       b.style.height=(r.height-1)+'px';setTimeout(function(){b.style.height='';},250);};
-    window.pocketDrawn=function(){var c=canvas();if(!c||!c.width||!c.height)return false;
+    var since=0;window.pocketDrawn=function(){var c=canvas();if(!c||!c.width||!c.height)return false;
       var t=document.createElement('canvas');t.width=t.height=24;var x=t.getContext('2d');x.drawImage(c,0,0,24,24);
-      var d=x.getImageData(0,0,24,24).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;return n>30;};
+      var d=x.getImageData(0,0,24,24).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;
+      if(n<=30){since=0;return false;}if(n>230)return true;since=since||Date.now();return Date.now()-since>8000;};   // (a small one: a splash goes again, a question stays)
     function send(type,key,code){var c=canvas();if(c)c.dispatchEvent(new KeyboardEvent(type,{key:key,code:code,bubbles:true,cancelable:true}));}
     window.pocketKey=function(key,code,ctrl){if(ctrl)send('keydown','Control','ControlLeft');
       send('keydown',key,code);if(code)send('keyup',key,code);if(ctrl)send('keyup','Control','ControlLeft');};

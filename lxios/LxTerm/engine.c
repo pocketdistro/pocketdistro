@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 struct lx_session {
+    int tag;                                                       /* (lx_session_whole) */
     struct aoi_proc *p;
     struct aoi_tty *tty;
     char snap[1024];
@@ -286,10 +287,13 @@ void lx_session_title(lx_session *s, char *out, size_t n)
     if (!s || !s->tty || aoi_proc_name_of_pgrp(aoi_tty_fg(s->tty), out, n)) snprintf(out, n, "bash");
 }
 
+void lx_session_whole(lx_session *s) { if (s && s->p && !s->tag) s->tag = aoi_proc_tag(s->p); }
+
 void lx_session_close(lx_session *s)
 {
     if (!s) return;
     s->closing = 1;
+    aoi_proc_kill_tag(s->tag, 9);
     if (s->running && s->p) {
         aoi_proc_kill_session(s->p->sid, 9);
         s->p->stop_request = 1;

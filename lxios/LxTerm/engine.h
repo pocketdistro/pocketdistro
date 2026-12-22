@@ -48,5 +48,7 @@ int lx_session_save(lx_session *s);
 void lx_session_title(lx_session *s, char *out, size_t n);
 /* Ends the session (its processes are killed). */
 void lx_session_close(lx_session *s);
+/* It serves one window: whatever it starts, in sessions of their own too, ends with it. */
+void lx_session_whole(lx_session *s);
 
 #endif

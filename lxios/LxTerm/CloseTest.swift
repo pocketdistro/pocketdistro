@@ -37,8 +37,25 @@ import WebKit
 @MainActor enum KeyTest {
     /// One in three of the Linux apps: got, opened, typed into, closed as a person closes it,
     /// opened again, the last one taken away. Part 0 also tries files, the editor and Jupyter's kind of page.
-    private static func tour(_ part: Int, _ store: Store, _ say: (String) -> Void, _ drawn: @MainActor ([Launcher], Int) async -> Void, _ step: (Launcher) -> String) async {
+    private static func tour(_ what: String, _ store: Store, _ say: (String) -> Void, _ drawn: @MainActor ([Launcher], Int) async -> Void, _ step: (Launcher) -> String) async {
         let desk = Desktop.shared
+        let part = Int(what)
+        let ack = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shots.txt")
+        var looks = 0
+        @MainActor func look(_ name: String) async {               // (CI answers with how many pictures it has taken)
+            looks += 1; say("look \(name)")
+            for _ in 0..<40 { if (Int(((try? String(contentsOf: ack, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0) >= looks { return }; try? await Task.sleep(for: .milliseconds(500)) }
+        }
+        func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+        @MainActor func why(_ l: Launcher) async {                 // (it did not open)
+            await look("\(l.short)-failed")
+            let c = cpu(); try? await Task.sleep(for: .seconds(3))
+            say("  busy \(Int((cpu() - c) / 3 * 100))%")
+            say("  " + Headless.plain(store.service(l.id)?.tail(1500) ?? "no terminal").replacingOccurrences(of: "\n", with: "\n  "))
+            let n = (l.port ?? 7000) - 7000
+            let ps = (try? await Headless.run("tail -5 /tmp/pocket-x-\(n).log; cd /proc; for p in [0-9]*; do echo \"$p $(cut -d' ' -f3-6,14 $p/stat) $(tr '\\0' ' ' < $p/cmdline | cut -c1-90)\"; done", root: nil, seconds: 40)) ?? "no answer"
+            say("  " + ps.replacingOccurrences(of: "\n", with: "\n  "))
+        }
         func window(_ l: Launcher) -> Desktop.Window? { desk.windows.first { Desktop.linuxApp($0.kind)?.id == l.id } }
         func check(_ ok: Bool, _ s: String) { say((ok ? "PASS " : "FAIL ") + s) }
         @MainActor func until(_ secs: Double, _ f: () -> Bool) async -> Double? {
@@ -58,53 +75,54 @@ import WebKit
                 e.text += "echo two\n"
                 check(e.unsaved, "the editor knows it is not saved")
                 desk.close(w.id); check(desk.asking == w.id && desk.windows.contains { $0.id == w.id }, "closing it asks")
-                say("look 0-asks"); try? await Task.sleep(for: .seconds(4)); desk.asking = nil
+                await look("0-asks"); desk.asking = nil
                 check(e.save() && ((try? fm.attributesOfItem(atPath: f.path))?[.posixPermissions] as? Int) == 0o755, "saved, still a program")
                 desk.close(w.id); check(!desk.windows.contains { $0.id == w.id }, "closed once saved")
             }
-            desk.open(.files("/root")); say("look 0-files"); try? await Task.sleep(for: .seconds(4)); if let w = desk.front { desk.close(w.id) }
+            desk.open(.files("/root")); await look("0-files"); if let w = desk.front { desk.close(w.id) }
             let n = store.sessions.count
             store.startService("filebrowser", "python3 -m http.server 8090 || sleep 1", in: .debian)
             if let l = Launcher.known.first(where: { $0.id == "filebrowser" }) {
-                desk.launch(l, store); say("look 0-starting")
+                desk.launch(l, store); await look("0-starting")
                 let up = await until(60) { Ports.shared.list.contains { $0.port == 8090 } }
                 check(up != nil && store.sessions.count == n, "a server with a page is up and is not a tab")
-                try? await Task.sleep(for: .seconds(3)); say("look 0-page"); try? await Task.sleep(for: .seconds(4))
+                try? await Task.sleep(for: .seconds(3)); await look("0-page")
                 for w in desk.windows where Desktop.webProgram(w.kind) != nil { desk.close(w.id) }
                 store.endService("filebrowser")
                 check(await until(15) { !Ports.shared.list.contains { $0.port == 8090 } } != nil, "and stops")
             }
             NotificationCenter.default.post(name: .lxTour, object: "programs"); try? await Task.sleep(for: .seconds(3))
-            say("look 0-programs"); try? await Task.sleep(for: .seconds(4)); NotificationCenter.default.post(name: .lxCloseSheets, object: nil)
+            await look("0-programs"); NotificationCenter.default.post(name: .lxCloseSheets, object: nil)
         }
-        let mine = Launcher.linuxApps.enumerated().filter { $0.offset % 3 == part }.map(\.element)
+        let mine = part.map { n in Launcher.linuxApps.enumerated().filter { $0.offset % 3 == n }.map(\.element) } ?? what.split(separator: ",").compactMap { s in Launcher.linuxApps.first { $0.short == s } }
         for l in mine {
             desk.launch(l, store); desk.launch(l, store)           // (two taps: one start)
             await drawn([l], 300)
             guard let w = window(l), !desk.opening.contains(l.port ?? 0) else {
-                say("  " + Headless.plain(store.service(l.id)?.tail(1200) ?? "no terminal").replacingOccurrences(of: "\n", with: "\n  "))
-                desk.showTerminal(l.id); try? await Task.sleep(for: .seconds(1)); say("look \(l.short)-failed"); try? await Task.sleep(for: .seconds(4))
+                await why(l)
                 for w in desk.windows { desk.close(w.id, force: true) }
                 continue
             }
             check(store.services.filter { $0.service == l.id }.count == 1, "\(l.name): two taps, one start")
-            try? await Task.sleep(for: .seconds(4)); say("look \(l.short)-1"); try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(4)); await look("\(l.short)-1")
             let k = desk.keyboard(w)
             k.toggle(); try? await Task.sleep(for: .seconds(2)); k.insertText("12"); try? await Task.sleep(for: .seconds(3))
-            say("look \(l.short)-2-keyboard"); try? await Task.sleep(for: .seconds(3))
+            await look("\(l.short)-2-keyboard")
             k.toggle(); try? await Task.sleep(for: .seconds(4))
             let js = "(function(){var c=document.querySelector('#noVNC_container canvas'),b=document.getElementById('noVNC_container').getBoundingClientRect();return Math.abs(c.width-b.width)<3&&Math.abs(c.height-b.height)<3&&scrollY===0})()"
             check((try? await desk.page(w).web.evaluateJavaScript(js)) as? Bool == true, "\(l.name): fills its window after the keyboard")
-            say("look \(l.short)-3-after"); try? await Task.sleep(for: .seconds(3))
+            await look("\(l.short)-3-after")
             desk.close(w.id)
             if let s = await until(12, { window(l) == nil }) { say("PASS \(l.name): closed by itself after \(Int(s)) s") }
-            else { say("ASKS \(l.name): still open after 12 s"); say("look \(l.short)-4-asks"); try? await Task.sleep(for: .seconds(3)); desk.close(w.id, force: true) }
+            else { say("ASKS \(l.name): still open after 12 s"); await look("\(l.short)-4-asks"); desk.close(w.id, force: true) }
             check(await until(10) { !Ports.shared.list.contains { $0.port == l.port } } != nil && store.service(l.id) == nil, "\(l.name): nothing of it runs any more, \(Diagnostics.footprintMB()) MB")
+            let c = cpu(); try? await Task.sleep(for: .seconds(2)); say("  busy after closing: \(Int((cpu() - c) / 2 * 100))%")
             desk.launch(l, store); await drawn([l], 120)           // (again)
+            if desk.opening.contains(l.port ?? 0) { await why(l) }
             for w in desk.windows where Desktop.linuxApp(w.kind) != nil { desk.close(w.id, force: true) }
             _ = await until(10) { !Ports.shared.list.contains { $0.port == l.port } }
         }
-        if let l = mine.last {
+        if part != nil, let l = mine.last {
             let others = mine.dropLast().filter(\.linuxAppInstalled)
             l.remove(store)
             let s = await until(60) { !l.linuxAppInstalled && LinuxAppStore.shared.removing.isEmpty }
@@ -153,7 +171,7 @@ import WebKit
                 say("done"); return
             }
             if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-tour"), i + 1 < ProcessInfo.processInfo.arguments.count {
-                let part = Int(ProcessInfo.processInfo.arguments[i + 1]) ?? 0
+                let part = ProcessInfo.processInfo.arguments[i + 1]
                 await tour(part, store, say, drawn, step)
                 say("done"); return
             }

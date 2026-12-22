@@ -80,7 +80,8 @@ final class Desktop: ObservableObject {
     /// Its program ended: a Linux app that had drawn goes, window and all; one that never drew
     /// keeps its window, which says so.
     func serviceEnded(_ s: Session) {
-        guard let l = Launcher.linuxApps.first(where: { $0.id == s.service }), let port = l.port, !opening.contains(port) else { return }
+        guard let l = Launcher.linuxApps.first(where: { $0.id == s.service }), let port = l.port, !opening.contains(port),
+              Store.shared?.service(l.id) === s else { return }    // (not an earlier start's, heard of late)
         for w in windows where Desktop.linuxApp(w.kind)?.id == l.id { close(w.id, force: true) }
         Store.shared?.endService(l.id)
     }

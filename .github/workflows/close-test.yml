@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [close, keys, "0", "1", "2"] }
+      matrix: { part: ["thonny,writer", "gimp,wxmaxima", "sqlitebrowser,dia,librecad", "0"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -81,12 +81,12 @@ jobs:
           bad=0; runs="tour"; [ "${{ matrix.part }}" = keys ] && runs="two after"
           for t in $runs; do
             a=""; [ $t = two ] && a="-two"; [ $t = tour ] && a="-tour ${{ matrix.part }}"
-            rm -f "$D/Documents/keytest.txt"
+            rm -f "$D/Documents/keytest.txt" "$D/Documents/shots.txt"
             xcrun simctl launch "$UDID" com.heyobi.lxterm -desktop -emptydesk -keytest $a
             seen=0; end=$(($(date +%s) + 2000))
             while [ $(date +%s) -lt $end ]; do
               sleep 1; n=$(grep -c '^look' "$D/Documents/keytest.txt" 2>/dev/null || true)
-              if [ "${n:-0}" -gt $seen ]; then seen=$n; l=$(grep '^look' "$D/Documents/keytest.txt" | tail -n 1 | cut -c6-); xcrun simctl io "$UDID" screenshot "shots/$t-$l.png" > /dev/null 2>&1; fi
+              if [ "${n:-0}" -gt $seen ]; then seen=$n; l=$(grep '^look' "$D/Documents/keytest.txt" | tail -n 1 | cut -c6-); xcrun simctl io "$UDID" screenshot "shots/$t-$l.png" > /dev/null 2>&1; echo $n > "$D/Documents/shots.txt"; fi
               grep -q '^done' "$D/Documents/keytest.txt" 2>/dev/null && break
               xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q com.heyobi.lxterm || { echo "the app is gone"; break; }
             done
