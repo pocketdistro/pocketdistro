@@ -140,8 +140,8 @@ struct LinuxAppPage: View {
 
     @ViewBuilder private var going: some View {
             Text("Opening \(app?.name ?? "Linux")…").font(.headline)
-            TimelineView(.animation(minimumInterval: 0.1)) { t in
-                ProgressView(value: progress(t.date)).frame(maxWidth: 220)
+            TimelineView(.periodic(from: .now, by: 0.5)) { t in
+                ProgressView(value: progress(t.date)).frame(maxWidth: 220)   // (no animation: drawing it 60 times a second held up everything else on a busy device)
             }
             Text(step == "installing" ? "Installing the parts it needs. This can take several minutes." : late ? "Still starting." : "It appears here by itself. The first start can take a minute.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)

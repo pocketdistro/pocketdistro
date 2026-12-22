@@ -1273,7 +1273,7 @@ struct WebProgramPage: View {
                 Image(systemName: program.symbol).font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
                 if store.serving(program.id) {
                     Text("Opening \(program.name)…").font(.headline)
-                    TimelineView(.animation(minimumInterval: 0.2)) { t in
+                    TimelineView(.periodic(from: .now, by: 0.5)) { t in
                         ProgressView(value: OpeningTimes.guess(t.date.timeIntervalSince(began), OpeningTimes.expected(program.id))).frame(maxWidth: 220)
                     }
                     Text("It appears here by itself. The first start can take a minute.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
