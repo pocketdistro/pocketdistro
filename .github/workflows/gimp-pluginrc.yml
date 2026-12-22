@@ -1,0 +1,21 @@
+name: GIMP pluginrc
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/gimp-pluginrc.sh', '.github/workflows/gimp-pluginrc.yml']
+jobs:
+  make:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          R="$RUNNER_TEMP/root"; mkdir -p arc "$R"
+          gh run download $(gh run list -R ${{ github.repository }} --workflow desktop-preview.yml --status success --limit 1 --json databaseId -q '.[0].databaseId') -R ${{ github.repository }} -n rootfs &
+          for a in x-base gimp; do curl -sfL -o arc/$a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/$a.tar.gz & done; wait
+          for f in rootfs-debian.tar.gz arc/x-base.tar.gz arc/gimp.tar.gz; do sudo tar -xzf $f -C "$R"; done
+          sudo timeout 400 bash tools/gimp-pluginrc.sh "$R" out; sudo chown -R $USER out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pluginrc, path: out }
