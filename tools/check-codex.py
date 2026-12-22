@@ -61,7 +61,9 @@ def read():
             if "id" in d and "method" in d:
                 a = d["params"].get("availableDecisions"); say("ASKED", d["method"], "offers", a); send({"id": d["id"], "result": {"decision": "accept"}})
 threading.Thread(target=read, daemon=True).start()
-ready.wait(60)
+ready.wait(20); time.sleep(0.3); say('alive' if q.poll() is None else f'ENDED {q.returncode}', buf[:300])
+if q.poll() is not None:
+    print(subprocess.run(['gdb', '-batch', '-ex', 'handle SIGSEGV SIGBUS SIGUSR1 SIGUSR2 nostop noprint pass', '-ex', 'run', '-ex', 'bt 12', '--args', LX, ROOT, 'echo hi; ls /'], capture_output=True, text=True, timeout=60).stdout[-3000:]); print(subprocess.run([LX, ROOT, 'echo hi; ls /'], stdin=subprocess.PIPE, capture_output=True, text=True, timeout=20)); os._exit(1)
 def ask(i, method, params, t=40):
     send({"id": i, "method": method, "params": params}); s = time.time()
     while time.time() - s < t:
