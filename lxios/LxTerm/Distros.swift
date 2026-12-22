@@ -202,18 +202,28 @@ struct Distro: Identifiable, Hashable {
             n=$((port - 7000))
             base="tigervnc-standalone-server x11-utils jwm fonts-dejavu-core"
             [ -f /usr/share/novnc/vnc.html ] && [ -x /usr/bin/websockify ] || base="$base novnc python3-websockify"
-            missing=""
-            for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done
+            step=/tmp/pocket-x-$n.step                # (the window reads it: installing, starting, failed, ended)
+            echo starting > $step
+            look() { missing=""; for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done; }
+            look
+            if [ -n "$missing" ]; then
+                echo installing > $step
+                DEBIAN_FRONTEND=noninteractive dpkg --configure -a   # (an install that was cut off: apt refuses to work until this is done)
+                look
+            fi
             if [ -n "$missing" ]; then
                 echo "Installing$missing (the first time only; a few minutes)…"
-                apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing || { echo "It could not be installed."; exit 1; }
+                apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing || { echo "It could not be installed."; echo failed > $step; exit 1; }
                 apt-get clean
             fi
-            if [ -f /var/lib/pocketdistro/post-needed ]; then   # ready-made archives just unpacked: the caches they share
-                rm -f /var/lib/pocketdistro/post-needed
+            echo starting > $step
+            todo=/var/lib/pocketdistro/post-needed
+            if [ -f $todo ] || [ -f $todo.now ]; then   # ready-made archives just unpacked: the caches they share (.now: until done, even if cut off)
+                [ -f $todo ] && mv -f $todo $todo.now
                 ldconfig 2> /dev/null
                 [ -d /usr/share/glib-2.0/schemas ] && glib-compile-schemas /usr/share/glib-2.0/schemas 2> /dev/null
                 [ -d /usr/share/icons/hicolor ] && gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2> /dev/null
+                rm -f $todo.now
             fi
             rc=/root/.config/pocket-x/jwmrc
             mkdir -p /root/.config/pocket-x
@@ -235,6 +245,7 @@ struct Distro: Identifiable, Hashable {
             s=$!
             echo "$1 is on display :$n. Close its window, or press Ctrl-C here, to stop it."
             "$@"
+            echo ended > $step
             kill $s $w $x 2> /dev/null
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
 
