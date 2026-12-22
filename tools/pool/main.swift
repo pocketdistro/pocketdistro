@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 // Swift's shared threads all taken (as WebKit's Screen Time check does): which waits still go on?
 setvbuf(stdout, nil, _IONBF, 0)
 enum P {
@@ -15,6 +16,9 @@ enum P {
             RunLoop.main.add(Timer(timeInterval: s, repeats: false) { _ in c.resume() }, forMode: .common) }
     }
 }
+let web = WKWebView(frame: .zero)
+web.loadHTMLString("<p>a</p>", baseURL: nil)
+RunLoop.main.run(until: Date().addingTimeInterval(4))
 let t0 = Date()
 func at(_ s: String) { print(String(format: "%5.1f s  %@", Date().timeIntervalSince(t0), s)) }
 let cores = ProcessInfo.processInfo.activeProcessorCount
@@ -31,4 +35,6 @@ Task { @MainActor in await P.unsafe(1); at("unsafe continuation") }
 Task { @MainActor in await P.iso(1); at("checked, isolation given") }
 Task { @MainActor in try? await Task.sleep(for: .seconds(1)); at("Task.sleep") }
 Task.detached { at("detached task") }
+web.evaluateJavaScript("1+1") { r, e in at("page asked, completion handler: \(String(describing: r))") }
+Task { @MainActor in let r = try? await web.evaluateJavaScript("1+2"); at("page asked, await: \(String(describing: r))") }
 RunLoop.main.run(until: Date().addingTimeInterval(30))
