@@ -94,9 +94,17 @@ void lx_engine_bind_files(const char *host)
     aoi_proc_bind("/root/Files", host);
 }
 
+int lx_engine_link(const char *guest, const char *host, int ro)
+{
+    int rc = aoi_proc_mount(guest, host, ro);
+    if (!rc && host && g_root[0]) aoi_proc_mount_points(g_root);
+    return rc;
+}
+
 void lx_engine_prepare_root(const char *root)
 {
     char d[1100];
+    aoi_proc_mount_points(root);
     write_resolv(root);
     snprintf(d, sizeof d, "%s/root", root);
     mkdir(d, 0700);
@@ -285,6 +293,13 @@ int lx_session_save(lx_session *s)
 void lx_session_title(lx_session *s, char *out, size_t n)
 {
     if (!s || !s->tty || aoi_proc_name_of_pgrp(aoi_tty_fg(s->tty), out, n)) snprintf(out, n, "bash");
+}
+
+int lx_session_cwd(lx_session *s, char *out, size_t n)
+{
+    if (!s || !s->tty) return -1;
+    if (!aoi_proc_cwd_of_pgrp(aoi_tty_fg(s->tty), out, n)) return 0;
+    return s->running && s->p ? aoi_proc_cwd_of_pgrp(s->p->pgid, out, n) : -1;   /* (its leader is gone: the shell's) */
 }
 
 void lx_session_whole(lx_session *s) { if (s && s->p && !s->tag) s->tag = aoi_proc_tag(s->p); }

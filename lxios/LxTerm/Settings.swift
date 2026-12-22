@@ -163,6 +163,7 @@ struct SettingsView: View {
                         LabeledContent("Distributions", value: distros.installed.map(\.name).joined(separator: ", "))
                     }
                     NavigationLink { ProgramsView() } label: { Label("Programs", systemImage: "shippingbox") }
+                    NavigationLink { LinkedFoldersView() } label: { Label("Linked Folders", systemImage: "folder.badge.gearshape") }
                     if !distros.installed.isEmpty {
                         Picker("Default distribution", selection: $store.defaultDistro) {
                             ForEach(distros.installed) { d in Text(d.name).tag(d.id) }

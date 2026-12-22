@@ -287,21 +287,75 @@ static int join(char *dst, size_t n, const char *a, const char *b)
     return 1;
 }
 
-/* One guest directory backed by a host directory outside the root (aoi_proc_bind). */
-static char bind_g[AOI_PATH], bind_h[AOI_PATH];
-static size_t bind_gl;
+/* Guest directories backed by host directories outside the root (aoi_proc_bind, aoi_proc_mount).
+ * The table is never changed in place: processes read it without a lock while the app links or
+ * unlinks a folder, so a new one takes its place and the old one stays (a few KB, rarely). */
+struct bind { char *g, *h; size_t gl; int ro, own; };          /* own: a file system of its own (rename: EXDEV) */
+struct binds { int n; struct bind b[AOI_PROC_BINDS]; };
+static struct binds *binds_now;
+static pthread_mutex_t binds_mu = PTHREAD_MUTEX_INITIALIZER;
 
-void aoi_proc_bind(const char *guest, const char *host)
+static int bind_set(const char *guest, const char *host, int ro, int own)
 {
-    snprintf(bind_g, sizeof bind_g, "%s", guest ? guest : "");
-    snprintf(bind_h, sizeof bind_h, "%s", host ? host : "");
-    bind_gl = guest && host && *host ? strlen(bind_g) : 0;
+    struct binds *o, *t = calloc(1, sizeof *t);
+    int i, rc = -1;
+    if (!t) return -1;
+    pthread_mutex_lock(&binds_mu);
+    o = binds_now;
+    for (i = 0; o && i < o->n; i++)
+        if (strcmp(o->b[i].g, guest)) t->b[t->n++] = o->b[i];
+    if (!host || !*host) rc = 0;
+    else if (t->n < AOI_PROC_BINDS && strlen(guest) < AOI_PATH && strlen(host) < AOI_PATH) {
+        struct bind *b = &t->b[t->n];
+        b->g = strdup(guest); b->h = strdup(host);
+        if (b->g && b->h) { b->gl = strlen(guest); b->ro = ro; b->own = own; t->n++; rc = 0; }
+    }
+    if (!rc) __atomic_store_n(&binds_now, t, __ATOMIC_RELEASE);
+    else free(t);
+    pthread_mutex_unlock(&binds_mu);
+    return rc;
+}
+
+void aoi_proc_bind(const char *guest, const char *host) { if (guest) bind_set(guest, host, 0, 0); }
+int aoi_proc_mount(const char *guest, const char *host, int ro) { return bind_set(guest, host, ro, 1); }
+
+void aoi_proc_mount_points(const char *root)
+{
+    const struct binds *t = __atomic_load_n(&binds_now, __ATOMIC_ACQUIRE);
+    char d[AOI_PATH * 2], *s;
+    int i;
+    for (i = 0; t && i < t->n; i++) {
+        size_t rl = strlen(root);
+        if (!t->b[i].own || rl + t->b[i].gl >= sizeof d) continue;
+        snprintf(d, sizeof d, "%s%s", root, t->b[i].g);
+        for (s = d + rl + 1; (s = strchr(s, '/')); s++) { *s = 0; mkdir(d, 0755); *s = '/'; }
+        mkdir(d, 0755);
+    }
+}
+
+/* The one a guest path is in (NULL: the root's own files). */
+static const struct bind *bind_of(const char *guest)
+{
+    const struct binds *t = __atomic_load_n(&binds_now, __ATOMIC_ACQUIRE);
+    int i;
+    for (i = 0; t && i < t->n; i++)
+        if (!strncmp(guest, t->b[i].g, t->b[i].gl) && (!guest[t->b[i].gl] || guest[t->b[i].gl] == '/')) return &t->b[i];
+    return NULL;
+}
+
+static int bind_ro(const char *g) { const struct bind *b = bind_of(g); return b && b->ro; }
+static int bind_top(const char *g) { const struct bind *b = bind_of(g); return b && !g[b->gl]; }   /* the mount point itself */
+static int bind_apart(const char *g, const char *g2)
+{
+    const struct bind *a = bind_of(g), *b = bind_of(g2);
+    return a != b && ((a && a->own) || (b && b->own));
 }
 
 static void host_path(struct aoi_proc *p, const char *guest, char *out)
 {
-    if (bind_gl && !strncmp(guest, bind_g, bind_gl) && (!guest[bind_gl] || guest[bind_gl] == '/')) {
-        if (!join(out, AOI_PATH, bind_h, guest + bind_gl)) out[0] = 0;
+    const struct bind *b = bind_of(guest);
+    if (b) {
+        if (!join(out, AOI_PATH, b->h, guest + b->gl)) out[0] = 0;
         return;
     }
     if (p->data[0] && !strncmp(guest, "/data", 5) && (!guest[5] || guest[5] == '/')) {
@@ -4736,6 +4790,19 @@ int aoi_proc_name_of_pgrp(int pgrp, char *out, size_t n)
     return found ? 0 : -1;
 }
 
+/* The working directory of a process group's leader: 0, or -1. */
+int aoi_proc_cwd_of_pgrp(int pgrp, char *out, size_t n)
+{
+    int i, found = 0;
+    pthread_mutex_lock(&lx_mu);
+    for (i = 0; i < LX_PROCS && !found; i++) {
+        struct aoi_proc *q = lx_procs[i];
+        if (q && q->pgid == pgrp && q->pid == pgrp) { snprintf(out, n, "%s", q->cwd); found = 1; }
+    }
+    pthread_mutex_unlock(&lx_mu);
+    return found ? 0 : -1;
+}
+
 /* An epoll set for the child of a fork: its own copy. */
 static struct aoi_epoll *epoll_copy(const struct aoi_epoll *ep)
 {
@@ -5429,6 +5496,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         } else {
             struct stat fs;
             to_host(p, g, h);
+            if (bind_ro(g) && ((a2 & 3) || (a2 & 01000) || ((a2 & 0100) && lstat(h, &fs)))) { r = err(L_EROFS); break; }
             if (!stat(h, &fs) && S_ISFIFO(fs.st_mode)) {           /* a FIFO (mknod): a pipe, never blocking the host */
                 if ((hfd = open(h, host_oflags(a2) | O_NONBLOCK | O_CLOEXEC)) < 0) { r = herr(); break; }
                 if ((fdn = fd_new(p, hfd, g, 0)) < 0) { close(hfd); r = err(L_EMFILE); break; }
@@ -5574,6 +5642,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             if (is_tty_path(g)) { r = 0; break; }
             to_host(p, g, h);
             if (stat(h, &st)) { r = herr(); break; }
+            if ((want & 2) && bind_ro(g)) { r = err(L_EROFS); break; }
             r = 0;
             if (uid == 0) {
                 if ((want & 1) && !S_ISDIR(st.st_mode) && !(st.st_mode & 0111)) r = err(L_EACCES);
@@ -5830,6 +5899,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if ((rc = at_path(p, sx32(a0), a1, !(a3 & 0x100), g))) { r = err(rc); break; }
         to_host(p, g, h);
         if ((a3 & 0x100) && !lstat(h, &st) && S_ISLNK(st.st_mode)) { r = err(L_ENOTSUP); break; }
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = lx_chmod(p, -1, h, (mode_t)a2 & 07777) ? herr() : 0;
         break;
     }
@@ -6090,6 +6160,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if ((rc = at_path(p, sx32(a0), a1, 1, g))) { r = err(rc); break; }
         if (p->linux_mode && is_tty_path(g)) { r = tty_of_path(p, g) ? 0 : err(L_ENOENT); break; }   /* a terminal */
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = lx_chmod(p, -1, h, (mode_t)a2 & 07777) ? herr() : 0;
         break;
     case NR_fchown: case NR_fchownat:                              /* the guest owner: see meta_set */
@@ -6113,6 +6184,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             }
             to_host(p, g, h);
             if (lstat(h, &st)) { r = herr(); break; }
+            if (bind_ro(g)) { r = err(L_EROFS); break; }
             if (!p->linux_mode || (nofollow && S_ISLNK(st.st_mode))) { r = 0; break; }
             r = lx_chown(-1, h, (uint32_t)a2, (uint32_t)a3) ? herr() : 0;
         }
@@ -6120,6 +6192,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_mkdirat:
         if ((rc = at_path(p, sx32(a0), a1, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(!lstat(h, &st) ? L_EEXIST : L_EROFS); break; }   /* (mkdir -p goes on) */
         if (!p->linux_mode) { r = mkdir(h, (mode_t)(a2 & 07777)) ? herr() : 0; break; }
         {
             mode_t m = (mode_t)(a2 & 07777) & ~(mode_t)p->umask;
@@ -6130,6 +6203,8 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_unlinkat:
         if ((rc = at_path(p, sx32(a0), a1, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_top(g)) { r = err((a2 & 0x200) ? L_EBUSY : L_EISDIR); break; }
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = ((a2 & 0x200) ? rmdir(h) : unlink(h)) ? herr() : 0;   /* AT_REMOVEDIR */
         if (r == err(L_EPERM) && !(a2 & 0x200)) {                  /* a directory: Linux says EISDIR (Darwin EPERM), */
             struct stat ds;                                        /* which rm -r style code looks for to rmdir */
@@ -6141,6 +6216,9 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (nr == NR_renameat2 && a4) { r = err(L_EINVAL); break; }
         if ((rc = at_path(p, sx32(a0), a1, 0, g)) || (rc = at_path(p, sx32(a2), a3, 0, g2))) { r = err(rc); break; }
         to_host(p, g, h); to_host(p, g2, h2);
+        if (bind_top(g) || bind_top(g2)) { r = err(L_EBUSY); break; }
+        if (bind_apart(g, g2)) { r = err(L_EXDEV); break; }        /* (mv copies then, as between two disks) */
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = rename(h, h2) ? herr() : 0;
         break;
     }
@@ -6149,6 +6227,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (!gstr(p, a0, target, sizeof target)) { r = err(L_EFAULT); break; }
         if ((rc = at_path(p, sx32(a1), a2, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = symlink(target, h) ? herr() : 0;                       /* target stays a guest path */
         break;
     }
@@ -6156,12 +6235,15 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         char g2[AOI_PATH], h2[AOI_PATH];
         if ((rc = at_path(p, sx32(a0), a1, 0, g)) || (rc = at_path(p, sx32(a2), a3, 0, g2))) { r = err(rc); break; }
         to_host(p, g, h); to_host(p, g2, h2);
+        if (bind_apart(g, g2)) { r = err(L_EXDEV); break; }
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = link(h, h2) ? herr() : 0;
         break;
     }
     case 45:                                                       /* truncate(path, length) */
         if ((rc = at_path(p, -100, a0, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = truncate(h, (off_t)a1) ? herr() : 0;
         break;
     case NR_ftruncate:
@@ -6171,6 +6253,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case 33:                                                       /* mknodat(dirfd, path, mode, dev): FIFOs */
         if ((rc = at_path(p, sx32(a0), a1, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         if ((a2 & 0170000) == 0010000) r = mkfifo(h, (mode_t)(a2 & 07777)) ? herr() : 0;
         else if ((a2 & 0170000) == 0100000 || !(a2 & 0170000)) {   /* a regular file */
             int d = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, (mode_t)(a2 & 07777));
@@ -6227,6 +6310,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             if ((rc = at_path(p, sx32(a0), a1, !(a3 & 0x100), g))) { r = err(rc); break; }
             if (p->linux_mode && (is_tty_path(g) || !strncmp(g, "/proc/", 6) || !strncmp(g, "/dev/", 5))) { r = 0; break; }
             to_host(p, g, h);
+            if (bind_ro(g)) { r = err(L_EROFS); break; }
             r = utimensat(AT_FDCWD, h, a2 ? ts : NULL, (a3 & 0x100) ? AT_SYMLINK_NOFOLLOW : 0) ? herr() : 0;
         }
         if (r == err(L_EPERM)) r = 0;                              /* (a host file it may not touch: as before) */

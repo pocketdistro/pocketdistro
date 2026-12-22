@@ -29,6 +29,9 @@ enum LinuxPath {
             if done == ["root", "Files"] {
                 return todo.reversed().reduce(SharedFiles.shared.root) { $0.appendingPathComponent($1) }
             }
+            if done.count == 2, done[0] == "mnt", let u = LinkedFolders.url(c) {   // (a folder linked from outside)
+                return todo.reversed().reduce(u) { $0.appendingPathComponent($1) }
+            }
             guard followLast || !todo.isEmpty, hops < 40 else { continue }
             let here = done.reduce(root) { $0.appendingPathComponent($1) }
             if let to = try? FileManager.default.destinationOfSymbolicLink(atPath: here.path) {
@@ -63,6 +66,7 @@ struct FilesWindow: View {
     @State private var problem: String?
     @State private var preview: URL?
     @State private var importing = false
+    @State private var dropping = false
 
     private var distro: Distro { LinuxPath.split(place).distro }
     private var path: String { LinuxPath.split(place).path }
@@ -91,6 +95,12 @@ struct FilesWindow: View {
         .task(id: place + "\(hidden)") {                           // (looked at again: programs in Linux change it)
             while !Task.isCancelled { load(); await Pause.main(3) }
         }
+        .onDrop(of: [.item], isTargeted: $dropping) { list in      // (files from other apps)
+            guard writable() else { return false }
+            FileDrop.take(list, into: LinuxPath.host(place)) { r in problem = r.problem; load() }
+            return true
+        }
+        .overlay { if dropping { Rectangle().strokeBorder(.tint, lineWidth: 2).allowsHitTesting(false) } }
         .quickLookPreview($preview)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
@@ -182,7 +192,14 @@ struct FilesWindow: View {
         .sorted { $0.dir != $1.dir ? $0.dir : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    private func writable() -> Bool {
+        guard LinkedFolders.isReadOnly(path) else { return true }
+        problem = String(localized: "\(path) is linked read only.")
+        return false
+    }
+
     private func attempt(_ f: () throws -> Void) {
+        guard writable() else { return }
         do { try f() } catch { problem = error.localizedDescription }
         load()
     }
@@ -255,6 +272,8 @@ struct FilesWindow: View {
     /// Into the file as it is (its permissions stay: a script stays one that runs).
     @discardableResult func save() -> Bool {
         guard readable else { return false }
+        let path = LinuxPath.split(place).path
+        if LinkedFolders.isReadOnly(path) { problem = String(localized: "\(path) is linked read only."); return false }
         do { try Data(text.utf8).write(to: url); saved = text; stamp = modified; problem = nil; changedOutside = false; return true }
         catch { problem = error.localizedDescription; return false }
     }

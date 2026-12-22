@@ -26,6 +26,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     private var size: (cols: Int, rows: Int)?    // the view's last size: sent again once the shell runs
     var ctrlArmed = false                         // the key bar's Ctrl: applies to the next key
     private weak var keyBar: KeyBar?
+    private var dropTarget: TerminalDrop?
     private var pinchStartSize: Double?
     lazy var view: TerminalView = makeView()
 
@@ -47,6 +48,8 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     var shortName: String { distro.name.components(separatedBy: " ").first ?? distro.name }
 
     private static let shells: Set<String> = ["", "bash", "sh", "dash", "ash", "zsh", "fish", "busybox", "login"]
+
+    func atPrompt(_ program: String) -> Bool { Session.shells.contains(program) }
 
     /// What the tab shows for its foreground program: the distribution's name while it is a shell.
     func tabTitle(_ program: String) -> String { Session.shells.contains(program) ? shortName : program }
@@ -74,6 +77,9 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         tap.cancelsTouchesInView = false
         tap.delegate = self                                       // (alongside SwiftTerm's own taps)
         tv.addGestureRecognizer(tap)
+        let drop = TerminalDrop(self)                              // files dragged in from other apps (FileDrop.swift)
+        dropTarget = drop
+        tv.addInteraction(UIDropInteraction(delegate: drop))
         installKeyBar(on: tv)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshKeyBar), name: .lxKeyBarLayoutChanged, object: nil)
         return tv

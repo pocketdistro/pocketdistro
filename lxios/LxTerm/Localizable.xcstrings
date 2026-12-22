@@ -7736,6 +7736,97 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "在 App Store 為 Pocket Distro 評分" } }
       }
     },
+    "Linked Folders": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bağlı Klasörler" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已链接的文件夹" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已連結的檔案夾" } }
+      }
+    },
+    "Link a Folder…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Klasör Bağla…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "链接文件夹…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "連結檔案夾…" } }
+      }
+    },
+    "Read only": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Salt okunur" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "只读" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "唯讀" } }
+      }
+    },
+    "Unlink": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bağlantıyı Kaldır" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "取消链接" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "取消連結" } }
+      }
+    },
+    "Choose a Folder": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Klasör Seç" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "选择文件夹" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "選擇檔案夾" } }
+      }
+    },
+    "These are your real files": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bunlar gerçek dosyaların" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这些是你的真实文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "這些是你的真實檔案" } }
+      }
+    },
+    "What a command or program changes or deletes in a linked folder is changed or deleted in the folder itself, and on your other devices if it syncs. You can make a linked folder read only.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bir komutun ya da programın bağlı klasörde değiştirdiği veya sildiği dosya, klasörün kendisinde de değişir veya silinir; klasör eşitleniyorsa diğer cihazlarında da. Bağlı klasörü salt okunur yapabilirsin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "命令或程序在链接的文件夹中更改或删除的内容，会在该文件夹本身中更改或删除；如果文件夹会同步，你的其他设备上也一样。你可以将链接的文件夹设为只读。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "指令或程式在連結的檔案夾中更改或刪除的內容，會在該檔案夾本身中更改或刪除；如果檔案夾會同步，你的其他裝置上也一樣。你可以將連結的檔案夾設為唯讀。" } }
+      }
+    },
+    "Choose a folder from the Files app, such as your notes in iCloud Drive. Linux sees it in /mnt, in every distribution, and it stays linked. These are the real files: what you change or delete there changes in the folder itself.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyalar uygulamasından bir klasör seç, örneğin iCloud Drive'daki notların. Linux onu her dağıtımda /mnt içinde görür ve bağlantı kalıcıdır. Bunlar gerçek dosyalardır: orada değiştirdiğin veya sildiğin şey klasörün kendisinde de değişir." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "从“文件”App 中选择一个文件夹，例如 iCloud 云盘中的笔记。Linux 会在每个发行版的 /mnt 中看到它，并保持链接。这些是真实文件：你在那里更改或删除的内容会在文件夹本身中改变。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "從「檔案」App 中選擇一個檔案夾，例如 iCloud 雲碟中的筆記。Linux 會在每個發行版的 /mnt 中看到它，並保持連結。這些是真實檔案：你在那裡更改或刪除的內容會在檔案夾本身中改變。" } }
+      }
+    },
+    "For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded. Linked folders are not in the accelerated engine's tabs (⚡).": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "iCloud Drive'daki bir klasör için, Dosyalar uygulamasında klasöre basılı tutup İndirilmiş Olarak Tut'u seç. Bağlı klasörler hızlandırılmış motorun sekmelerinde (⚡) görünmez." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "对于 iCloud 云盘中的文件夹，请在“文件”App 中按住它并选取“保持下载”。链接的文件夹不会出现在加速引擎的标签页（⚡）中。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "對於 iCloud 雲碟中的檔案夾，請在「檔案」App 中按住它並選擇「保留下載項目」。連結的檔案夾不會出現在加速引擎的分頁（⚡）中。" } }
+      }
+    },
+    "This folder cannot be found now. Unlink it and link it again if it was moved.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu klasör şu an bulunamıyor. Taşındıysa bağlantısını kaldırıp yeniden bağla." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "目前找不到此文件夹。如果它已被移动，请取消链接后重新链接。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前找不到此檔案夾。如果它已被移動，請取消連結後重新連結。" } }
+      }
+    },
+    "This folder could not be linked.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu klasör bağlanamadı." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法链接此文件夹。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法連結此檔案夾。" } }
+      }
+    },
+    "%@ is linked read only.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ salt okunur olarak bağlı." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 以只读方式链接。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 以唯讀方式連結。" } }
+      }
+    },
+    "Added: %@": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Eklendi: %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已添加：%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已加入：%@" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

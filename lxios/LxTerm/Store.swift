@@ -109,6 +109,7 @@ final class Store: ObservableObject {
                 Distro.forgetServices(d.root)
                 lx_engine_prepare_root(d.root.path)                // (resolv.conf: this network's DNS servers)
             }
+            LinkedFolders.shared.mountAll()                        // (before the shells: one may be in such a folder)
         }
         return true
     }

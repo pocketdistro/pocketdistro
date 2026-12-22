@@ -345,6 +345,17 @@ int main(int argc, char **argv)
         eq = strchr(b, '='); *eq = 0;
         aoi_proc_bind(b, eq + 1);
     }
+    if (getenv("LXRUN_MOUNT")) {                                   /* GUEST=HOST[:ro],...: linked folders (tests) */
+        char b[2048], *t, *eq, *sv = NULL;
+        snprintf(b, sizeof b, "%s", getenv("LXRUN_MOUNT"));
+        for (t = strtok_r(b, ",", &sv); t; t = strtok_r(NULL, ",", &sv)) {
+            size_t l = strlen(t);
+            int ro = l > 3 && !strcmp(t + l - 3, ":ro");
+            if (ro) t[l - 3] = 0;
+            if ((eq = strchr(t, '='))) { *eq = 0; aoi_proc_mount(t, eq + 1, ro); }
+        }
+        if (argc > a) aoi_proc_mount_points(argv[a]);
+    }
     enum aoi_stop st;
     double t0, t1;
     while (base_env[ne]) { envp[ne] = base_env[ne]; ne++; }
