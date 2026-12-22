@@ -2885,6 +2885,26 @@ static int msg_flags(uint64_t f)                                   /* Linux MSG_
 }
 
 /* EAGAIN on a blocking guest socket: sleep and run the call again. */
+/* A SOCK_SEQPACKET pair is a datagram pair on Darwin, which has no such type for AF_UNIX
+ * (aoi_host_msgpair). Its other end closed: Linux gives a reader the end of file, every time,
+ * and a writer EPIPE; a datagram socket gives one ECONNRESET, then nothing (EAGAIN) for ever.
+ * Rust's Command waits on such a pair for its child's execve: Codex could run no command. */
+static uint64_t seq_end(struct aoi_proc_fd *f, uint64_t r, int reading)
+{
+#ifdef __APPLE__
+    if (f->ptype != 5 || f->kind != AOI_FD_PIPE || !IS_ERR(r)) return r;
+    if (reading) {
+        struct sockaddr_storage sa;
+        socklen_t sl = sizeof sa;
+        if (r == err(L_ECONNRESET) || r == err(L_ENOTCONN)) return 0;
+        if (r == err(L_EAGAIN) && getpeername(f->host, (struct sockaddr *)&sa, &sl) && errno == ENOTCONN) return 0;
+    } else if (r == err(L_ECONNRESET) || r == err(L_ENOTCONN) || r == err(L_EDESTADDRREQ)) return err(L_EPIPE);
+#else
+    (void)f; (void)reading;
+#endif
+    return r;
+}
+
 static uint64_t net_wait(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t r, uint64_t flags)
 {
     if (r == err(L_EAGAIN) && !f->nonblock && !(flags & 0x40)) return block_and_retry(p, 1000000);   /* MSG_DONTWAIT */
@@ -3250,7 +3270,7 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
         }
         k = sendmsg(f->host, &hm, msg_flags(flags));
         if (p->trace && nfd) fprintf(p->trace, "[unix] sendmsg %zd bytes, %d fds -> %zd\n", (size_t)n, nfd, k);
-        return k < 0 ? net_wait(p, f, herr(), flags) : (uint64_t)k;
+        return k < 0 ? net_wait(p, f, seq_end(f, herr(), 0), flags) : (uint64_t)k;
     }
     for (i = 0; i < iovlen; i++) {                                 /* room for all of it */
         uint8_t e[16];
@@ -3265,7 +3285,12 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
                 | MSG_CMSG_CLOEXEC
 #endif
                 );
-    if (k < 0) return net_wait(p, f, herr(), flags);
+    if (k < 0) {
+        uint64_t e = seq_end(f, herr(), 1);
+        if (e) return net_wait(p, f, e, flags);
+        k = 0;                                                     /* (the end: an empty message) */
+        hm.msg_controllen = 0; hm.msg_flags = 0;
+    }
     {
         uint64_t done = 0, gl = 0;
         uint32_t z = 0, mflags = 0;
@@ -5168,7 +5193,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             r = put(p, a1, &v, 8) ? 8 : err(L_EFAULT);
             break;
         }
-        r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, 1, nr == NR_read ? -1 : (int64_t)a3) : 0;
+        r = a2 ? seq_end(f, (uint64_t)xfer(p, f->host, a1, a2, 1, nr == NR_read ? -1 : (int64_t)a3), 1) : 0;
         if (r == err(L_EAGAIN) && (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_INET || f->kind == AOI_FD_DNS)
             && !f->nonblock) r = block_and_retry(p, 1000000);
         break;
@@ -5215,7 +5240,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             break;
         }
         if (f->host <= 2) fflush(stdout);
-        r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, 0, nr == NR_write ? -1 : (int64_t)a3) : 0;
+        r = a2 ? seq_end(f, (uint64_t)xfer(p, f->host, a1, a2, 0, nr == NR_write ? -1 : (int64_t)a3), 0) : 0;
         if (p->nfview && f->kind == AOI_FD_FILE && !IS_ERR(r) && r) {
             off_t at = nr == NR_write ? lseek(f->host, 0, SEEK_CUR) - (off_t)r : (off_t)a3;
             if (at >= 0) fview_refresh(p, f->host, (uint64_t)at, r);
@@ -5267,7 +5292,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             if (!get(p, a1 + i * 16, e, 16)) { r = err(L_EFAULT); break; }
             base = u64(e); len = u64(e + 8);
             if (!len) continue;
-            k = xfer(p, f->host, base, len, nr == NR_readv, -1);
+            k = (int64_t)seq_end(f, (uint64_t)xfer(p, f->host, base, len, nr == NR_readv, -1), nr == NR_readv);
             if (k == -L_EAGAIN && !total && f->kind != AOI_FD_FILE && !f->nonblock) {   /* (musl reads stdio with readv) */
                 r = block_and_retry(p, 1000000);
                 break;
@@ -5888,7 +5913,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         }
         if (p->linux_mode && f->kind == AOI_FD_SOCKET && f->ptype == 2 && nr == NR_sendto) { r = err(L_ENOTCONN); break; }
         if (f->kind != AOI_FD_PIPE && f->kind != AOI_FD_DNS) { r = err(L_ENOTSOCK); break; }
-        r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, nr == NR_recvfrom, -1) : 0;
+        r = a2 ? seq_end(f, (uint64_t)xfer(p, f->host, a1, a2, nr == NR_recvfrom, -1), nr == NR_recvfrom) : 0;
         if (r == err(L_EAGAIN) && !f->nonblock && !(a3 & 0x40)) r = block_and_retry(p, 1000000);   /* MSG_DONTWAIT */
         if (nr == NR_recvfrom && a5 && (int64_t)r >= 0) { uint32_t z = 0; put(p, a5, &z, 4); }   /* *addrlen = 0 */
         break;
