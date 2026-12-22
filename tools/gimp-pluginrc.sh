@@ -16,4 +16,7 @@ start second
 rm -rf "$R/root/.config/GIMP" "$R/root/.cache"; mkdir -p "$R/root/.config/GIMP/3.0"; cp "$O/pluginrc" "$R/root/.config/GIMP/3.0/"; start only-pluginrc
 cmp "$O/pluginrc" "$R/root/.config/GIMP/3.0/pluginrc" && echo "PASS used as it is"
 find "$R/usr/lib/aarch64-linux-gnu/gimp" -newermt "$(date -d yesterday +%F)" -type f | head -3; head -c 700 "$O/pluginrc"
+cat "$R/root/.config/GIMP/3.0/gimprc" | grep -v '^#' | head -20
+rm -rf "$R/root/.config/GIMP"; mkdir -p "$R/root/.config/GIMP/3.0"; cp "$O/pluginrc" "$R/root/.config/GIMP/3.0/"
+printf '(config-version "3.0.4")\n(show-welcome-dialog no)\n' > "$R/root/.config/GIMP/3.0/gimprc"; start no-welcome; cat "$O/no-welcome.log"
 umount -l "$R/dev" "$R/proc"
