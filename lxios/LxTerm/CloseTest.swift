@@ -157,7 +157,10 @@ import WebKit
             let k = desk.keyboard(w)
             k.toggle(); await Pause.main(2); k.insertText("12"); await Pause.main(3)
             await look("\(l.short)-2-keyboard")
-            k.toggle(); await Pause.main(4)
+            for _ in 0..<3 { k.toggle(); await Pause.main(0.9); k.toggle(); await Pause.main(0.9) }
+            // (the page drawn again in every moment of the keyboard's going: it must not take the short size)
+            for i in 1...40 { Pause.after(Double(i) * 0.05) { Ports.shared.objectWillChange.send() } }
+            k.toggle(); await Pause.main(9)
             let js = "(function(){var c=document.querySelector('#noVNC_container canvas'),b=document.getElementById('noVNC_container').getBoundingClientRect();return Math.abs(c.width-b.width)<3&&Math.abs(c.height-b.height)<3&&scrollY===0})()"
             check((try? await desk.page(w).web.evaluateJavaScript(js)) as? Bool == true, "\(l.name): fills its window after the keyboard")
             let low = "(function(){var c=document.querySelector('#noVNC_container canvas'),t=document.createElement('canvas');t.width=20;t.height=1;var x=t.getContext('2d');x.drawImage(c,0,c.height*0.9,c.width,4,0,0,20,1);var d=x.getImageData(0,0,20,1).data,n=0;for(var i=0;i<80;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;return n>8})()"

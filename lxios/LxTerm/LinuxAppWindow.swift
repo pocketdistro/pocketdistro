@@ -19,7 +19,7 @@ struct LinuxAppPage: View {
     @State private var tries = 0
     @State private var late = false
     @State private var began = Date()
-    @State private var settling: Task<Void, Never>?
+    @State private var settling = 0
     @State private var watcher: Timer?
     @EnvironmentObject private var store: Store
     @ObservedObject private var ports = Ports.shared
@@ -30,7 +30,7 @@ struct LinuxAppPage: View {
             // The keyboard covers the lower part of the program and the program moves up as far as
             // the last tap needs (its display keeps its size: a new one at each keyboard made
             // the program draw itself again, black for seconds, and some never grew back).
-            let up = full.width == g.size.width && full.height > g.size.height && keyboard.isFirstResponder
+            let up = full.width == g.size.width && full.height > g.size.height && (keyboard.isFirstResponder || typing)
             let size = up ? full : g.size
             DesktopWeb(model: model, retry: true)
                 .frame(width: size.width, height: size.height)
@@ -38,10 +38,21 @@ struct LinuxAppPage: View {
                 .frame(width: g.size.width, height: g.size.height, alignment: .top)
                 .clipped()
                 .animation(.easeOut(duration: 0.2), value: tapped)
-                .onAppear { hold(); full = g.size; fit(g.size) }
+                .onAppear { hold(); full = g.size; room = g.size; fit(g.size) }
                 .onChange(of: g.size) { _, s in
-                    if keyboard.isFirstResponder, s.width == full.width, s.height < full.height { return }
-                    if s != full { full = s; fit(s) }
+                    room = s
+                    if keyboard.isFirstResponder || typing, s.width == full.width, s.height < full.height { typing = true; return }
+                    let back = typing
+                    typing = false
+                    if s != full || back { full = s; fit(s) }
+                }
+                // The keyboard says that it is gone before the window has its height back: until
+                // then the display keeps its size (it got a short one for a moment, and stayed so).
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                    Pause.after(0.6) {
+                        guard typing, !keyboard.isFirstResponder else { return }
+                        typing = false; full = room; fit(room)     // (made smaller while the keyboard was there)
+                    }
                 }
                 .onChange(of: model.loading) { _, l in if !l { fit(full) } }
                 .task(id: up) {
@@ -78,6 +89,8 @@ struct LinuxAppPage: View {
 
     @State private var slow = false
     @State private var full = CGSize.zero                          // (the window without the keyboard)
+    @State private var room = CGSize.zero                          // (the window as it is now)
+    @State private var typing = false                              // (the keyboard takes, or still took, a part of it)
     @State private var tapped = 0.0                                // (where, 0 top … 1 bottom)
 
     /// So far up that the last tap is in the middle of what the keyboard leaves.
@@ -176,15 +189,15 @@ struct LinuxAppPage: View {
             try? Data("\(Int(size.width / s))x\(Int(size.height / s))".utf8).write(to: Self.step(p, Distro.debian.root).deletingPathExtension().appendingPathExtension("size"))
         }
         model.web.evaluateJavaScript("window.pocketScale&&pocketScale(\(s))", completionHandler: nil)
-        settling?.cancel()
-        settling = Task { @MainActor in                            // (the keyboard's animation, then the program's own drawing)
-            for wait in [400, 1200, 2500] {
-                await Pause.main(Double(wait) / 1000)
-                if Task.isCancelled || !Self.holds { return }
+        settling += 1
+        let mine = settling
+        for wait in [0.4, 1.6, 4, 8] {                             // (the keyboard's animation, then the program's own drawing)
+            Pause.after(wait) {
+                guard settling == mine, Self.holds else { return }
                 let v = model.web.scrollView
                 if v.contentInset != .zero { v.contentInset = .zero }
                 if v.contentOffset != .zero { v.contentOffset = .zero }
-                _ = try? await model.web.evaluateJavaScript("window.pocketFit&&pocketFit();0")
+                model.web.evaluateJavaScript("window.pocketFit&&pocketFit();0", completionHandler: nil)
             }
         }
     }
