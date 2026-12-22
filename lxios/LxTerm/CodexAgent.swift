@@ -216,7 +216,12 @@ import UserNotifications
     /// Commands run without Codex's own sandbox: it needs Linux kernel features that are not
     /// here, and the whole of Linux is inside the app's sandbox already. So "ask" must mean
     /// asking about everything that is not a plain look at files ("untrusted").
-    private var rules: [String: Any] { ["approvalPolicy": asks ? "untrusted" : "never", "sandbox": "danger-full-access"] }
+    private var rules: [String: Any] { ["approvalPolicy": asks ? "untrusted" : "never", "sandbox": "danger-full-access", "developerInstructions": about] }
+
+    /// Where it is, told to it (it took "this computer" for a PC with Windows).
+    private var about: String {
+        "You run inside Pocket Distro, an app on the user's \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"). \"This device\" or \"this computer\" means the \(distro?.name ?? "Linux") system you run in, on it: arm64, no systemd, no Docker, no kernel modules, you are root. The user's screen is small: keep answers short. A web page you make can be shown by starting a local server; the app then offers to open it."
+    }
 
     func open(_ c: Chat) {
         newChat(in: c.folder.isEmpty ? nil : c.folder)

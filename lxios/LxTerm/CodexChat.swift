@@ -14,6 +14,7 @@ struct CodexChat: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var images: [String] = []                       // (paths inside Linux)
     @FocusState private var typing: Bool
+    @State private var follow = true                               // (the end stays in sight until the reader scrolls up)
 
     private var program: Program? { Program.all.first { $0.id == "codex" } }
     private var installed: Bool { Launcher.installed().contains { $0.id == "codex" } }
@@ -115,14 +116,24 @@ struct CodexChat: View {
                     if agent.items.isEmpty { empty }
                     ForEach(agent.items) { ItemRow(item: $0) }
                     if agent.busy && agent.approvals.isEmpty && agent.question == nil { Working() }
-                    Color.clear.frame(height: 1).id("end")
+                    Color.clear.frame(height: 1).id("end").onAppear { follow = true }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .frame(maxWidth: 760).frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: agent.items.count) { _, _ in withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo("end", anchor: .bottom) } }
+            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { if $0.translation.height > 12 { follow = false } })
+            .onChange(of: agent.items.count) { _, _ in
+                if agent.items.last?.kind == .user { follow = true }
+                if follow { withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo("end", anchor: .bottom) } }
+            }
+            .onChange(of: agent.items.last) { _, _ in if follow { scroll.scrollTo("end", anchor: .bottom) } }   // (an answer grows)
+            .onChange(of: agent.busy) { _, _ in if follow { scroll.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: typing) { _, _ in                        // the keyboard comes: once it is up
+                guard follow else { return }
+                Task { try? await Task.sleep(for: .milliseconds(350)); withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo("end", anchor: .bottom) } }
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
@@ -199,7 +210,16 @@ struct CodexChat: View {
             round("square.and.pencil", "New chat") { agent.newChat(); typing = true }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .frame(maxWidth: 780)
+        .frame(maxWidth: 780).frame(maxWidth: .infinity)
+        .background { shade(.top) }
+    }
+
+    /// The conversation fades out under the buttons (its words were read through them).
+    private func shade(_ edge: UnitPoint) -> some View {
+        let c = Color(white: 0.07)
+        return LinearGradient(stops: [.init(color: c, location: 0), .init(color: c.opacity(0.92), location: 0.7), .init(color: c.opacity(0), location: 1)],
+                              startPoint: edge, endPoint: edge == .top ? .bottom : .top)
+            .allowsHitTesting(false)
     }
 
     private func disc(_ symbol: String) -> some View {
@@ -232,8 +252,9 @@ struct CodexChat: View {
             if let a = agent.approvals.first { ApprovalCard(approval: a, changes: agent.items.first { $0.id == a.itemID }?.changes ?? []) }
             composer
         }
-        .padding(.horizontal, 10).padding(.bottom, 8)
-        .frame(maxWidth: 780)
+        .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 8)
+        .frame(maxWidth: 780).frame(maxWidth: .infinity)
+        .background { shade(.bottom) }
         .animation(.spring(duration: 0.3), value: agent.approvals)
     }
 
@@ -334,6 +355,7 @@ private struct ItemRow: View {
                 VStack(alignment: .leading, spacing: 6) {
                     code("$ " + item.text)
                     if !item.output.isEmpty { code(Headless.plain(item.output)) }
+                    else if item.failed { Text("It failed and printed nothing.").font(.caption).foregroundStyle(.secondary) }
                 }
             }
         case .files:
