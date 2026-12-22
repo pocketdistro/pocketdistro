@@ -1,0 +1,39 @@
+name: Check chat and keys
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/check-*.py', '.github/workflows/check-chat.yml']
+jobs:
+  codex:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+      - run: |
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile); mkdir -p build "$RUNNER_TEMP/deb"
+          cc -O2 -g -std=c11 -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread &
+          sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb" & wait
+          sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"
+          sudo timeout -k 5 240 python3 -u tools/check-codex.py "$RUNNER_TEMP/deb" build/lxrun 2>&1 | tee codex.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: codex, path: "codex.txt\nlxrun-err.txt" }
+  keys:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sfL -o LinuxAppWindow.swift "https://raw.githubusercontent.com/${{ github.repository }}/desktop/lxios/LxTerm/LinuxAppWindow.swift"
+          mkdir xb && curl -sfL https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/x-base.tar.gz | tar -xz -C xb --wildcards '*usr/share/novnc/*' &
+          (sudo apt-get update -qq; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends tigervnc-standalone-server x11-utils jwm fonts-dejavu-core fonts-noto-cjk dbus-x11 mousepad websockify > /dev/null) & wait
+          sudo pip3 install --break-system-packages -q playwright && python3 -m playwright install --with-deps webkit > /dev/null
+          ls xb/usr/share/novnc | head -5
+          timeout -k 5 150 python3 -u tools/check-keys.py xb/usr/share/novnc 2>&1 | tee keys.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: keys, path: "keys*" }
