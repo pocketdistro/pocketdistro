@@ -34,7 +34,7 @@ def run(name, script, secs, stop):
             l = l.decode(errors="replace").rstrip(); m = re.match(r"@(\d+) :(\d+) (\d+) windows", l)
             if m:
                 if int(m[3]) and m[2] not in shown: shown[m[2]] = int(m[1]); print(f"   :{m[2]} has its window after {m[1]} s", flush=True)
-            elif l.strip(): print("  ", l[:260], flush=True)
+            elif l.strip() and not re.match(r"\s*(\[(sys|sched|sig|unix)|I/aoi)", l): print("  ", l[:260], flush=True)
     for f in (rss, read): threading.Thread(target=f, daemon=True).start()
     while time.time() - t < secs and p.poll() is None and len(shown) < stop: time.sleep(0.5)
     ok = len(shown) >= stop
@@ -43,11 +43,20 @@ def run(name, script, secs, stop):
         for f in sorted(os.listdir(ROOT + "/tmp")):
             if f.startswith(("pocket-x-", "out-")): print("--", f, "\n", open(f"{ROOT}/tmp/{f}", errors="replace").read()[-900:], flush=True)
     p.send_signal(signal.SIGKILL); p.wait(); return ok
+def lose(app):
+    """What two installs at once leave: the other's records written over this one's; then apt cut off."""
+    mine = {key(t) for t in open(f"{ROOT}/var/lib/pocketdistro/dpkg/{app}.status", encoding="utf-8").read().split("\n\n") if t.strip()}
+    keep = [t for k, t in all_.items() if k not in mine]
+    open(st, "w", encoding="utf-8").write("\n\n".join(keep) + "\n"); print("records lost:", len(all_) - len(keep), flush=True)
 start = lambda a: "pocket-x %d '%s' %s > /tmp/out-%s 2>&1 &\n" % (*APPS[a], a)
 wait = "while :; do sleep 4; look; done\n"
 bad = 0
 if WHAT == "together":
     bad += not run("both, one right after the other", f"T0=$(date +%s); NS='19 26'\n{start('qalculate')}sleep 1\n{start('pcmanfm')}{wait}", 280, 2)
+elif WHAT == "lost":
+    lose("pcmanfm")
+    run("pcmanfm, its records lost, cut off after 45 s", f"T0=$(date +%s); NS=26\n{start('pcmanfm')}{wait}", 45, 1)
+    run("pcmanfm, opened again", f"T0=$(date +%s); NS=26\n{start('pcmanfm')}{wait}", 60, 1)
 else:
     bad += not run("pcmanfm, first open", f"T0=$(date +%s); NS=26\n{start('pcmanfm')}{wait}", 140, 1)
     print("sockets left:", subprocess.run(f"ls -la '{ROOT}/tmp' '{ROOT}/tmp/.X11-unix' '{ROOT}/root/.config' 2>/dev/null | cut -c1-120", shell=True, capture_output=True, text=True).stdout)

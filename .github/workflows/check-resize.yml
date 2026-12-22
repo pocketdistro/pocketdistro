@@ -1,0 +1,16 @@
+name: Check resize
+on:
+  push:
+    branches: [speed-measure]
+    paths: ['tools/check-resize.sh', '.github/workflows/check-resize.yml']
+jobs:
+  resize:
+    strategy: { fail-fast: false, matrix: { app: [dillo, pcmanfm, geany, mines] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/check-resize.sh out ${{ matrix.app }} 2>&1 | tee resize.txt; mv resize.txt out/
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "resize-${{ matrix.app }}", path: out }
