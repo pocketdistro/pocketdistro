@@ -187,6 +187,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if view.font.pointSize != points { view.font = view.font.withSize(points) }
     }
 
+    private var links: [SessionLink] = []                         // what the engine holds, one per shell started
     private var typeAfterStart: String?
     /// Keys typed once the shell is up (Shortcuts).
     func typeWhenStarted(_ s: String) {
@@ -216,7 +217,9 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             if ProcessInfo.processInfo.arguments.contains("-accel") || ProcessInfo.processInfo.arguments.contains("-accel2") { accelTest() }
             return
         }
-        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        let link = SessionLink(self)
+        links.append(link)
+        let ctx = Unmanaged.passRetained(link).toOpaque()         // (kept for good, a few bytes: programs may print after the tab closed)
         var res: Int32 = 0
         let term = view.getTerminal()
         let cols = Int32(max(term.cols, 20)), rows = Int32(max(term.rows, 5))
@@ -226,11 +229,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         lx_engine_prepare_root(distro.root.path)                  // (the DNS servers of the network the phone is on now)
         handle = lx_session_start(distro.builtIn ? nil : distro.root.path, snapPath, cols, rows, { ctx, s, n in
             guard let ctx, let s else { return }
-            Unmanaged<Session>.fromOpaque(ctx).takeUnretainedValue().output(UnsafeRawPointer(s), n)
+            Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { $0.output(UnsafeRawPointer(s), n) }
         }, { ctx in
             guard let ctx else { return }
-            let me = Unmanaged<Session>.fromOpaque(ctx).takeUnretainedValue()
-            DispatchQueue.main.async { me.shellEnded() }
+            Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { me in DispatchQueue.main.async { me.shellEnded() } }
         }, ctx, &res)
         resumed = res != 0
         if handle == nil {                                         // (no blank tab: say why)
@@ -297,8 +299,8 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     private func output(_ p: UnsafeRawPointer, _ n: Int) {
         let bytes = UnsafeRawBufferPointer(start: p, count: n)
+        lock.lock()                                               // (two programs may print at once, each on its own thread)
         if bytes.contains(0x1b) || !oscCarry.isEmpty { scanNotifications(bytes) }
-        lock.lock()
         pending.append(contentsOf: bytes)
         history.append(contentsOf: bytes)
         lastOutput = Date()
@@ -377,6 +379,8 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     func close() {
         if webRunning { WebEngine.shared.close(self); webID = nil }
+        for l in links { l.cut() }                                // (first: nothing reaches this session any more)
+        links = []
         if let handle { lx_session_close(handle) }
         handle = nil
         try? FileManager.default.removeItem(atPath: snapPath)
@@ -595,4 +599,22 @@ private final class ShellTerminalView: TerminalView, UIGestureRecognizerDelegate
         defer { isPasting = false }
         super.paste(sender)
     }
+}
+
+/// What the engine holds instead of the session itself. Programs still print for a moment after
+/// their tab was closed, and the session is gone by then (build 133 crashed there).
+final class SessionLink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: Session?
+
+    init(_ s: Session) { session = s }
+
+    /// `f` with the session, unless its tab was closed.
+    func use(_ f: (Session) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        if let session { f(session) }
+    }
+
+    /// The tab closes. Waits for output that is being taken in.
+    func cut() { lock.lock(); session = nil; lock.unlock() }
 }
