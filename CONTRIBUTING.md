@@ -36,6 +36,8 @@ If your contribution makes Pocket Distro meaningfully better and is merged, you 
 - For engine work, include measurements and a test others can run.
 - Say what you did not test.
 
+Using AI tools is fine; much of Pocket Distro was built with them. What matters is that you tested the result yourself.
+
 Typo fixes and small cleanups are welcome, but they don't qualify. The maintainer decides.
 [#5](https://github.com/pocketdistro/pocketdistro/pull/5) is a good example.
 
