@@ -20,7 +20,9 @@
 #include "../core/lxfast.h"
 #include "../core/aot.h"
 
+#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <termios.h>
 
@@ -298,6 +300,11 @@ static void *keys_host(void *arg)
     (void)arg;
     for (;;) {
         ssize_t k = read(0, b, sizeof b);
+        if (k < 0 && (errno == EAGAIN || errno == EINTR)) {       /* (every execve in the guest makes a host pipe non-blocking */
+            struct pollfd pf = { 0, POLLIN, 0 };                   /* again, aoi_proc_exec: the keys after it were lost) */
+            poll(&pf, 1, 1000);
+            continue;
+        }
         if (k <= 0) break;
         aoi_tty_input(aoi_console, b, (size_t)k);
         if (getenv("AOI_KEY_WAKE")) aoi_wake_seq++;               /* (as the app does: readers look again, first) */
