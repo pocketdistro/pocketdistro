@@ -170,6 +170,7 @@ struct CodexChat: View {
                 .padding(.horizontal, 12).frame(height: 36)
                 .modifier(PocketGlass(shape: Capsule(), interactive: true))
             }
+            .buttonStyle(.plain)
             Spacer(minLength: 4)
             Menu {
                 if !agent.models.isEmpty {
@@ -192,6 +193,7 @@ struct CodexChat: View {
                     Button(role: .destructive) { agent.signOut() } label: { Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") }
                 }
             } label: { circle("slider.horizontal.3") }
+            .buttonStyle(.plain)
             .accessibilityLabel(Text("Options"))
             round("square.and.pencil", "New chat") { agent.newChat(); typing = true }
         }

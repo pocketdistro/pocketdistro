@@ -600,10 +600,12 @@ struct DesktopView: View {
                     if ProcessInfo.processInfo.arguments.contains("-desktop"), desk.windows.count < 3 {   // (CI's screenshot)
                         desk.open(.files("/root")); desk.open(.vscode)
                         #if DEBUG
-                        if ProcessInfo.processInfo.arguments.contains("-emptydesk") { for i in desk.windows.indices { desk.windows[i].minimized = true } }
                         if ProcessInfo.processInfo.arguments.contains("-codexdemo") { CodexAgent.shared.demo(); desk.open(.codex) }
                         #endif
                     }
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-emptydesk") { for i in desk.windows.indices { desk.windows[i].minimized = true } }
+                    #endif
                 }
                 .onChange(of: proxy.size) { _, s in desk.area = s }
                 .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in   // a link to a server in Linux
@@ -1029,6 +1031,7 @@ struct DesktopWindowView: View {
         .frame(height: desk.compact ? 40 : 36)
         .modifier(PocketGlass(shape: Rectangle(), tint: Color(white: isFront ? 0.22 : 0.12).opacity(0.75),
                               fallback: AnyShapeStyle(isFront ? Color(white: 0.2) : Color(white: 0.14))))
+        .background(window.maximized ? Color(white: 0.1) : .clear)     // (full size: the title of the window behind showed through)
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .named("desk"))
@@ -1480,7 +1483,7 @@ struct Taskbar: View {
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .modifier(PocketGlass(shape: Capsule(), tint: .green.opacity(0.35), interactive: true, fallback: AnyShapeStyle(Color.green.opacity(0.28))))
             }
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollViewReader { bar in ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(desk.inOrder) { w in
                         Button {
@@ -1504,8 +1507,11 @@ struct Taskbar: View {
                             Button { desk.minimize(w.id) } label: { Label("Put Away", systemImage: "minus") }
                             Button(role: .destructive) { desk.close(w.id) } label: { Label("Close", systemImage: "xmark") }
                         }
+                        .id(w.id)
                     }
                 }
+            }
+            .onChange(of: desk.front?.id, initial: true) { _, id in if let id { withAnimation { bar.scrollTo(id, anchor: .center) } } }   // (the front one's button in sight)
             }
             Spacer(minLength: 0)
             if !ports.shown.isEmpty {                              // the servers that run: tapped, their list
