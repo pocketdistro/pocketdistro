@@ -643,8 +643,11 @@ struct DesktopView: View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
-                    Wallpaper()
-                    DesktopIcons(showPrograms: $showPrograms)
+                    ZStack(alignment: .topLeading) {
+                        Wallpaper()
+                        DesktopIcons(showPrograms: $showPrograms)
+                    }
+                    .onDrop(of: [.item], isTargeted: nil) { desk.dropped($0); return true }   // (files from other apps)
                     ForEach(desk.windows) { w in
                         if !w.minimized {
                             DesktopWindowView(window: w, area: proxy.size)

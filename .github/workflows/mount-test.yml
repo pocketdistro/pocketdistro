@@ -1,0 +1,17 @@
+# The core's linked folders (tests/linux/run_mount.sh), on an ordinary Linux machine.
+name: Mount test
+on:
+  push:
+    branches: [mount-test]
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null
+      - run: make build/lxrun 2>&1 | grep -E "error|warning" || true; test -x build/lxrun
+      - run: sh tests/linux/fetch-alpine.sh "$PWD/alpine"
+      - run: sh tests/linux/run_mount.sh build/lxrun "$PWD/alpine"
+      - run: sh tests/linux/run_alpine.sh "$PWD/alpine" | grep -E "^(OK|FAIL)"

@@ -230,6 +230,12 @@ void aoi_proc_linux(struct aoi_proc *p, const char *cwd);
 /* Every process: the guest directory `guest` (e.g. /root/Files) is the host directory `host`
  * (e.g. the app's folder shared with the Files app), not the one inside the root. */
 void aoi_proc_bind(const char *guest, const char *host);
+/* The same for a folder the user linked, as a disk of its own (moving in or out copies, the
+ * mount point stays); ro: nothing in it can be changed. host NULL: no longer. 0, or -1. */
+int aoi_proc_mount(const char *guest, const char *host, int ro);
+#define AOI_PROC_BINDS 32
+/* Their mount points, as empty directories in a root (so that ls shows them). */
+void aoi_proc_mount_points(const char *root);
 /* Linux mode: a new top-level process (after aoi_proc_exec + aoi_proc_linux) runs beside the
  * others, on its own thread or, in one-thread builds, taking turns; it frees itself when it
  * ends. 0, or -1. (Another session in the same address-space registry: a terminal tab.) */
@@ -254,6 +260,7 @@ int aoi_proc_children(struct aoi_proc *p);
 int aoi_proc_kill_session(int sid, int sig);
 int aoi_proc_tag(struct aoi_proc *p);              /* marks it and all it will start; */
 int aoi_proc_kill_tag(int tag, int sig);           /* and a signal to all of them */
+int aoi_proc_cwd_of_pgrp(int pgrp, char *out, size_t n);
 int aoi_proc_name_of_pgrp(int pgrp, char *out, size_t n);
 /* The program that last started listening on TCP `port` (0), or -1 if none was noted. */
 int aoi_proc_listener_name(int port, char *out, size_t n);

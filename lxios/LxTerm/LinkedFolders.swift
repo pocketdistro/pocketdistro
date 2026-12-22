@@ -1,0 +1,178 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Folders outside the app (iCloud Drive, Obsidian's, another app's in Files) that Linux sees as
+/// /mnt/NAME, in every distribution: chosen once in the system's folder picker, remembered with the
+/// permission iOS gives for it, linked again at each start. They are the real folders, not copies.
+final class LinkedFolders: ObservableObject {
+    static let shared = LinkedFolders()
+
+    struct Folder: Codable, Identifiable, Equatable {
+        var name: String
+        var bookmark: Data
+        var readOnly = false
+        var id: String { name }
+        var path: String { "/mnt/" + name }
+    }
+
+    @Published private(set) var folders: [Folder] = []
+    @Published private(set) var missing: Set<String> = []          // (moved away, deleted, or its app is gone)
+    private let lock = NSLock()
+    private var open: [String: (url: URL, readOnly: Bool)] = [:]   // the ones linked now (any thread, under the lock)
+    private let work = DispatchQueue(label: "linked-folders", qos: .userInitiated)
+    private static let key = "linkedFolders"
+
+    private init() {
+        folders = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([Folder].self, from: $0) } ?? []
+    }
+
+    private func store() { UserDefaults.standard.set(try? JSONEncoder().encode(folders), forKey: Self.key) }
+
+    /// At the start, before the first shell. A folder that takes long to find (a server's, a
+    /// slow provider's) does not hold the app up: it is linked when it is there.
+    func mountAll() {
+        let list = folders
+        guard !list.isEmpty else { return }
+        let done = DispatchSemaphore(value: 0)
+        work.async {
+            for f in list { self.mount(f) }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 1.5)
+    }
+
+    private func mount(_ f: Folder) {
+        lock.lock(); let known = open[f.name]?.url; lock.unlock()
+        var url = known, fresh: Data?
+        if url == nil {
+            var stale = false
+            if let u = try? URL(resolvingBookmarkData: f.bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) {
+                _ = u.startAccessingSecurityScopedResource()       // (kept for as long as it is linked)
+                url = u
+                if stale { fresh = try? u.bookmarkData() }
+            }
+        }
+        let there = url.map { (try? FileManager.default.contentsOfDirectory(atPath: $0.path)) != nil } ?? false
+        if let url, there, lx_engine_link(f.path, url.path, f.readOnly ? 1 : 0) == 0 {
+            lock.lock(); open[f.name] = (url, f.readOnly); lock.unlock()
+        } else if known == nil { url?.stopAccessingSecurityScopedResource() }
+        DispatchQueue.main.async {
+            if there { self.missing.remove(f.name) } else { self.missing.insert(f.name) }
+            if let fresh, let i = self.folders.firstIndex(where: { $0.name == f.name }) { self.folders[i].bookmark = fresh; self.store() }
+        }
+    }
+
+    /// Links what the folder picker returned. nil, or what went wrong.
+    @discardableResult func add(_ url: URL, readOnly: Bool = false) -> String? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // (an app's folder in iCloud Drive is called "Documents"; Files shows the app's name)
+        let shown = (try? url.resourceValues(forKeys: [.localizedNameKey]))?.localizedName ?? url.lastPathComponent
+        var base = shown.components(separatedBy: CharacterSet(charactersIn: "/\0").union(.newlines)).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        if base.isEmpty || base == "." || base == ".." { base = "Folder" }
+        var name = base, n = 2
+        while folders.contains(where: { $0.name == name }) { name = "\(base) \(n)"; n += 1 }
+        do {
+            let f = Folder(name: name, bookmark: try url.bookmarkData(), readOnly: readOnly)
+            work.sync { mount(f) }
+            guard Self.url(name) != nil else { return String(localized: "This folder could not be linked.") }
+            folders.append(f)
+            store()
+            for d in Distro.installed { lx_engine_prepare_root(d.root.path) }   // (its place in /mnt)
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    func setReadOnly(_ f: Folder, _ on: Bool) {
+        guard let i = folders.firstIndex(where: { $0.name == f.name }) else { return }
+        folders[i].readOnly = on
+        store()
+        let g = folders[i]
+        work.async { self.mount(g) }
+    }
+
+    /// Linux no longer sees it. The folder and what is in it stay as they are.
+    func remove(_ f: Folder) {
+        folders.removeAll { $0.name == f.name }
+        missing.remove(f.name)
+        store()
+        work.sync {
+            _ = lx_engine_link(f.path, nil, 0)
+            lock.lock(); let was = open.removeValue(forKey: f.name); lock.unlock()
+            was?.url.stopAccessingSecurityScopedResource()
+        }
+        for d in Distro.installed { rmdir(d.root.path + f.path) }  // (its empty place in /mnt; never what is in a folder)
+    }
+
+    /// Where the linked folder of this name is, for the Desktop's own windows.
+    static func url(_ name: String) -> URL? { shared.lock.lock(); defer { shared.lock.unlock() }; return shared.open[name]?.url }
+
+    /// Whether a Linux path is in a folder linked read only.
+    static func isReadOnly(_ path: String) -> Bool {
+        let c = path.split(separator: "/")
+        guard c.count >= 2, c[0] == "mnt" else { return false }
+        shared.lock.lock(); defer { shared.lock.unlock() }
+        return shared.open[String(c[1])]?.readOnly ?? false
+    }
+}
+
+/// Settings › Linked Folders.
+struct LinkedFoldersView: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var links = LinkedFolders.shared
+    @AppStorage("linkWarned") private var warned = false
+    @AppStorage("desktop") private var desktopOn = false
+    @State private var asking = false
+    @State private var picking = false
+    @State private var problem: String?
+
+    var body: some View {
+        Form {
+            ForEach(links.folders) { f in
+                Section {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label { Text(verbatim: f.name) } icon: { Image(systemName: "folder.fill").foregroundStyle(.blue) }
+                        Text(verbatim: f.path).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    if links.missing.contains(f.name) {
+                        Label("This folder cannot be found now. Unlink it and link it again if it was moved.", systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.orange)
+                    } else {
+                        Button { openShell(f) } label: { Label("Open in the Terminal", systemImage: "terminal") }
+                    }
+                    Toggle("Read only", isOn: Binding(get: { f.readOnly }, set: { links.setReadOnly(f, $0) }))
+                    Button(role: .destructive) { links.remove(f) } label: { Label("Unlink", systemImage: "minus.circle") }
+                }
+            }
+            Section {
+                Button { if warned { picking = true } else { asking = true } } label: { Label("Link a Folder…", systemImage: "folder.badge.plus") }
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Choose a folder from the Files app, such as your notes in iCloud Drive. Linux sees it in /mnt, in every distribution, and it stays linked. These are the real files: what you change or delete there changes in the folder itself.")
+                    Text("For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded. Linked folders are not in the accelerated engine's tabs (⚡).")
+                }
+            }
+        }
+        .navigationTitle("Linked Folders")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { r in
+            switch r {
+            case .success(let u): problem = links.add(u)
+            case .failure(let e): problem = e.localizedDescription
+            }
+        }
+        .alert("These are your real files", isPresented: $asking) {
+            Button("Choose a Folder") { warned = true; picking = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("What a command or program changes or deletes in a linked folder is changed or deleted in the folder itself, and on your other devices if it syncs. You can make a linked folder read only.")
+        }
+        .alert(Text(verbatim: problem ?? ""), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK", role: .cancel) {} }
+    }
+
+    private func openShell(_ f: LinkedFolders.Folder) {
+        if desktopOn { Desktop.shared.newShell(store) } else { store.newSession() }
+        store.current?.typeWhenStarted("cd \(LinuxPath.quoted(f.path))\r")
+        NotificationCenter.default.post(name: .lxCloseSheets, object: nil)
+    }
+}
