@@ -61,9 +61,11 @@ def read():
             if "id" in d and "method" in d:
                 a = d["params"].get("availableDecisions"); say("ASKED", d["method"], "offers", a); send({"id": d["id"], "result": {"decision": "accept"}})
 threading.Thread(target=read, daemon=True).start()
-ready.wait(20); time.sleep(0.3); say('alive' if q.poll() is None else f'ENDED {q.returncode}', buf[:300])
+ready.wait(8); time.sleep(0.3); say('alive' if q.poll() is None else f'ENDED {q.returncode}', buf[:300])
 if q.poll() is not None:
-    print(subprocess.run(['gdb', '-batch', '-ex', 'handle SIGSEGV SIGBUS SIGUSR1 SIGUSR2 nostop noprint pass', '-ex', 'run', '-ex', 'bt 12', '--args', LX, ROOT, 'echo hi; ls /'], capture_output=True, text=True, timeout=60).stdout[-3000:]); print(subprocess.run([LX, ROOT, 'echo hi; ls /'], stdin=subprocess.PIPE, capture_output=True, text=True, timeout=20)); os._exit(1)
+    e = subprocess.run([LX, ROOT, 'echo hi; ls /'], stdin=subprocess.PIPE, capture_output=True, text=True, timeout=20); print("plain:", e.returncode, e.stdout[:300], e.stderr[:300])
+    r = subprocess.Popen([LX, ROOT, 'echo hi; stty raw -echo; echo two; /opt/codex/bin/codex --version; echo end $?; sleep 1'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    time.sleep(6); r.kill(); print("steps:", r.stdout.read()[:800]); print("files:", os.path.exists(ROOT + '/opt/codex/bin/codex'), open(ROOT + '/tmp/pocket-codex.log').read()[:500] if os.path.exists(ROOT + '/tmp/pocket-codex.log') else 'no log'); os._exit(1)
 def ask(i, method, params, t=40):
     send({"id": i, "method": method, "params": params}); s = time.time()
     while time.time() - s < t:
