@@ -1,5 +1,6 @@
 name: Speed tables for more Linux apps
 on: { push: { branches: ['aot-more'] } }
+permissions: { actions: read, contents: read }
 jobs:
   tables:
     runs-on: ubuntu-24.04-arm
@@ -12,7 +13,9 @@ jobs:
           path: rootfs-debian.tar.gz
           key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
           fail-on-cache-miss: true
-      - run: |
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh run download 50998795563 -n aot-linuxapps -D shipped; ls shipped | wc -l
           mkdir -p la; for a in x-base ${{ matrix.apps }}; do curl -sfL -o la/$a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/$a.tar.gz; done
           mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
           sudo KEEP=. AGAIN=1 sh tools/aot-build-linuxapps.sh "$RUNNER_TEMP/deb" la out ${{ matrix.apps }}

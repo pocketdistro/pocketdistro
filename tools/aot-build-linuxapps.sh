@@ -85,4 +85,14 @@ for c in "fc-list | sort | head -20" "python3 -c 'import tkinter; print(tkinter.
 done
 [ $bad = 0 ] || { echo "outputs differ: no tables"; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT" && cp build/xaot/c/aot_*.c "$OUT/" && ls -l "$OUT" | tail -n +2 | awk '{s+=$5} END {print "== C sources:", s/1048576, "MiB"}'
-if [ -n "${AGAIN:-}" ]; then echo "== opened again with the tables"; mkdir -p build/xaot/prof2; python3 tools/aot-train-linuxapps.py "$R" build/lxrun-xaot build/xaot/prof2 $APPS | grep trained; fi
+if [ -n "${AGAIN:-}" ]; then
+    echo "== measured: no tables, the shipped ones, the new ones"
+    rm -rf build/ship; mkdir -p build/ship
+    for c in shipped/aot_*.c; do cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c "$c" -o "build/ship/$(basename "$c" .c).o" & [ $(jobs | wc -l) -ge 4 ] && wait; done; wait
+    { echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
+      for o in build/ship/*.o; do echo "extern const struct aoi_aot_lib $(basename "$o" .o);"; done
+      printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for o in build/ship/*.o; do printf ' &%s,' "$(basename "$o" .o)"; done; echo ' 0 };'
+      echo '#endif'; } > build/ship.c
+    cc -O2 -g -std=c11 -Icore -DAOI_AOT -o build/lxrun-ship tools/lxrun.c $CORE build/ship/*.o build/ship.c -lm -lpthread || exit 1
+    timeout 1500 python3 tools/aot-measure-linuxapps.py "$R" none=build/lxrun,shipped=build/lxrun-ship,new=build/lxrun-xaot $APPS
+fi
