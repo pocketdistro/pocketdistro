@@ -11,7 +11,9 @@ os.makedirs(ROOT + "/root/.codex", exist_ok=True); os.makedirs(ROOT + "/root/wor
 open(ROOT + "/root/.codex/config.toml", "w").write('model = "gpt-5.5-codex"\nmodel_provider = "mock"\n[model_providers.mock]\nname = "mock"\nbase_url = "http://127.0.0.1:8766/v1"\nwire_api = "responses"\n')
 N = [0]
 PATCH = "*** Begin Patch\n*** Add File: hello.txt\n+hello\n*** End Patch"
-STEPS = [("exec_command", {"cmd": "ls /root/work"}), ("exec_command", {"cmd": "touch /root/work/made && echo made"}), ("apply_patch", PATCH)]
+STEPS = [("exec_command", {"cmd": "ls /root/work"}), ("exec_command", {"cmd": "touch /root/work/made && echo made"}), ("apply_patch", PATCH),
+         ("exec_command", {"cmd": "uname -a; cat /etc/os-release; lscpu | head -n 16; free -h; df -h /"}),
+         ("exec_command", {"cmd": "uname -a && printf '\\n--- OS ---\\n' && head -n 2 /etc/os-release", "yield_time_ms": 1000, "max_output_tokens": 2000})]
 class API(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(s, *a): pass
@@ -20,7 +22,7 @@ class API(http.server.BaseHTTPRequestHandler):
     def do_POST(s):
         body = json.loads(s.rfile.read(int(s.headers.get("content-length") or 0)) or b"{}")
         if N[0] == 0: print("tools", [(t.get("name"), t.get("type")) for t in body.get("tools", [])], flush=True)
-        else: print("model was told:", json.dumps(body.get("input", [])[-1])[:300], flush=True)
+        else: print("model was told:", json.dumps(body.get("input", [])[-1])[:700], flush=True)
         s.send_response(200); s.send_header("content-type", "text/event-stream"); s.send_header("connection", "close"); s.end_headers()
         def ev(d): s.wfile.write(f"event: {d['type']}\ndata: {json.dumps(d)}\n\n".encode()); s.wfile.flush()
         n = N[0]; N[0] += 1; ev({"type": "response.created", "response": {"id": f"r{n}"}})
@@ -88,5 +90,5 @@ first = next((i for d in got if d.get("method") == "item/completed" for i in [d[
 say("LONG MESSAGE WHOLE:", bool(first) and len(first["content"][0]["text"]) == 50000 + len("hello ğüş 中文 "))
 asked = [d["method"] for d in got if "id" in d and "method" in d]
 say("ASKED:", asked, "| made:", os.path.exists(ROOT + "/root/work/made"), "| patch:", os.path.exists(ROOT + "/root/work/hello.txt"))
-q.kill(); print(open(ROOT + "/tmp/pocket-codex.log").read()[-1500:])
+q.kill(); print(open(ROOT + "/tmp/pocket-codex.log").read()[-5000:])
 os._exit(0)

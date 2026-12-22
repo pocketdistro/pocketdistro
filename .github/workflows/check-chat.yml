@@ -22,6 +22,29 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: codex, path: "codex.txt\nlxrun-err.txt" }
+  codex-mac:                                                       # the engine as on the iPhone: Darwin, a long path to the root
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+          enableCrossOsArchive: true
+      - run: |
+          [ -f rootfs-debian.tar.gz ] || { echo "no root in the cache"; gh run download $(gh run list -R ${{ github.repository }} --workflow desktop-preview.yml --status success --limit 1 --json databaseId -q '.[0].databaseId') -R ${{ github.repository }} -n rootfs; }
+          CORE=$(sed -n 's/^CORE *:= //p' Makefile); mkdir -p build
+          R="$HOME/Library/Application Support/D752BD8D-0E89-45EC-9B9E-586C354041EC/Library/Application Support/rootfs"; mkdir -p "$R"
+          cc -O2 -g -std=gnu11 -D_DARWIN_C_SOURCE -Icore -o build/lxrun tools/lxrun.c $CORE -lm -lpthread 2>cc.txt || { grep error: cc.txt; exit 1; }
+          tar -xzf rootfs-debian.tar.gz -C "$R" || true
+          cp /etc/resolv.conf "$R/etc/resolv.conf"
+          ulimit -n 8192; python3 -u tools/check-codex.py "$R" build/lxrun > codex.txt 2>&1 & P=$!
+          (sleep 200; kill $P) & wait $P; tail -c 6000 codex.txt
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: codex-mac, path: "codex.txt\nlxrun-err.txt" }
   keys:
     if: contains(github.event.head_commit.message, 'keys')
     runs-on: ubuntu-24.04-arm
