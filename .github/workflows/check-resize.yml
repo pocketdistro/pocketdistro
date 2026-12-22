@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - run: bash tools/check-resize.sh out ${{ matrix.app }} 2>&1 | tee resize.txt; mv resize.txt out/
+      - run: mkdir -p out; timeout 150 bash tools/check-resize.sh out ${{ matrix.app }} > out/resize.txt 2>&1; cat out/resize.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "resize-${{ matrix.app }}", path: out }

@@ -25,3 +25,4 @@ look 1-open
 i=2; for s in "402 370" "402 700" "402 370" "402 700"; do echo $s >&9; sleep 3; look "$i-${s/ /x}"; i=$((i+1)); done
 for s in "402 370" "402 700" "402 370" "402 700"; do echo $s >&9; sleep 0.7; done; sleep 3; look 6-quick
 jwm -restart; sleep 2; look 7-jwm-restarted
+exec 9>&-; kill $(jobs -p) 2> /dev/null; true
