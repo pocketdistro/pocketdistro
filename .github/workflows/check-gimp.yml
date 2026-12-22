@@ -21,21 +21,14 @@ jobs:
           C='gimp-console --verbose --no-interface --batch-interpreter plug-in-script-fu-eval -b "(gimp-quit 1)" --quit 2>&1'
           W='P=/usr/lib/aarch64-linux-gnu/gimp/3.0/plug-ins/web-browser/web-browser; gio info -a "time::*,standard::type,access::can-execute" $P; stat -c "%Y %y" $P; grep -m1 -A1 plug-in-def /root/.config/GIMP/3.0/pluginrc'
           ulimit -n 8192; sudo mount -t proc proc "$R/proc"; sudo mount --bind /dev "$R/dev"; S=$PWD/saved
-          nat() { t=$(date +%s); sudo timeout 60 chroot "$R" /usr/bin/env -i PATH=/usr/bin:/bin HOME=/root LANG=C.UTF-8 /bin/bash -c "$C" < /dev/null > n.txt 2>&1 || true; echo "== $1: $(($(date +%s)-t)) s, asked $(grep -c Querying n.txt)"; }
-          nat first; sudo cp -r "$G" $S; sudo ls -l $S; for f in gimprc extensionrc; do echo "-- $f"; sudo grep -v '^#' $S/$f; done
           new() { sudo rm -rf "$G"; sudo mkdir -p "$G"; sudo cp -p tools/gimp-pluginrc.txt "$G/pluginrc"; }
-          ours() { printf '(config-version "3.0.4")\n(show-welcome-dialog no)\n' | sudo tee "$G/gimprc" > /dev/null; }
-          new; ours; nat "our gimprc"
-          new; sudo cp $S/gimprc "$G/"; nat "saved gimprc"
-          new; ours; sudo cp $S/extensionrc "$G/"; nat "our gimprc, extensionrc"
-          new; ours; sudo cp $S/pluginrc "$G/"; nat "our gimprc, saved pluginrc"
-          new; sudo cp $S/pluginrc $S/gimprc $S/extensionrc "$G/"; nat "all saved"; grep Querying n.txt
-          sudo diff $S/pluginrc tools/gimp-pluginrc.txt | head -20
-          new; ours; sudo cp $S/extensionrc "$G/"; sudo umount "$R/proc" "$R/dev"; sudo chown -R $(id -u) "$R/root"
-          timeout -s KILL 100 build/lxrun -e HOME=/root -C /root "$R" /bin/bash -lc "$C" < /dev/null 2>&1 | python3 -uc 'import sys,time
+          ours() { printf '(prev-language "C.UTF-8")\n(config-version "3.0.4")\n(show-welcome-dialog no)\n' | sudo tee "$G/gimprc" > /dev/null; }
+          new; ours; sudo umount "$R/proc" "$R/dev"; sudo chown -R $(id -u) "$R/root"
+          timeout -s KILL 100 build/lxrun -e HOME=/root -e LANG=C.UTF-8 -C /root "$R" /bin/bash -lc "$C" < /dev/null 2>&1 | python3 -uc 'import sys,time
           t=time.time(); l=t
           for s in sys.stdin:
               n=time.time()
               if n-l>1: print("%5.1f +%4.1f %s"%(n-t,n-l,s.strip()[:120]))
               l=n
           print("total",time.time()-t)' || true
+          grep language "$G/gimprc"
