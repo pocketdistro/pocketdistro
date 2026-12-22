@@ -944,7 +944,8 @@ struct Launcher: Identifiable {
 
     /// Left out of the app for now, everything of them stays (code, archive, speed tables): take the
     /// name out here and it is back. Dillo: App Store guideline 2.5.6 wants WebKit in browsers.
-    static let hidden: Set<String> = ["dillo", "gimp"]
+    /// wxMaxima: about 100 s of work to start, then a quarter of a core for good, also when left alone.
+    static let hidden: Set<String> = ["dillo", "gimp", "wxmaxima"]
     static let linuxApps = allLinuxApps.filter { !hidden.contains($0.short) }
 
     private static let allLinuxApps: [Launcher] = [

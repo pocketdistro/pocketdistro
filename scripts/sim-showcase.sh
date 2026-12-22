@@ -11,20 +11,33 @@ DATA=$(xcrun simctl get_app_container "$DEV" "$BUNDLE" data)
 mkdir -p "$DATA/Documents/showcase"; cp store/showcase/* "$DATA/Documents/showcase/"
 xcrun simctl launch "$DEV" "$BUNDLE" -desktop -emptydesk -showcase
 LAST=""; REC=""
+bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }          # (simctl can wait for ever on a busy Mac)
 for i in $(seq 1 5400); do
   NAME=$(cat "$DATA/Documents/shots/ready" 2>/dev/null || true)
   if [ -n "$NAME" ] && [ "$NAME" != "$LAST" ]; then
     LAST=$NAME; echo "$NAME after $((i / 2)) s"
     case "$NAME" in
-      video-start) xcrun simctl io "$DEV" recordVideo --codec h264 --force "$OUT/video.mov" & REC=$!; sleep 3 ;;
-      video-stop) kill -INT "$REC" || true; wait "$REC" || true ;;
+      # The scene goes on once frames are really being taken: an interrupt sent before that is lost
+      # and the recorder never ends (the iPad waited 47 minutes there).
+      video-start)
+        xcrun simctl io "$DEV" recordVideo --codec h264 --force "$OUT/video.mov" > rec.log 2>&1 & REC=$!
+        for t in $(seq 1 180); do grep -q "Recording started" rec.log && break; sleep 0.5; done
+        cat rec.log; sleep 1 ;;
+      video-stop)
+        for t in $(seq 1 60); do
+          kill -0 "$REC" 2>/dev/null || break
+          [ $((t % 10)) = 1 ] && kill -INT "$REC" 2>/dev/null
+          sleep 1
+        done
+        kill -9 "$REC" 2>/dev/null && echo "the recorder did not stop"
+        wait "$REC" || true; ls -l "$OUT" ;;
       done) break ;;
-      *) xcrun simctl io "$DEV" screenshot "$OUT/$NAME.png" || echo "no picture of $NAME" ;;
+      *) bounded 60 xcrun simctl io "$DEV" screenshot "$OUT/$NAME.png" || echo "no picture of $NAME" ;;
     esac
     printf '%s' "$NAME" > "$DATA/Documents/shots/next"
   fi
   sleep 0.5
 done
 cat "$DATA/Documents/shots/tour.log" || true
-xcrun simctl shutdown "$DEV" || true
+bounded 60 xcrun simctl shutdown "$DEV" || true
 [ "$LAST" = done ]

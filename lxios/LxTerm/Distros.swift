@@ -230,7 +230,7 @@ struct Distro: Identifiable, Hashable {
             lo=/root/.config/libreoffice/4/user/registrymodifications.xcu   # LibreOffice: no welcome and tip windows (wider than a phone)
             case "$1" in *libreoffice*) [ -f $lo ] || { mkdir -p "${lo%/*}"; printf '%s\\n' '<?xml version="1.0" encoding="UTF-8"?>' '<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse"><value>99.0</value></prop></item>' '</oor:items>' > $lo; };; esac
             if [ -S /tmp/.X11-unix/X$n ] && xdpyinfo -display :$n > /dev/null 2>&1; then
-                export DISPLAY=:$n NO_AT_BRIDGE=1
+                export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo   # (GTK 4 drew with OpenGL in software: GHex took a minute to open and never rested)
                 exec "$@"
             fi
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
@@ -238,7 +238,7 @@ struct Distro: Identifiable, Hashable {
             Xtigervnc :$n -geometry ${size:-1024x768} -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
             x=$!
             i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
-            export DISPLAY=:$n NO_AT_BRIDGE=1
+            export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo
             jwm -f $rc > /dev/null 2>&1 &
             w=$!
             websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &

@@ -10,10 +10,10 @@
    "tree": false,
    "variants": {
     "glibc": {
-     "version": "2.1.346",
-     "url": "https://downloads.claude.ai/claude-code-releases/2.1.346/linux-arm64/claude",
-     "sha256": "da5e5a2b886c5d1322ceaeb7f187007f7fb43bed5420e570d8de7f136d2f9efb",
-     "size": 327739136,
+     "version": "2.1.355",
+     "url": "https://downloads.claude.ai/claude-code-releases/2.1.355/linux-arm64/claude",
+     "sha256": "9122e782be1afe2477fc686d38ef821670a92d5a9ae1b7a24835bf924b4d9947",
+     "size": 350545480,
      "format": "bin",
      "upstreamChecksum": true,
      "bins": {
@@ -22,10 +22,10 @@
      "treeTop": ""
     },
     "musl": {
-     "version": "2.1.346",
-     "url": "https://downloads.claude.ai/claude-code-releases/2.1.346/linux-arm64-musl/claude",
-     "sha256": "316c7820a6f841eb7cffb2613ac39fe37d921d8e440a47d4b8f9c003c67ccbb5",
-     "size": 323383592,
+     "version": "2.1.355",
+     "url": "https://downloads.claude.ai/claude-code-releases/2.1.355/linux-arm64-musl/claude",
+     "sha256": "5e2998af7aca24fd14b62700389a056dcced847ebafc610a09e73c5002436b1c",
+     "size": 341865496,
      "format": "bin",
      "upstreamChecksum": true,
      "bins": {

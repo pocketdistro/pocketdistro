@@ -182,7 +182,7 @@ struct LinuxAppPage: View {
         model.web.evaluateJavaScript("window.pocketScale&&pocketScale(\(s))", completionHandler: nil)
         settling += 1
         let mine = settling
-        for wait in [0.4, 1.6, 4, 8] {                             // (the keyboard's animation, then the program's own drawing)
+        for wait in [0.4, 1.6, 4, 8, 13] {                         // (the keyboard's animation, then the program's own drawing)
             Pause.after(wait) {
                 guard settling == mine, Self.holds else { return }
                 let v = model.web.scrollView
@@ -264,8 +264,18 @@ struct LinuxAppPage: View {
     document.addEventListener('pointerdown',function(e){window.pocketTap=e.clientY/Math.max(1,window.innerHeight);},true);
     function canvas(){return document.querySelector('#noVNC_container canvas');}
     window.pocketFit=function(){window.scrollTo(0,0);var c=canvas(),b=document.getElementById('noVNC_container');if(!c||!b)return;
-      var r=b.getBoundingClientRect();if(Math.abs(c.width-Math.floor(r.width))<2&&Math.abs(c.height-Math.floor(r.height))<2)return;
+      if(asking)return;var r=b.getBoundingClientRect();
+      if(Math.abs(c.width-Math.floor(r.width))<2&&Math.abs(c.height-Math.floor(r.height))<2){
+        // The display is right: is the program's window? Two sizes soon after each other (a phone turned)
+        // and it can miss the second: a black strip stays. Another size for a moment, then this one again.
+        var k=c.width+'x'+c.height;if(!strip(c)){told='';return;}if(told===k+k)return;told=told===k?k+k:k;
+        asking=true;b.style.height=(r.height-8)+'px';setTimeout(function(){b.style.height='';setTimeout(function(){asking=false;},900);},1500);return;}
       b.style.height=(r.height-1)+'px';setTimeout(function(){b.style.height='';},250);};
+    var asking=false,told='';
+    function strip(c){var x=c.getContext('2d'),w=c.width,h=c.height;if(w<40||h<40)return false;
+      function black(d){for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2])return false;return true;}
+      if(black(x.getImageData(0,0,w,Math.floor(h/2)).data))return false;   // (nothing drawn yet)
+      return black(x.getImageData(0,h-4,w,4).data)||black(x.getImageData(w-4,0,4,h).data);}
     var since=0;window.pocketDrawn=function(wait){var c=canvas();if(!c||!c.width||!c.height)return false;
       var t=document.createElement('canvas');t.width=t.height=24;var x=t.getContext('2d');x.drawImage(c,0,0,24,24);
       var d=x.getImageData(0,0,24,24).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;

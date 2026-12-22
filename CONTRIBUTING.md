@@ -27,4 +27,21 @@ By opening a pull request you agree that:
 
 Your contribution always stays available to everyone in this repository under the GPL.
 
+## Pro as a thank-you
+
+If your contribution makes Pocket Distro meaningfully better and is merged, you get Pocket Distro Pro for free.
+
+- Please open an issue first, so we can agree on the idea.
+- Test it on a real iPhone or iPad, and tell us the device and iOS version.
+- Show that it works. If the change can be seen, add a short recording or screenshots. If it can't (a crash, a wrong
+  result, something slow), explain how to reproduce the problem and what happens before and after: a log, measurements
+  or a test others can run.
+- Say what you did not test.
+
+Using AI tools is fine; much of Pocket Distro was built with them. What matters is that you tested the result yourself.
+
+Typo fixes and small cleanups are welcome, but they don't qualify. The maintainer decides.
+Good examples: [#5](https://github.com/pocketdistro/pocketdistro/pull/5) for something you can see,
+[#6](https://github.com/pocketdistro/pocketdistro/pull/6) for something you can't.
+
 Please also read [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md); security problems go to [`SECURITY.md`](SECURITY.md), not to public issues.
