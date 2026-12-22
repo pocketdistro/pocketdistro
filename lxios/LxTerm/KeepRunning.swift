@@ -48,7 +48,7 @@ final class KeepRunning {
     func leaving(_ s: Store) {
         guard #available(iOS 26.0, *), enabled, task == nil else { return }
         let busy = working(s)
-        let dl = Array(ProgramManager.shared.progress.keys)
+        let dl = Array(ProgramManager.shared.downloading.keys)
         guard !busy.isEmpty || !dl.isEmpty || CodexAgent.shared.working else {
             let progs = s.sessions.filter(\.runningProgram).map { "\($0.program) quiet \(Int($0.secondsSinceOutput)) s" }
             if !progs.isEmpty { log("leaving, nothing counted as working: \(progs.joined(separator: ", "))") }
@@ -140,13 +140,13 @@ final class KeepRunning {
     /// A command of the tabs it started for still runs, or a download of Programs.
     private var stillWorking: Bool {
         (store?.sessions.contains { ids.contains($0.id) && $0.runningProgram } ?? false)
-            || downloads.contains { ProgramManager.shared.progress[$0] != nil } || CodexAgent.shared.working
+            || downloads.contains { ProgramManager.shared.downloading[$0] != nil } || CodexAgent.shared.working
     }
 
     private func tick() {
         guard #available(iOS 26.0, *), let t = task as? BGContinuedProcessingTask else { return }
         let left = store?.sessions.filter { ids.contains($0.id) && $0.runningProgram } ?? []
-        let dl = downloads.filter { ProgramManager.shared.progress[$0] != nil }
+        let dl = downloads.filter { ProgramManager.shared.downloading[$0] != nil }
         let now = Date()
         let gap = now.timeIntervalSince(lastTick)
         lastTick = now
@@ -169,7 +169,7 @@ final class KeepRunning {
         let elapsed = now.timeIntervalSince(started)
         var target = Int64(Double(KeepRunning.units) * (1 - exp(-elapsed / 900)))
         if left.isEmpty, !dl.isEmpty {
-            let f = dl.map { ProgramManager.shared.progress[$0] ?? 0 }.reduce(0, +) / Double(dl.count)
+            let f = dl.map { ProgramManager.shared.downloading[$0] ?? 0 }.reduce(0, +) / Double(dl.count)
             target = Int64(Double(KeepRunning.units) * f)
         }
         p.completedUnitCount = min(KeepRunning.units - 1, max(p.completedUnitCount + 1, target))

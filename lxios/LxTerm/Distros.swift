@@ -189,10 +189,10 @@ struct Distro: Identifiable, Hashable {
             helpers.append((name, "#!/bin/sh\n# Pocket Distro: graphical programs need a display server, which iOS does not have\n"
                 + "[ -n \"$DISPLAY\" ] && [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\"\n"
                 + "for a in \"$@\"; do case \"$a\" in --headless*) [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\" ;; esac; done\n"
-                + "echo '\(name) is a graphical program: open it from Linux Apps in the Pocket menu on the Desktop, where it gets a window.' >&2\n"
+                + "echo '\(name) is a graphical program: open it from Programs on Pocket Distro Desktop, where it gets a window.' >&2\n"
                 + "echo 'Terminal programs and anything with a web page work: open links with xdg-open, web servers show up as windows on the Desktop.' >&2\nexit 1\n"))
         }
-        // Linux programs with windows (Desktop, Linux Apps): a display of their own (TigerVNC),
+        // Linux programs with windows (Desktop, Programs): a display of their own (TigerVNC),
         // JWM keeping them full size, noVNC (websockify) for the window's page. Installed once.
         helpers.append(("pocket-x", """
             #!/bin/sh
@@ -227,7 +227,7 @@ struct Distro: Identifiable, Hashable {
             fi
             rc=/root/.config/pocket-x/jwmrc
             mkdir -p /root/.config/pocket-x
-            [ -f $rc ] || printf '%s\\n' '<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group><Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>' > $rc
+            grep -qs F4 $rc || printf '%s\\n' '<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group><Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel><Key mask="A" key="F4">close</Key></JWM>' > $rc
             lo=/root/.config/libreoffice/4/user/registrymodifications.xcu   # LibreOffice: no welcome and tip windows (wider than a phone)
             case "$1" in *libreoffice*) [ -f $lo ] || { mkdir -p "${lo%/*}"; printf '%s\\n' '<?xml version="1.0" encoding="UTF-8"?>' '<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse"><value>25.2</value></prop></item>' '</oor:items>' > $lo; };; esac
             if [ -S /tmp/.X11-unix/X$n ] && xdpyinfo -display :$n > /dev/null 2>&1; then

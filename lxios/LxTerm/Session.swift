@@ -17,6 +17,8 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     private(set) var webID: Int?                 // its session in the accelerated engine
     private var webRunning: Bool { webID != nil }
     static var accelTabs = 0                      // (CI: -accel)
+    /// Set for a program that only serves a window of the desktop (Store.services).
+    var service: String?
     @Published var title = "bash"
     @Published var exited = false
     private(set) var handle: OpaquePointer?
@@ -354,11 +356,16 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         webID = nil
         exited = true
         try? FileManager.default.removeItem(atPath: snapPath)
+        if service != nil {
+            view.feed(text: "\r\n\u{1b}[2m" + String(localized: "[it has ended]") + "\u{1b}[0m\r\n")
+            MainActor.assumeIsolated { Desktop.shared.serviceEnded(self) }
+            return
+        }
         view.feed(text: "\r\n\u{1b}[2m" + String(localized: "[the shell has ended — tap to start a new one]") + "\u{1b}[0m\r\n")
     }
 
     func restart() {
-        guard exited else { return }
+        guard exited, service == nil else { return }
         start()
     }
 

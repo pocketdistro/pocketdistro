@@ -166,6 +166,7 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in
             if let u = n.object as? URL { browser = BrowserPage(url: BrowserView.local(u) ?? u) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lxCloseSheets)) { _ in showPrograms = false; showSettings = false }
         .onReceive(NotificationCenter.default.publisher(for: .lxTour)) { n in    // (screenshots: Tour.swift)
             switch n.object as? String {
             case "distros": showDistros = true

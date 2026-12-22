@@ -11,12 +11,16 @@ struct LinuxAppPage: View {
     let keyboard: LinuxKeyboard
     var opened: () -> Void = {}
     var again: (Launcher) -> Void = { _ in }
+    var closing: Date? = nil                                       // (asked to close, then)
+    var closeNow: () -> Void = {}
+    var stay: () -> Void = {}
     @State private var drawn = false
     @State private var step = ""                                  // (pocket-x: installing, starting, failed, ended)
     @State private var tries = 0
     @State private var late = false
     @State private var began = Date()
     @State private var settling: Task<Void, Never>?
+    @EnvironmentObject private var store: Store
     @ObservedObject private var ports = Ports.shared
     @AppStorage("linuxKeyboardHint") private var hintShown = false
 
@@ -39,7 +43,43 @@ struct LinuxAppPage: View {
                     .task { try? await Task.sleep(for: .seconds(10)); hintShown = true }
             }
         }
+        .overlay(alignment: .bottom) { if closing != nil && slow { ending } }
+        .task(id: closing) {                                       // (most end at once: said only when one takes longer)
+            slow = false
+            guard closing != nil else { return }
+            try? await Task.sleep(for: .seconds(2)); if Task.isCancelled { return }
+            withAnimation { slow = true }
+            try? await Task.sleep(for: .seconds(25)); if !Task.isCancelled { stay() }
+        }
         .task(id: tries) { await watch() }
+    }
+
+    @State private var slow = false
+
+    /// Asked to close and still there: it saves, or asks about unsaved work.
+    private var ending: some View {
+        HStack(spacing: 10) {
+            Text("Closing…").font(.footnote)
+            Button("Close Now", action: closeNow).font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small)
+            Button(action: stay) { Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 36, height: 36) }.accessibilityLabel(Text("Dismiss"))
+        }
+        .foregroundStyle(.white).padding(.leading, 16)
+        .modifier(PocketGlass(shape: Capsule(), fallback: AnyShapeStyle(.regularMaterial)))
+        .padding(10)
+    }
+
+    /// Asks the program in front to close, as Alt-F4 does on a computer (JWM: pocket-x's jwmrc).
+    static func quit(_ web: WKWebView) {
+        let js = """
+        const m = await import('/app/ui.js'), r = m.default.rfb;
+        if (!r) return false;
+        for (const [k, c, d] of [[0xffe9, 'AltLeft', true], [0xffc1, 'F4', true], [0xffc1, 'F4', false], [0xffe9, 'AltLeft', false]]) r.sendKey(k, c, d);
+        return true;
+        """
+        web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in
+            if case .success(let v) = r, v as? Bool == true { return }
+            Diagnostics.note("asking a Linux app to close failed: \(r)")
+        }
     }
 
     private var starting: some View {
@@ -59,12 +99,16 @@ struct LinuxAppPage: View {
 
     @ViewBuilder private var failed: some View {
         Text("\(app?.name ?? "Linux") did not open.").font(.headline)
-        Text("What it printed is in its terminal window.")
-            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         if let app {
             Button("Open again") { step = ""; late = false; again(app); tries += 1 }
                 .buttonStyle(.borderedProminent).foregroundStyle(.black)
         }
+        terminal
+    }
+
+    /// What it prints (its first lines say why it did not open).
+    @ViewBuilder private var terminal: some View {
+        if let app, store.service(app.id) != nil { Button("Show the Terminal") { Desktop.shared.showTerminal(app.id) }.font(.footnote) }
     }
 
     @ViewBuilder private var going: some View {
@@ -72,8 +116,9 @@ struct LinuxAppPage: View {
             TimelineView(.animation(minimumInterval: 0.1)) { t in
                 ProgressView(value: progress(t.date)).frame(maxWidth: 220)
             }
-            Text(step == "installing" ? "Installing the parts it needs. This can take several minutes." : late ? "Still starting. What it prints is in its terminal window." : "It appears here by itself. The first start can take a minute.")
+            Text(step == "installing" ? "Installing the parts it needs. This can take several minutes." : late ? "Still starting." : "It appears here by itself. The first start can take a minute.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if late || step == "installing" { terminal }
     }
 
     /// How far the opening is. No program says that itself, so: how long it took the last time
@@ -82,7 +127,7 @@ struct LinuxAppPage: View {
     /// when the program has drawn.
     private func progress(_ now: Date) -> Double {
         let t = now.timeIntervalSince(began), e = OpeningTimes.expected(app?.id)
-        let byTime = t < e ? 0.9 * t / e : 0.9 + 0.09 * (1 - exp(-(t - e) / e))
+        let byTime = OpeningTimes.guess(t, e)
         var known = 0.0
         if let p = app?.port {
             if ports.list.contains(where: { $0.port == p - 1100 }) { known = 0.12 }   // (its display: 5900 + n, the page 7000 + n)
@@ -145,9 +190,11 @@ struct LinuxAppPage: View {
                 opened()
                 return
             }
-            if let p = app?.port, let root = Distro.preferred?.root {
+            if let p = app?.port {
+                let root = Distro.debian.root
                 step = ((try? String(contentsOf: Self.step(p, root), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            if let app, let s = store.service(app.id), s.exited, !stopped { step = "ended" }   // (ended without a word)
             if stopped { return }
             if Date().timeIntervalSince(began) > 90 { late = true }
             try? await Task.sleep(for: .milliseconds(700))
@@ -182,6 +229,8 @@ struct LinuxAppPage: View {
 enum OpeningTimes {
     private static let key = "linuxAppOpening"
     private static var all: [String: Double] { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
+    /// 0..0.99: how far an opening is after `t` of about `e` seconds.
+    static func guess(_ t: Double, _ e: Double) -> Double { t < e ? 0.9 * t / e : 0.9 + 0.09 * (1 - exp(-(t - e) / e)) }
     static func expected(_ id: String?) -> Double { max(3, id.flatMap { all[$0] } ?? 40) }
     static func learn(_ id: String?, _ s: Double) {
         guard let id, s < 600 else { return }

@@ -70,7 +70,12 @@ import UserNotifications
     private var waiting: [Int: ([String: Any]?, String?) -> Void] = [:]
     private var signingIn = false
 
-    var distro: Distro? { Distro.preferred }
+    /// Where Codex is installed (it stays there while it runs), else the default distribution.
+    var distro: Distro? { running ?? Launcher.any("codex")?.home }
+    private var running: Distro?
+    @Published var draft = ""                                      // (kept while its window is put aside)
+    private var held: [[String: Any]] = []                         // (sent before Codex said that it has begun)
+    private var stopSoon = false
     /// Doing something (not waiting for an answer): kept running in the background.
     var working: Bool { busy && approvals.isEmpty && question == nil }
 
@@ -80,6 +85,7 @@ import UserNotifications
         switch phase { case .off, .stopped: break; default: return }
         guard let d = distro else { return }
         phase = .starting
+        running = d
         let p = AgentPipe()
         pipe = p
         // (its messages are longer than a terminal's line: raw, and nothing of them echoed)
@@ -109,14 +115,15 @@ import UserNotifications
         let w = waiting
         waiting = [:]
         for (_, f) in w { f(nil, "") }
+        running = nil; held = []; stopSoon = false
         busy = false; approvals = []; question = nil; turnID = nil; opening = false; signingIn = false; code = nil
     }
 
     private func ended() {
         pipe = nil
-        reset()
         let log = distro.flatMap { try? String(contentsOf: $0.root.appendingPathComponent("tmp/pocket-codex.log"), encoding: .utf8) } ?? ""
         let last = Headless.plain(log).split(separator: "\n").suffix(4).joined(separator: "\n")
+        reset()
         phase = .stopped(last)
     }
 
@@ -209,6 +216,7 @@ import UserNotifications
     func newChat(in dir: String? = nil) {
         if busy { interrupt() }
         if let old = threadID { ask("thread/unsubscribe", ["threadId": old]) { _, _ in } }
+        held = []; stopSoon = false
         threadID = nil; turnID = nil; items = []; plan = []; approvals = []; question = nil; busy = false; opening = false
         if let dir { folder = dir; UserDefaults.standard.set(dir, forKey: "codexFolder") }
     }
@@ -254,6 +262,7 @@ import UserNotifications
             ask("turn/steer", ["threadId": threadID, "expectedTurnId": turnID, "input": input]) { [weak self] _, e in if let e { self?.fail(e) } }
             return
         }
+        if busy { held += input; return }
         busy = true
         plan = []
         if let threadID { turn(threadID, input); return }
@@ -279,7 +288,7 @@ import UserNotifications
     }
 
     func interrupt() {
-        guard let threadID, let turnID else { return }
+        guard let threadID, let turnID else { if busy { stopSoon = true }; return }
         ask("turn/interrupt", ["threadId": threadID, "turnId": turnID]) { _, _ in }
     }
 
@@ -349,6 +358,11 @@ import UserNotifications
         case "turn/started":
             busy = true
             turnID = (p["turn"] as? [String: Any])?["id"] as? String
+            if stopSoon { stopSoon = false; held = []; interrupt() }
+            else if !held.isEmpty, let turnID {
+                ask("turn/steer", ["threadId": t, "expectedTurnId": turnID, "input": held]) { [weak self] _, e in if let e { self?.fail(e) } }
+                held = []
+            }
         case "turn/completed":
             let turn = p["turn"] as? [String: Any] ?? [:]
             busy = false; turnID = nil; approvals = []; question = nil

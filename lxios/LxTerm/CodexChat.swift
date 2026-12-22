@@ -7,7 +7,6 @@ struct CodexChat: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var agent = CodexAgent.shared
     @ObservedObject private var programs = ProgramManager.shared
-    @State private var draft = ""
     @State private var showChats = false
     @State private var askKey = false
     @State private var key = ""
@@ -144,7 +143,7 @@ struct CodexChat: View {
             if agent.opening { ProgressView().frame(maxWidth: .infinity) } else {
                 Text("What should we build?").font(.title2.bold())
                 ForEach(CodexChat.ideas, id: \.self) { s in
-                    Button { draft = s; typing = true } label: {
+                    Button { agent.draft = s; typing = true } label: {
                         Text(verbatim: s).font(.subheadline).multilineTextAlignment(.leading)
                             .padding(.horizontal, 14).padding(.vertical, 10)
                             .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
@@ -276,14 +275,14 @@ struct CodexChat: View {
                     Image(systemName: "plus").font(.body.weight(.medium)).foregroundStyle(.secondary).frame(width: 38, height: 38).contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text("Add photos"))
-                TextField(agent.busy ? "Add to what it is doing…" : "Ask Codex…", text: $draft, axis: .vertical)
+                TextField(agent.busy ? "Add to what it is doing…" : "Ask Codex…", text: $agent.draft, axis: .vertical)
                     .lineLimit(1...6).focused($typing).padding(.vertical, 9)
                     .onSubmit { send() }                           // (a hardware keyboard's Return)
-                if agent.busy && draft.isEmpty {
+                if agent.busy && agent.draft.isEmpty {
                     button("stop.fill", "Stop", .red) { agent.interrupt() }
                 } else {
                     button("arrow.up", "Send", .green) { send() }
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty)
+                        .disabled(agent.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty)
                 }
             }
         }
@@ -302,9 +301,9 @@ struct CodexChat: View {
     }
 
     private func send() {
-        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { return }
-        agent.send(draft, images: images)
-        draft = ""; images = []
+        guard !agent.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { return }
+        agent.send(agent.draft, images: images)
+        agent.draft = ""; images = []
         UINotificationFeedbackGenerator().prepare()
     }
 
@@ -509,7 +508,7 @@ private struct DiffView: View {
                         }
                     }
                 }
-                Button("Open the File") { Desktop.shared.open(.editor(change.path)) }.font(.caption)
+                Button("Open the File") { Desktop.shared.open(.editor(LinuxPath.join(CodexAgent.shared.distro ?? .debian, change.path))) }.font(.caption)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)

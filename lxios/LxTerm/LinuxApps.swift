@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Linux apps with windows, ready-made (tools/linux-apps.py, CI): their Debian packages
 /// installed in CI and packed, one archive per app plus x-base (the X server, window manager
@@ -21,6 +22,7 @@ import SwiftUI
 
     @Published private(set) var progress: [String: Double] = [:]  // app id (thonny) -> 0..1
     @Published var failure: String?
+    private var tasks: [String: Task<Bool, Never>] = [:]
 
     private func url(_ id: String) -> URL? {
         URL(string: "https://github.com/pocketdistro/pocketdistro/releases/download/\(manifest?.tag ?? "linux-apps-1")/\(id).tar.gz")
@@ -40,8 +42,21 @@ import SwiftUI
         return Int((a.size + b + 999_999) / 1_000_000)
     }
 
-    /// Downloads and unpacks it (and x-base): true when it is installed.
-    func install(_ id: String, into d: Distro) async -> Bool {
+    /// Downloads and unpacks it (and x-base) into Debian, whose packages they are: true when it is installed.
+    func install(_ id: String) async -> Bool {
+        guard Distro.debian.installed else { failure = String(localized: "Programs with windows run in Debian. Add it in Settings › Distributions."); return false }
+        guard tasks[id] == nil else { return false }
+        let t = Task { await get(id, into: .debian) }
+        tasks[id] = t
+        let ok = await t.value
+        tasks[id] = nil
+        ProgramManager.shared.changed()
+        return ok
+    }
+
+    func cancel(_ id: String) { tasks[id]?.cancel() }
+
+    private func get(_ id: String, into d: Distro) async -> Bool {
         guard let m = manifest, let app = m.apps[id], progress[id] == nil else { return false }
         var parts: [(String, Archive)] = []
         if !has(d.root, "x-base") { parts.append(("x-base", m.base)) }
@@ -49,7 +64,8 @@ import SwiftUI
         let total = Double(parts.reduce(Int64(0)) { $0 + $1.1.size })
         var before = 0.0
         progress[id] = 0
-        defer { progress[id] = nil }
+        let bg = UIApplication.shared.beginBackgroundTask(withName: "linux-app", expirationHandler: nil)   // (unpacking: a little time in the background)
+        defer { progress[id] = nil; UIApplication.shared.endBackgroundTask(bg) }
         do {
             for (pid, a) in parts {
                 guard let u = url(pid) else { throw ProgramInstaller.Failure.http(0) }
@@ -59,6 +75,7 @@ import SwiftUI
                         if LinuxAppStore.shared.progress[id] != nil { LinuxAppStore.shared.progress[id] = 0.92 * (start + f * Double(a.size)) / total }
                     }
                 }
+                if Task.isCancelled { try? FileManager.default.removeItem(at: file); throw CancellationError() }
                 let root = d.root
                 try await Task.detached(priority: .userInitiated) { try LinuxAppStore.unpack(file, a, pid, into: root) }.value
                 before += Double(a.size)
@@ -66,7 +83,7 @@ import SwiftUI
             }
             return true
         } catch {
-            failure = error.localizedDescription
+            if !Task.isCancelled { failure = error.localizedDescription }
             return false
         }
     }
@@ -80,6 +97,90 @@ import SwiftUI
     nonisolated static func repair(_ id: String, _ root: URL) {
         turn.lock(); defer { turn.unlock() }
         for part in ["x-base", id] { try? mergeStatus(root, part, missingOnly: true) }
+    }
+
+    // MARK: taking one away
+
+    @Published private(set) var removing = Set<String>()
+
+    /// Its packages go, except those another program uses; what the person made with it stays.
+    func remove(_ l: Launcher, _ store: Store) {
+        let id = l.short, d = Distro.debian
+        guard d.installed, !removing.contains(id) else { return }
+        guard let m = manifest, let app = m.apps[id], has(d.root, id) else {   // (installed with apt: apt takes it away)
+            if let p = l.packages { store.run("apt-get remove -y \(p)", in: d) }
+            return
+        }
+        let others = m.apps.filter { $0.key != id && has(d.root, $0.key) }
+        var gone = Set(app.packages), parts = [id]
+        for o in others.values { gone.subtract(o.packages) }
+        if others.isEmpty { gone.formUnion(m.base.packages); parts.append("x-base") }   // (the last one: the display goes too)
+        removing.insert(id)
+        let root = d.root, set = gone, list = parts
+        Task {
+            let e = await Task.detached(priority: .userInitiated) { () -> String? in
+                do { try LinuxAppStore.takeAway(set, list, root); return nil } catch { return error.localizedDescription }
+            }.value
+            if let e { failure = e }
+            removing.remove(id)
+            ProgramManager.shared.changed()
+        }
+    }
+
+    /// What dpkg would do, done by the app: the packages' files, their records, then folders
+    /// left empty. A package that one which stays depends on stays as well.
+    nonisolated static func takeAway(_ packages: Set<String>, _ parts: [String], _ root: URL) throws {
+        turn.lock(); defer { turn.unlock() }
+        let fm = FileManager.default
+        let status = root.appendingPathComponent("var/lib/dpkg/status"), info = root.appendingPathComponent("var/lib/dpkg/info")
+        struct Pkg { let name: String; let text: String; let needs: Set<String>; let gives: Set<String> }
+        func names(_ s: String) -> Set<String> {                   // "a (>= 1) | b:any, c" -> a, b, c
+            Set(s.split(whereSeparator: { ",|".contains($0) }).compactMap { $0.split(whereSeparator: { " (:\n".contains($0) }).first.map(String.init) })
+        }
+        let all: [Pkg] = try String(contentsOf: status, encoding: .utf8).components(separatedBy: "\n\n").compactMap { raw in
+            let s = raw.trimmingCharacters(in: .newlines)
+            var f: [String: String] = [:]
+            for l in s.split(separator: "\n") where !l.hasPrefix(" ") {
+                if let c = l.firstIndex(of: ":") { f[String(l[..<c])] = String(l[l.index(after: c)...]).trimmingCharacters(in: .whitespaces) }
+            }
+            guard let n = f["Package"] else { return nil }
+            return Pkg(name: n, text: s, needs: names((f["Depends"] ?? "") + "," + (f["Pre-Depends"] ?? "")), gives: names(f["Provides"] ?? "").union([n]))
+        }
+        var gone = packages
+        while true {
+            let needed = all.filter { !gone.contains($0.name) }.reduce(into: Set<String>()) { $0.formUnion($1.needs) }
+            let keep = Set(all.filter { gone.contains($0.name) && !$0.gives.isDisjoint(with: needed) }.map(\.name))
+            if keep.isEmpty { break }
+            gone.subtract(keep)
+        }
+        // the records first: cut off in the middle, some files are left over, not a package without them
+        let left = all.filter { !gone.contains($0.name) }.map(\.text).joined(separator: "\n\n") + "\n"
+        let tmp = status.deletingLastPathComponent().appendingPathComponent("status.pocketdistro-new")
+        try Data(left.utf8).write(to: tmp)
+        _ = try fm.replaceItemAt(status, withItemAt: tmp)
+        for p in parts { try? fm.removeItem(at: root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(p).status")) }
+
+        let records = (try? fm.contentsOfDirectory(atPath: info.path)) ?? []
+        var stay = Set<String>(), files = Set<String>(), mine: [String] = []
+        for r in records {
+            let pkg = (r as NSString).deletingPathExtension.components(separatedBy: ":")[0]
+            if gone.contains(pkg) { mine.append(r) }
+            guard r.hasSuffix(".list"), let t = try? String(contentsOf: info.appendingPathComponent(r), encoding: .utf8) else { continue }
+            let paths = t.split(separator: "\n").map(String.init)
+            if gone.contains(pkg) { files.formUnion(paths) } else { stay.formUnion(paths) }
+        }
+        if parts.contains("x-base") {                              // (these came as files only)
+            for p in ["usr/share/novnc", "usr/bin/websockify", "usr/lib/python3/dist-packages/websockify"] { try? fm.removeItem(at: root.appendingPathComponent(p)) }
+        }
+        var folders: [String] = []
+        for p in files.subtracting(stay) where p.count > 1 && p != "/." && !p.hasPrefix("/root/") && !p.hasPrefix("/home/") {
+            let u = LinuxPath.host(.debian, p, followLast: false)
+            guard let kind = (try? fm.attributesOfItem(atPath: u.path))?[.type] as? FileAttributeType else { continue }
+            if kind == .typeDirectory { folders.append(u.path) } else { try? fm.removeItem(at: u) }
+        }
+        for f in folders.sorted(by: { $0.count > $1.count }) { rmdir(f) }   // (only when empty)
+        for r in mine { try? fm.removeItem(at: info.appendingPathComponent(r)) }
+        fm.createFile(atPath: root.appendingPathComponent("var/lib/pocketdistro/post-needed").path, contents: Data())
     }
 
     nonisolated private static func unpack(_ file: URL, _ a: Archive, _ id: String, into root: URL) throws {
@@ -133,24 +234,28 @@ import SwiftUI
     }
 }
 
-/// A Linux app being downloaded: its name and how far, over the Desktop.
-struct LinuxAppProgress: View {
-    @ObservedObject private var store = LinuxAppStore.shared
+/// What is being downloaded (a program, a Linux app): its name and how far, over the Desktop.
+struct DownloadNote: View {
+    @ObservedObject private var programs = ProgramManager.shared
+    @ObservedObject private var apps = LinuxAppStore.shared
 
     var body: some View {
-        if let p = store.progress.first, let l = Launcher.linuxApps.first(where: { $0.id == "x-" + p.key }) {
-            let f = p.value
-            HStack(spacing: 10) {
-                Image(systemName: l.symbol)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Getting \(l.name)…").font(.footnote.weight(.semibold))
-                    ProgressView(value: f).frame(width: 180)
+        let all = programs.downloading
+        ZStack {
+            if let k = all.keys.sorted().first, let f = all[k] {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Getting \(ProgramManager.name(k))…").font(.footnote.weight(.semibold)).lineLimit(1)
+                        ProgressView(value: f).frame(width: 180)
+                    }
+                    Text(verbatim: "\(Int(f * 100))%" + (all.count > 1 ? " +\(all.count - 1)" : "")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                Text(verbatim: "\(Int(f * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .modifier(PocketGlass(shape: Capsule(), fallback: AnyShapeStyle(.regularMaterial)))
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .modifier(PocketGlass(shape: Capsule(), fallback: AnyShapeStyle(.regularMaterial)))
-            .transition(.move(edge: .top).combined(with: .opacity))
         }
+        .animation(.spring(duration: 0.3), value: all.isEmpty)
     }
 }

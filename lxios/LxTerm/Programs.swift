@@ -100,6 +100,9 @@ struct Program: Decodable, Identifiable {
         ("ai", "AI coding"), ("lang", "Languages and runtimes"), ("dev", "Developer tools"),
         ("cli", "Terminal tools"), ("edit", "Editors and terminal"),
     ]
+
+    /// The distribution it goes into: VS Code's window looks for it in Debian.
+    func place(_ d: Distro) -> Distro { id == "code-server" ? .debian : d }
 }
 
 /// What Programs put into a distribution (ROOT/opt/pocketdistro/installed/ID.json).
@@ -368,6 +371,14 @@ final class ProgramManager: ObservableObject {
     private var tasks: [String: Task<Void, Never>] = [:]
 
     func key(_ p: Program, _ d: Distro) -> String { d.id + "/" + p.id }
+
+    /// Something was installed or taken away: the lists and the desktop's icons look again.
+    func changed() { revision += 1 }
+
+    /// Every download with its progress, the programs with windows (LinuxAppStore) too.
+    var downloading: [String: Double] {
+        LinuxAppStore.shared.progress.reduce(into: progress) { $0["debian/x-" + $1.key] = $1.value }
+    }
     func extKey(_ ext: String) -> String { "debian/ext:" + ext }
 
     /// A VS Code extension (VSCodeExtensions), its progress on the program's row.
@@ -389,7 +400,7 @@ final class ProgramManager: ObservableObject {
     /// "Claude Code" for "debian/claude" (KeepRunning's Live Activity).
     nonisolated static func name(_ key: String) -> String {
         let id = key.split(separator: "/").last.map(String.init) ?? key
-        return Program.all.first { $0.id == id }?.name ?? id
+        return Program.all.first { $0.id == id }?.name ?? Launcher.any(id)?.name ?? (id.hasPrefix("ext:") ? "VS Code" : id)
     }
 
     func install(_ p: Program, into d: Distro) {
@@ -447,39 +458,71 @@ final class ProgramManager: ObservableObject {
     }
 }
 
+/// Opens a program from the Programs screen: in the usual view a terminal one in a new tab;
+/// one with a window on the Desktop, which comes up for it.
+@MainActor func openProgram(_ l: Launcher) {
+    guard let store = Store.shared else { return }
+    NotificationCenter.default.post(name: .lxCloseSheets, object: nil)
+    let desktop = UserDefaults.standard.bool(forKey: "desktop") || ProcessInfo.processInfo.arguments.contains("-desktop")
+    if desktop && Pro.shared.unlocked { Desktop.shared.launch(l, store); return }
+    if l.windowed {
+        UserDefaults.standard.set(true, forKey: "desktop")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { Desktop.shared.launch(l, store) }   // (once it knows its size)
+    } else if let d = l.home { store.run(l.command, in: d) }
+}
+
+extension Notification.Name {
+    /// The sheets over the main views go away: something opened behind them.
+    static let lxCloseSheets = Notification.Name("lxCloseSheets")
+}
+
+/// Every program there is to get, in one list: the ones with windows (for the Desktop) and the
+/// ones for the terminal. The same row and the same buttons for all: Install, Open, Update; Remove
+/// under a swipe or a long press.
 struct ProgramsView: View {
     @ObservedObject private var m = ProgramManager.shared
+    @ObservedObject private var apps = LinuxAppStore.shared
     @ObservedObject private var distros = DistroManager.shared
-    @State private var distroID = UserDefaults.standard.string(forKey: "programsDistro") ?? "debian"
+    @ObservedObject private var pro = Pro.shared
+    @State private var distroID = UserDefaults.standard.string(forKey: "programsDistro") ?? ""
     @State private var showPro = false
     @State private var query = ""
     @Environment(\.openURL) private var openURL
 
+    /// The one chosen here, else the default distribution.
     private var distro: Distro? {
         let list = distros.installed
-        return list.first { $0.id == distroID } ?? list.first
+        return list.first { $0.id == distroID } ?? Distro.preferred ?? list.first
+    }
+
+    private func matches(_ name: String, _ about: String) -> Bool {
+        query.isEmpty || name.localizedCaseInsensitiveContains(query) || about.localizedCaseInsensitiveContains(query)
     }
 
     private func shown(_ cat: String) -> [Program] {
-        Program.all.filter { $0.category == cat && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.description.localizedCaseInsensitiveContains(query)) }
+        Program.all.filter { $0.category == cat && matches($0.name, $0.description) }
     }
 
     var body: some View {
         List {
             if let d = distro {
-                Section {
-                    Picker("Install into", selection: Binding(get: { d.id }, set: { distroID = $0; UserDefaults.standard.set($0, forKey: "programsDistro") })) {
-                        ForEach(distros.installed) { Text($0.name).tag($0.id) }
+                if pro.unlocked { windowed(d) }
+                if query.isEmpty {
+                    Section {
+                        Picker("Install into", selection: Binding(get: { d.id }, set: { distroID = $0; UserDefaults.standard.set($0, forKey: "programsDistro") })) {
+                            ForEach(distros.installed) { Text($0.name).tag($0.id) }
+                        }
+                    } header: { Text("Programs for the terminal") } footer: {
+                        Text("Each program comes unchanged from its project's official site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.")
                     }
-                } footer: {
-                    Text("Each program comes unchanged from its project's official site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.")
                 }
-                ForEach(Program.categories + (Pro.shared.unlocked ? [("desktop", "For the Desktop")] : []), id: \.0) { cat, title in
+                ForEach(Program.categories, id: \.0) { cat, title in
                     let list = shown(cat)
                     if !list.isEmpty {
                         Section(title) { ForEach(list) { row($0, d) } }
                     }
                 }
+                if !pro.unlocked { windowed(d) }
             } else {
                 Text("Download a distribution first: Settings › Distributions.").foregroundStyle(.secondary)
             }
@@ -491,62 +534,100 @@ struct ProgramsView: View {
         .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(m.failure ?? "") }
+        .background {                                              // (a second alert on the same view would hide the first)
+            Color.clear.alert("Could not install", isPresented: Binding(get: { apps.failure != nil }, set: { if !$0 { apps.failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(verbatim: apps.failure ?? "") }
+        }
         .alert(m.notice ?? "", isPresented: Binding(get: { m.notice != nil }, set: { if !$0 { m.notice = nil } })) {
             Button("OK", role: .cancel) {}
         }
     }
 
-    @ViewBuilder private func row(_ p: Program, _ d: Distro) -> some View {
+    // MARK: programs with windows
+
+    @ViewBuilder private func windowed(_ d: Distro) -> some View {
+        let web = shown("desktop"), linux = Launcher.linuxApps.filter { matches($0.name, $0.aboutText) }
+        if !web.isEmpty || !linux.isEmpty {
+            Section {
+                ForEach(web) { row($0, $0.place(d)) }
+                ForEach(linux) { row($0) }
+            } header: { Text("Programs with windows") } footer: {
+                Text("Each opens in a window of its own on Pocket Distro Desktop. They run in Debian.")
+            }
+        }
+    }
+
+    private func row(_ l: Launcher) -> some View {
+        let _ = m.revision
+        let have = l.linuxAppInstalled, busy = apps.progress[l.short]
+        return ProgramRow(id: l.id, name: l.name, busy: busy) {
+            Text(l.about).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            if busy == nil, !have, apps.ready(l.short) {
+                Text(verbatim: "Debian · \(ByteCountFormatter.string(fromByteCount: Int64(apps.megabytes(l.short, .debian)) * 1_000_000, countStyle: .file))")
+                    .font(.caption).foregroundStyle(.tertiary)
+            }
+        } button: {
+            if busy != nil { stop(busy) { apps.cancel(l.short) } }
+            else if apps.removing.contains(l.short) { ProgressView() }
+            else if have { small("Open") { openProgram(l) } }
+            else { small("Install") { if !pro.unlocked { showPro = true } else if apps.ready(l.short) { Task { _ = await apps.install(l.short) } } else { openProgram(l) } } }
+        }
+        .contextMenu { if have { Button("Remove", systemImage: "trash", role: .destructive) { remove(l) } } }
+        .swipeActions { if have { Button("Remove", role: .destructive) { remove(l) } } }
+    }
+
+    private func remove(_ l: Launcher) { if let s = Store.shared { l.remove(s) } }
+
+    // MARK: the catalog's programs
+
+    private func small(_ title: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action).buttonStyle(.bordered).controlSize(.small)
+    }
+
+    private func stop(_ f: Double?, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(verbatim: "\(Int((f ?? 0) * 100))%").font(.caption.monospacedDigit())
+                Image(systemName: "xmark.circle.fill")
+            }
+            .foregroundStyle(.secondary).frame(minHeight: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless).accessibilityLabel(Text("Stop"))
+    }
+
+    private func row(_ p: Program, _ d: Distro) -> some View {
         let _ = m.revision
         let v = p.variant(for: d)
         let have = ProgramInstaller.installed(p, in: d)
         let busy = m.progress[m.key(p, d)]
-        HStack(spacing: 12) {
-            Monogram(id: p.id, name: p.name)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(p.name).font(.body.weight(.medium))
-                    if p.experimental == true {
-                        Text("Experimental").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.orange.opacity(0.15), in: Capsule())
-                    }
+        let locked = p.category == "desktop" && !pro.unlocked
+        return ProgramRow(id: p.id, name: p.name, busy: busy, experimental: p.experimental == true) {
+            Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            if let ext = VSCode.extensions[p.id], d.id == Distro.debian.id {
+                Button {
+                    if pro.unlocked, let store = Store.shared { VSCode.shared.addExtension(ext, store) } else { showPro = true }
+                } label: {
+                    Label(pro.unlocked ? "Also as a VS Code extension" : "VS Code extension · comes with the Desktop", systemImage: "chevron.left.forwardslash.chevron.right")
+                        .font(.caption)
                 }
-                Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                if let ext = VSCode.extensions[p.id], d.id == Distro.debian.id {
-                    Button {
-                        if Pro.shared.unlocked, let store = Store.shared { VSCode.shared.addExtension(ext, store) }
-                        else { showPro = true }
-                    } label: {
-                        Label(Pro.shared.unlocked ? "Also as a VS Code extension" : "VS Code extension · comes with the Desktop", systemImage: "chevron.left.forwardslash.chevron.right")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.borderless).padding(.top, 2)
-                    .disabled(m.progress[m.extKey(ext)] != nil)
-                    if let x = m.progress[m.extKey(ext)] { ProgressView(value: x).padding(.top, 4) }
-                }
-                if let busy {
-                    ProgressView(value: busy).padding(.top, 4)
-                } else if let v {
-                    Text("\(v.version) · \(ByteCountFormatter.string(fromByteCount: v.size, countStyle: .file)) · \(p.host)")
-                        .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
-                }
+                .buttonStyle(.borderless).padding(.top, 2)
+                .disabled(m.progress[m.extKey(ext)] != nil)
+                if let x = m.progress[m.extKey(ext)] { ProgressView(value: x).padding(.top, 4) }
             }
-            Spacer(minLength: 8)
-            if let busy {
-                Button { m.cancel(p, d) } label: {
-                    Text("\(Int(busy * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }.buttonStyle(.borderless).accessibilityLabel(Text("Stop"))
-            } else if v == nil {
-                Text("Not for \(d.name)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-            } else if let have, let v, have.current(p, v) {
-                Label("Installed", systemImage: "checkmark").labelStyle(.iconOnly).foregroundStyle(.green)
-            } else if have != nil {
-                Button("Update") { m.install(p, into: d) }.buttonStyle(.bordered).controlSize(.small)
-            } else {
-                Button("Install") { m.install(p, into: d) }.buttonStyle(.bordered).controlSize(.small)
+            if busy == nil, let v {
+                Text(verbatim: "\(v.version) · \(ByteCountFormatter.string(fromByteCount: v.size, countStyle: .file)) · \(p.host)")
+                    .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
             }
+        } button: {
+            if busy != nil { stop(busy) { m.cancel(p, d) } }
+            else if v == nil { Text("Not for \(d.name)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+            else if locked { small(have == nil ? "Install" : "Open") { showPro = true } }
+            else if let have, let v, !have.current(p, v) { small("Update") { m.install(p, into: d) } }
+            else if have != nil {
+                if let l = Launcher.any(p.id) { small("Open") { openProgram(l) } }
+                else { Label("Installed", systemImage: "checkmark").labelStyle(.iconOnly).foregroundStyle(.green) }   // (a command, for the terminal)
+            } else { small("Install") { m.install(p, into: d) } }
         }
         .contextMenu {
             if let u = URL(string: p.homepage) { Button("Website", systemImage: "safari") { openURL(u) } }
@@ -559,18 +640,50 @@ struct ProgramsView: View {
     }
 }
 
-/// A letter on a colour of its own, in place of projects' logos (their trademarks).
-struct Monogram: View {
+/// One program in the list, whatever it is.
+private struct ProgramRow<Detail: View, Action: View>: View {
     let id: String
     let name: String
-    private static let colors: [Color] = [.orange, .teal, .blue, .purple, .pink, .indigo, .green, .brown, .cyan, .mint]
+    let busy: Double?
+    var experimental = false
+    @ViewBuilder let detail: () -> Detail
+    @ViewBuilder let button: () -> Action
+
     var body: some View {
-        let c = Monogram.colors[abs(id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) }) % Monogram.colors.count]
-        Text(String(name.prefix(2)).trimmingCharacters(in: .whitespaces))
-            .font(.system(size: 15, weight: .semibold, design: .rounded))
-            .foregroundStyle(c)
-            .frame(width: 38, height: 38)
-            .background(c.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .accessibilityHidden(true)
+        HStack(spacing: 12) {
+            ProgramTile(id: id, name: name)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(verbatim: name).font(.body.weight(.medium))
+                    if experimental {
+                        Text("Experimental").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(.orange.opacity(0.15), in: Capsule())
+                    }
+                }
+                detail()
+                if let busy { ProgressView(value: busy).padding(.top, 4) }
+            }
+            Spacer(minLength: 8)
+            button()
+        }
+    }
+}
+
+/// A program's icon in the list: the one it has on the Desktop, or two letters, on a colour of its
+/// own; never a project's logo (their trademarks).
+struct ProgramTile: View {
+    let id: String
+    let name: String
+    var body: some View {
+        let symbol = Launcher.any(id)?.symbol
+        Group {
+            if let symbol { Image(systemName: symbol).font(.system(size: 17, weight: .medium)) }
+            else { Text(String(name.prefix(2)).trimmingCharacters(in: .whitespaces)).font(.system(size: 15, weight: .semibold, design: .rounded)) }
+        }
+        .foregroundStyle(.white)
+        .frame(width: 38, height: 38)
+        .background(AppColor.of(symbol ?? id).gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .accessibilityHidden(true)
     }
 }

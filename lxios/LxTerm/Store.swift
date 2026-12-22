@@ -25,12 +25,33 @@ final class Store: ObservableObject {
 
     var current: Session? { sessions.indices.contains(selected) ? sessions[selected] : nil }
 
-    /// A command in a new tab on the interpreter (servers the app must see: Ports, VS Code).
-    func runInterpreted(_ command: String, in d: Distro) {
-        sessions.append(Session(accelerated: false, distro: d))
-        selected = sessions.count - 1
-        persist()
-        current?.typeWhenStarted(command + "\r")
+    /// What only serves a window of the desktop (a Linux app's display, VS Code's or Jupyter's
+    /// server): on a terminal of its own that is not a tab. It ends with the app; what it
+    /// prints can be shown (Desktop: Show the Terminal).
+    @Published private(set) var services: [Session] = []
+
+    func service(_ key: String) -> Session? { services.first { $0.service == key } }
+    func serving(_ key: String) -> Bool { service(key).map { !$0.exited } ?? false }
+
+    func startService(_ key: String, _ command: String, in d: Distro) {
+        endService(key)
+        let s = Session(accelerated: false, distro: d)             // (the interpreter: Ports sees its servers)
+        s.service = key
+        services.append(s)
+        s.typeWhenStarted(command + "; exit\r")
+        s.start()
+    }
+
+    func endService(_ key: String) {
+        for s in services where s.service == key { s.close() }
+        services.removeAll { $0.service == key }
+    }
+
+    /// A tab or a service, by its id (the desktop's terminal windows).
+    func session(_ id: String) -> Session? { sessions.first { $0.id == id } ?? services.first { $0.id == id } }
+
+    private func endServices(where gone: (Session) -> Bool) {
+        for k in services.filter(gone).compactMap(\.service) { endService(k) }
     }
 
     /// Shortcuts' Run Command in LxTerm: a new tab in `d` with the command typed into it.
@@ -217,6 +238,7 @@ final class Store: ObservableObject {
     /// Erases Debian and unpacks it again (Settings › Reset).
     func reset() {
         for s in sessions { s.close() }
+        endServices { $0.distro.builtIn }
         sessions = []
         try? FileManager.default.removeItem(at: Store.rootDir)
         try? FileManager.default.removeItem(at: Store.sessionsDir)
@@ -232,6 +254,7 @@ final class Store: ObservableObject {
     /// installed that keeps /root and /home; with no tab left, one opens when it is done.
     func repair(_ d: Distro) {
         for s in sessions where s.distro == d { s.close() }
+        endServices { $0.distro == d }
         sessions.removeAll { $0.distro == d }
         selected = max(0, min(selected, sessions.count - 1))
         persist()
@@ -248,6 +271,7 @@ final class Store: ObservableObject {
     /// After a distribution was removed: its tabs go; with none left, one in the default.
     func distributionsChanged() {
         fixDefault()
+        endServices { !$0.distro.installed }
         for s in sessions where !s.distro.installed { s.close() }
         sessions.removeAll { !$0.distro.installed }
         if sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }

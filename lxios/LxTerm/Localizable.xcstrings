@@ -7225,6 +7225,356 @@
         }
       }
     },
+    "[it has ended]": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "[sona erdi]" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "[已结束]" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "[已結束]" } }
+      }
+    },
+    "Programs with windows run in Debian. Add it in Settings › Distributions.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencereli programlar Debian'da çalışır. Ayarlar › Dağıtımlar'dan ekleyin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "带窗口的程序在 Debian 中运行。请在“设置 › 发行版”中添加它。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "帶視窗的程式在 Debian 中執行。請在「設定 › 發行版」中加入它。" } }
+      }
+    },
+    "Memory is running low. Close programs you do not need.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bellek azalıyor. Gerekmeyen programları kapatın." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "内存不足。请关闭不需要的程序。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "記憶體不足。請關閉不需要的程式。" } }
+      }
+    },
+    "Save the changes?": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklikler kaydedilsin mi?" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "要保存更改吗？" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "要儲存變更嗎？" } }
+      }
+    },
+    "Don't Save": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kaydetme" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "不保存" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "不儲存" } }
+      }
+    },
+    "Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux programs with windows (LibreOffice Writer, GIMP, Thonny…) each open in a window of their own. All of them are in Programs.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminal programları (Claude Code, Codex, Python, git…) ve web sayfası olan her şey (VS Code, Jupyter, kendi siteleriniz) pencerelerde açılır. Pencereli Linux programlarının (LibreOffice Writer, GIMP, Thonny…) her biri kendi penceresinde açılır. Hepsi Programlar'da." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "终端程序（Claude Code、Codex、Python、git…）以及任何有网页的内容（VS Code、Jupyter、你自己的网站）都在窗口中打开。带窗口的 Linux 程序（LibreOffice Writer、GIMP、Thonny…）各自在自己的窗口中打开。它们都在“程序”里。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機程式（Claude Code、Codex、Python、git…）以及任何有網頁的內容（VS Code、Jupyter、你自己的網站）都在視窗中開啟。帶視窗的 Linux 程式（LibreOffice Writer、GIMP、Thonny…）各自在自己的視窗中開啟。它們都在「程式」裡。" } }
+      }
+    },
+    "Get More Programs…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Daha Fazla Program…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "获取更多程序…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "取得更多程式…" } }
+      }
+    },
+    "Show the Terminal": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminalini Göster" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示终端" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "顯示終端機" } }
+      }
+    },
+    "%@ has stopped.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ durdu." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 已停止。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 已停止。" } }
+      }
+    },
+    "Closing…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kapanıyor…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在关闭…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在關閉…" } }
+      }
+    },
+    "Close Now": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Hemen Kapat" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "立即关闭" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "立即關閉" } }
+      }
+    },
+    "Still starting.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Hâlâ açılıyor." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "仍在启动。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "仍在啟動。" } }
+      }
+    },
+    "Programs for the terminal": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminal programları" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "终端程序" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機程式" } }
+      }
+    },
+    "Programs with windows": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencereli programlar" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "带窗口的程序" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "帶視窗的程式" } }
+      }
+    },
+    "Each opens in a window of its own on Pocket Distro Desktop. They run in Debian.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Her biri Pocket Distro Masaüstü'nde kendi penceresinde açılır. Debian'da çalışırlar." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "每个程序都在 Pocket Distro 桌面上以自己的窗口打开。它们在 Debian 中运行。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "每個程式都在 Pocket Distro 桌面上以自己的視窗開啟。它們在 Debian 中執行。" } }
+      }
+    },
+    "Write Python, made for learning": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Python yazın, öğrenmek için" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "编写 Python，适合学习" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "撰寫 Python，適合學習" } }
+      }
+    },
+    "Spreadsheets, light and quick": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Hesap tablosu, hafif ve hızlı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "电子表格，轻便快速" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "試算表，輕巧快速" } }
+      }
+    },
+    "Letters and documents, light": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Mektup ve belgeler, hafif" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "信件和文档，轻便" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "信件與文件，輕巧" } }
+      }
+    },
+    "Documents, Word files too": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Belgeler, Word dosyaları da" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "文档，也支持 Word 文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "文件，也支援 Word 檔案" } }
+      }
+    },
+    "Edit photos and pictures": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Fotoğraf ve resim düzenleme" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "编辑照片和图片" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "編輯照片和圖片" } }
+      }
+    },
+    "Look into and edit databases": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Veritabanlarına bakın, düzenleyin" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "查看和编辑数据库" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "檢視與編輯資料庫" } }
+      }
+    },
+    "Simple text editor": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Basit metin düzenleyici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "简单的文本编辑器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "簡單的文字編輯器" } }
+      }
+    },
+    "Small code editor": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Küçük kod düzenleyici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "小巧的代码编辑器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "小巧的程式碼編輯器" } }
+      }
+    },
+    "Compare files and folders": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosya ve klasör karşılaştırma" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "比较文件和文件夹" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "比較檔案與檔案夾" } }
+      }
+    },
+    "Calculator with units and currencies": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Birim ve para çeviren hesap makinesi" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "支持单位和货币的计算器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "支援單位與貨幣的計算機" } }
+      }
+    },
+    "Algebra and calculus": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Cebir ve analiz" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "代数和微积分" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "代數與微積分" } }
+      }
+    },
+    "Technical drawings in 2D": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İki boyutlu teknik çizim" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "二维工程图" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "二維工程圖" } }
+      }
+    },
+    "Files over FTP and SFTP": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "FTP ve SFTP ile dosya aktarımı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "通过 FTP 和 SFTP 传输文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "透過 FTP 與 SFTP 傳輸檔案" } }
+      }
+    },
+    "Diagrams and flowcharts": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Diyagram ve akış şeması" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "图表和流程图" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "圖表與流程圖" } }
+      }
+    },
+    "Edit files byte by byte": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyaları bayt bayt düzenleme" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "逐字节编辑文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "逐位元組編輯檔案" } }
+      }
+    },
+    "The mine field game": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Mayın tarlası oyunu" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "扫雷游戏" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "踩地雷遊戲" } }
+      }
+    },
+    "File manager": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosya yöneticisi" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "文件管理器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "檔案管理員" } }
+      }
+    },
+    "Very small web browser": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Çok küçük bir web tarayıcısı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "极小的网页浏览器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "極小的網頁瀏覽器" } }
+      }
+    },
+    "Nothing here": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Burada bir şey yok" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这里没有内容" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "這裡沒有內容" } }
+      }
+    },
+    "Delete %@?": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ silinsin mi?" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "删除 %@？" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "刪除 %@？" } }
+      }
+    },
+    "It is deleted for good.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kalıcı olarak silinir." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "将永久删除。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "將永久刪除。" } }
+      }
+    },
+    "Up": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yukarı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "上一级" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "上一層" } }
+      }
+    },
+    "New": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yeni" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "新建" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "新增" } }
+      }
+    },
+    "New File": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yeni Dosya" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "新建文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "新增檔案" } }
+      }
+    },
+    "New Folder": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yeni Klasör" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "新建文件夹" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "新增檔案夾" } }
+      }
+    },
+    "Copy from the Files App…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyalar Uygulamasından Kopyala…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "从“文件”App 拷贝…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "從「檔案」App 拷貝…" } }
+      }
+    },
+    "Show Hidden Files": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Gizli Dosyaları Göster" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示隐藏文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "顯示隱藏檔案" } }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yeniden Adlandır" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重命名" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "重新命名" } }
+      }
+    },
+    "Open as Text": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Metin Olarak Aç" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "以文本打开" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "以文字開啟" } }
+      }
+    },
+    "Share": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Paylaş" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "分享" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "分享" } }
+      }
+    },
+    "Copy the Path": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yolu Kopyala" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拷贝路径" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拷貝路徑" } }
+      }
+    },
+    "There is already something with this name.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu adda bir şey zaten var." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已存在同名项目。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已有同名項目。" } }
+      }
+    },
+    "A program changed this file.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bir program bu dosyayı değiştirdi." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "有程序更改了此文件。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "有程式更改了此檔案。" } }
+      }
+    },
+    "Load It Again": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yeniden Yükle" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重新载入" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "重新載入" } }
+      }
+    },
+    "Keep Mine": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Benimki Kalsın" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "保留我的" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "保留我的" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

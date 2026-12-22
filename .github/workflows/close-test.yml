@@ -32,13 +32,32 @@ jobs:
           xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
             || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
-      - name: Close terminals that print
+      - run: cd "$(dirname "$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)")" && tar czf "$GITHUB_WORKSPACE/app.tgz" LxTerm.app
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: app.tgz, retention-days: 1 }
+  try:
+    needs: simulator
+    runs-on: xcode-27
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { part: [close, keys, "0", "1", "2"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app }
+      - name: The app on a simulator
         run: |
-          UDID=$(bash scripts/sim-device.sh "iPhone 16 Pro")
+          tar xzf app.tgz
+          UDID=$(bash scripts/sim-device.sh "iPhone 16 Pro"); echo "UDID=$UDID" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
-          APP=$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
-          xcrun simctl install "$UDID" "$APP"
-          D=$(xcrun simctl get_app_container "$UDID" com.heyobi.lxterm data)
+          open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+          xcrun simctl install "$UDID" LxTerm.app
+          echo "D=$(xcrun simctl get_app_container "$UDID" com.heyobi.lxterm data)" >> "$GITHUB_ENV"; mkdir -p shots
+      - name: Close terminals that print
+        if: matrix.part == 'close'
+        run: |
           ok=1
           for n in 1 2; do
             rm -f "$D/Documents/closetest.txt"
@@ -56,29 +75,27 @@ jobs:
           PY
           done
           [ $ok = 1 ]
-      - name: Two apps at once, and the keyboard over Dillo
-        if: always()
+      - name: Linux apps on the desktop
+        if: matrix.part != 'close'
         run: |
-          UDID=$(bash scripts/sim-device.sh "iPhone 16 Pro")
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          xcrun simctl boot "$UDID" 2>/dev/null || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
-          open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
-          D=$(xcrun simctl get_app_container "$UDID" com.heyobi.lxterm data); mkdir -p shots; bad=0
-          for t in two before after; do
-            a=""; [ $t = two ] && a="-two"; [ $t = before ] && a="-nohold"
+          bad=0; runs="tour"; [ "${{ matrix.part }}" = keys ] && runs="two after"
+          for t in $runs; do
+            a=""; [ $t = two ] && a="-two"; [ $t = tour ] && a="-tour ${{ matrix.part }}"
             rm -f "$D/Documents/keytest.txt"
             xcrun simctl launch "$UDID" com.heyobi.lxterm -desktop -emptydesk -keytest $a
-            seen=0
-            for i in $(seq 240); do
+            seen=0; end=$(($(date +%s) + 2000))
+            while [ $(date +%s) -lt $end ]; do
               sleep 1; n=$(grep -c '^look' "$D/Documents/keytest.txt" 2>/dev/null || true)
               if [ "${n:-0}" -gt $seen ]; then seen=$n; l=$(grep '^look' "$D/Documents/keytest.txt" | tail -n 1 | cut -c6-); xcrun simctl io "$UDID" screenshot "shots/$t-$l.png" > /dev/null 2>&1; fi
               grep -q '^done' "$D/Documents/keytest.txt" 2>/dev/null && break
+              xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q com.heyobi.lxterm || { echo "the app is gone"; break; }
             done
-            echo "== $t"; cat "$D/Documents/keytest.txt" | tee "shots/$t.txt"; grep -q '^done' "shots/$t.txt" || { xcrun simctl io "$UDID" screenshot "shots/$t-stuck.png"; bad=1; }
+            echo "== $t"; tee "shots/$t.txt" < "$D/Documents/keytest.txt"; grep -q '^done' "shots/$t.txt" || { xcrun simctl io "$UDID" screenshot "shots/$t-stuck.png"; bad=1; }
             grep -q '^FAIL' "shots/$t.txt" && bad=1
             xcrun simctl terminate "$UDID" com.heyobi.lxterm || true; sleep 2
           done
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/LxTerm* 2>/dev/null | head -n 2); do echo "== $f"; cp "$f" shots/; done
           [ $bad = 0 ]
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: key-shots, path: shots }
+        with: { name: "shots-${{ matrix.part }}", path: shots }

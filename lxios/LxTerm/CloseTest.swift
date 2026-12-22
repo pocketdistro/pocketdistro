@@ -35,6 +35,91 @@ import WebKit
 /// keyboard opened and closed over Dillo. Documents/keytest.txt says what the page measures;
 /// it waits at each "look" for CI's screenshot.
 @MainActor enum KeyTest {
+    /// One in three of the Linux apps: got, opened, typed into, closed as a person closes it,
+    /// opened again, the last one taken away. Part 0 also tries files, the editor and Jupyter's kind of page.
+    private static func tour(_ part: Int, _ store: Store, _ say: (String) -> Void, _ drawn: @MainActor ([Launcher], Int) async -> Void, _ step: (Launcher) -> String) async {
+        let desk = Desktop.shared
+        func window(_ l: Launcher) -> Desktop.Window? { desk.windows.first { Desktop.linuxApp($0.kind)?.id == l.id } }
+        func check(_ ok: Bool, _ s: String) { say((ok ? "PASS " : "FAIL ") + s) }
+        @MainActor func until(_ secs: Double, _ f: () -> Bool) async -> Double? {
+            let t = Date()
+            while Date().timeIntervalSince(t) < secs { if f() { return Date().timeIntervalSince(t) }; try? await Task.sleep(for: .milliseconds(300)) }
+            return nil
+        }
+        if part == 0 {
+            let fm = FileManager.default, r = Distro.debian.root
+            check(LinuxPath.host("/root/Files").path == SharedFiles.shared.root.path, "/root/Files is the shared folder")
+            check(LinuxPath.host("/bin/sh").path.hasPrefix(r.path + "/usr/bin/"), "links are followed: \(LinuxPath.host("/bin/sh").path.suffix(20))")
+            let f = r.appendingPathComponent("root/a b'c.sh")
+            try? Data("#!/bin/sh\necho one\n".utf8).write(to: f); try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.path)
+            desk.open(.editor("/root/a b'c.sh"))
+            if let w = desk.windows.last {
+                let e = desk.file(w, "/root/a b'c.sh")
+                e.text += "echo two\n"
+                check(e.unsaved, "the editor knows it is not saved")
+                desk.close(w.id); check(desk.asking == w.id && desk.windows.contains { $0.id == w.id }, "closing it asks")
+                say("look 0-asks"); try? await Task.sleep(for: .seconds(4)); desk.asking = nil
+                check(e.save() && ((try? fm.attributesOfItem(atPath: f.path))?[.posixPermissions] as? Int) == 0o755, "saved, still a program")
+                desk.close(w.id); check(!desk.windows.contains { $0.id == w.id }, "closed once saved")
+            }
+            desk.open(.files("/root")); say("look 0-files"); try? await Task.sleep(for: .seconds(4)); if let w = desk.front { desk.close(w.id) }
+            let n = store.sessions.count
+            store.startService("filebrowser", "python3 -m http.server 8090 || sleep 1", in: .debian)
+            if let l = Launcher.known.first(where: { $0.id == "filebrowser" }) {
+                desk.launch(l, store); say("look 0-starting")
+                let up = await until(60) { Ports.shared.list.contains { $0.port == 8090 } }
+                check(up != nil && store.sessions.count == n, "a server with a page is up and is not a tab")
+                try? await Task.sleep(for: .seconds(3)); say("look 0-page"); try? await Task.sleep(for: .seconds(4))
+                for w in desk.windows where Desktop.webProgram(w.kind) != nil { desk.close(w.id) }
+                store.endService("filebrowser")
+                check(await until(15) { !Ports.shared.list.contains { $0.port == 8090 } } != nil, "and stops")
+            }
+            NotificationCenter.default.post(name: .lxTour, object: "programs"); try? await Task.sleep(for: .seconds(3))
+            say("look 0-programs"); try? await Task.sleep(for: .seconds(4)); NotificationCenter.default.post(name: .lxCloseSheets, object: nil)
+        }
+        let mine = Launcher.linuxApps.enumerated().filter { $0.offset % 3 == part }.map(\.element)
+        for l in mine {
+            desk.launch(l, store); desk.launch(l, store)           // (two taps: one start)
+            await drawn([l], 300)
+            guard let w = window(l), !desk.opening.contains(l.port ?? 0) else {
+                say("  " + Headless.plain(store.service(l.id)?.tail(1200) ?? "no terminal").replacingOccurrences(of: "\n", with: "\n  "))
+                desk.showTerminal(l.id); try? await Task.sleep(for: .seconds(1)); say("look \(l.short)-failed"); try? await Task.sleep(for: .seconds(4))
+                for w in desk.windows { desk.close(w.id, force: true) }
+                continue
+            }
+            check(store.services.filter { $0.service == l.id }.count == 1, "\(l.name): two taps, one start")
+            try? await Task.sleep(for: .seconds(4)); say("look \(l.short)-1"); try? await Task.sleep(for: .seconds(3))
+            let k = desk.keyboard(w)
+            k.toggle(); try? await Task.sleep(for: .seconds(2)); k.insertText("12"); try? await Task.sleep(for: .seconds(3))
+            say("look \(l.short)-2-keyboard"); try? await Task.sleep(for: .seconds(3))
+            k.toggle(); try? await Task.sleep(for: .seconds(4))
+            let js = "(function(){var c=document.querySelector('#noVNC_container canvas'),b=document.getElementById('noVNC_container').getBoundingClientRect();return Math.abs(c.width-b.width)<3&&Math.abs(c.height-b.height)<3&&scrollY===0})()"
+            check((try? await desk.page(w).web.evaluateJavaScript(js)) as? Bool == true, "\(l.name): fills its window after the keyboard")
+            say("look \(l.short)-3-after"); try? await Task.sleep(for: .seconds(3))
+            desk.close(w.id)
+            if let s = await until(12, { window(l) == nil }) { say("PASS \(l.name): closed by itself after \(Int(s)) s") }
+            else { say("ASKS \(l.name): still open after 12 s"); say("look \(l.short)-4-asks"); try? await Task.sleep(for: .seconds(3)); desk.close(w.id, force: true) }
+            check(await until(10) { !Ports.shared.list.contains { $0.port == l.port } } != nil && store.service(l.id) == nil, "\(l.name): nothing of it runs any more, \(Diagnostics.footprintMB()) MB")
+            desk.launch(l, store); await drawn([l], 120)           // (again)
+            for w in desk.windows where Desktop.linuxApp(w.kind) != nil { desk.close(w.id, force: true) }
+            _ = await until(10) { !Ports.shared.list.contains { $0.port == l.port } }
+        }
+        if let l = mine.last {
+            let others = mine.dropLast().filter(\.linuxAppInstalled)
+            l.remove(store)
+            let s = await until(60) { !l.linuxAppInstalled && LinuxAppStore.shared.removing.isEmpty }
+            check(s != nil && others.allSatisfy(\.linuxAppInstalled), "\(l.name) taken away in \(Int(s ?? -1)) s, the others stay")
+            if let o = others.first {
+                desk.launch(o, store); await drawn([o], 120)
+                check(step(o) == "starting", "\(o.name) still opens, nothing missing")
+                if let w = window(o) { desk.close(w.id, force: true) }
+            }
+            let audit = (try? await Headless.run("dpkg --audit | head -20; apt-get check 2>&1 | tail -3", root: nil, seconds: 100)) ?? "no answer"
+            check(!audit.contains("E:") && !audit.contains("Unmet"), "apt finds nothing wrong: \(audit.suffix(300))")
+            desk.launch(l, store); await drawn([l], 300)
+        }
+    }
+
     static func run(_ store: Store) {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let file = docs.appendingPathComponent("keytest.txt")
@@ -44,10 +129,11 @@ import WebKit
         func app(_ id: String) -> Launcher { Launcher.linuxApps.first { $0.id == "x-" + id }! }
         func window(_ l: Launcher) -> Desktop.Window? { desk.windows.first { if case .page(let u) = $0.kind { return u.port == l.port }; return false } }
         func step(_ l: Launcher) -> String {
-            guard let r = Distro.preferred?.root, let p = l.port else { return "?" }
+            guard let p = l.port else { return "?" }
+            let r = Distro.debian.root
             return ((try? String(contentsOf: LinuxAppPage.step(p, r), encoding: .utf8)) ?? "none").trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        func drawn(_ ls: [Launcher], _ secs: Int) async {
+        @MainActor func drawn(_ ls: [Launcher], _ secs: Int) async {
             let t = Date()
             for l in ls {
                 while Date().timeIntervalSince(t) < Double(secs) {
@@ -66,12 +152,17 @@ import WebKit
                 say("look two"); try? await Task.sleep(for: .seconds(5))
                 say("done"); return
             }
+            if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-tour"), i + 1 < ProcessInfo.processInfo.arguments.count {
+                let part = Int(ProcessInfo.processInfo.arguments[i + 1]) ?? 0
+                await tour(part, store, say, drawn, step)
+                say("done"); return
+            }
             let d = app("dillo")
             desk.launch(d, store)
             await drawn([d], 150)
             guard let w = window(d) else { say("done"); return }
             let web = desk.page(w).web
-            func measure(_ tag: String) async {
+            @MainActor func measure(_ tag: String) async {
                 let js = "(function(){var c=document.querySelector('#noVNC_container canvas'),b=document.getElementById('noVNC_container').getBoundingClientRect(),r=c.getBoundingClientRect();return 'canvas '+c.width+'x'+c.height+' at '+r.left+','+r.top+' shown '+r.width+'x'+r.height+' container '+b.width+'x'+b.height+' inner '+innerWidth+'x'+innerHeight+' scroll '+scrollX+','+scrollY;})()"
                 let m = (try? await web.evaluateJavaScript(js)) as? String ?? "no answer"
                 let v = web.scrollView
