@@ -21,6 +21,12 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+      - name: Explore (display sizes, Codex's app-server)
+        if: contains(inputs.parts, 'explore')
+        run: python3 tools/explore-gui.py explore 2>&1 | tee explore.txt
+      - if: contains(inputs.parts, 'explore')
+        uses: actions/upload-artifact@v4
+        with: { name: explore, path: "explore*" }
       - uses: actions/cache/restore@v4
         id: root
         with:
