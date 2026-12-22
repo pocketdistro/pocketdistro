@@ -124,7 +124,6 @@ final class KeyBar: UIInputView {
         }])
         paste.translatesAutoresizingMaskIntoConstraints = false
         addSubview(paste)
-        if session.view.selectionActive { setCopy(true) }
         NSLayoutConstraint.activate([
             paste.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             paste.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),

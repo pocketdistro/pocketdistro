@@ -7729,6 +7729,13 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "Pocket Distro Pro" } }
       }
     },
+    "Rate Pocket Distro on the App Store": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pocket Distro'yu App Store'da puanla" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在 App Store 为 Pocket Distro 评分" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在 App Store 為 Pocket Distro 評分" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

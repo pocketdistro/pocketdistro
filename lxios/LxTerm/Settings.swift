@@ -209,6 +209,9 @@ struct SettingsView: View {
                     Link(destination: URL(string: "https://apps.apple.com/developer/id6820301575")!) {
                         Label("Enjoying Pocket Distro? See my other apps", systemImage: "app.badge.checkmark")
                     }
+                    Link(destination: URL(string: "https://apps.apple.com/app/id6838355342?action=write-review")!) {
+                        Label("Rate Pocket Distro on the App Store", systemImage: "star")
+                    }
                     Link("Source code (GPL-3.0)", destination: URL(string: "https://github.com/pocketdistro/pocketdistro")!)
                     NavigationLink("Package sources") { PackageSourcesView() }
                     Link("Privacy", destination: URL(string: "https://github.com/pocketdistro/pocketdistro/blob/main/PRIVACY.md")!)

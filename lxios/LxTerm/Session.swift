@@ -87,6 +87,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if let bar = terminal.inputAccessoryView as? KeyBar, bar.layout == layout { keyBar = bar; return }
         let bar = KeyBar(session: self, layout: layout)
         keyBar = bar
+        if terminal.selectionActive { bar.setCopy(true) }          // (never through `view` in here: it is still being made)
         terminal.inputAccessoryView = bar
         if terminal.isFirstResponder { terminal.reloadInputViews() }
     }
