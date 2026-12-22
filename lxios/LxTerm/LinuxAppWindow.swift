@@ -26,10 +26,29 @@ struct LinuxAppPage: View {
 
     var body: some View {
         GeometryReader { g in
+            // The keyboard covers the lower part of the program and the program moves up as far as
+            // the last tap needs (its display keeps its size: a new one at each keyboard made
+            // the program draw itself again, black for seconds, and some never grew back).
+            let up = full.width == g.size.width && full.height > g.size.height && keyboard.isFirstResponder
+            let size = up ? full : g.size
             DesktopWeb(model: model, retry: true)
-                .onAppear { hold(); fit(g.size) }
-                .onChange(of: g.size) { _, s in fit(s) }
-                .onChange(of: model.loading) { _, l in if !l { fit(g.size) } }
+                .frame(width: size.width, height: size.height)
+                .offset(y: up ? -shift(g.size.height) : 0)
+                .frame(width: g.size.width, height: g.size.height, alignment: .top)
+                .clipped()
+                .animation(.easeOut(duration: 0.2), value: tapped)
+                .onAppear { hold(); full = g.size; fit(g.size) }
+                .onChange(of: g.size) { _, s in
+                    if keyboard.isFirstResponder, s.width == full.width, s.height < full.height { return }
+                    if s != full { full = s; fit(s) }
+                }
+                .onChange(of: model.loading) { _, l in if !l { fit(full) } }
+                .task(id: up) {
+                    while up && !Task.isCancelled {
+                        if let y = (try? await model.web.evaluateJavaScript("window.pocketTap||0")) as? Double, y != tapped { tapped = y }
+                        try? await Task.sleep(for: .milliseconds(400))
+                    }
+                }
         }
         .overlay { if !drawn { starting } }
         .overlay(alignment: .topTrailing) {
@@ -55,6 +74,13 @@ struct LinuxAppPage: View {
     }
 
     @State private var slow = false
+    @State private var full = CGSize.zero                          // (the window without the keyboard)
+    @State private var tapped = 0.0                                // (where, 0 top … 1 bottom)
+
+    /// So far up that the last tap is in the middle of what the keyboard leaves.
+    private func shift(_ visible: CGFloat) -> CGFloat {
+        min(max(0, full.height * tapped - visible * 0.5), full.height - visible)
+    }
 
     /// Asked to close and still there: it saves, or asks about unsaved work.
     private var ending: some View {
@@ -153,6 +179,9 @@ struct LinuxAppPage: View {
         guard size.width > 50, size.height > 50 else { return }
         let need = app?.smallest ?? CGSize(width: 390, height: 300)
         let s = max(0.5, min(1, size.width / need.width, size.height / need.height))
+        if let p = app?.port {                                     // (pocket-x starts the display with this size: none to change while the program starts)
+            try? Data("\(Int(size.width / s))x\(Int(size.height / s))".utf8).write(to: Self.step(p, Distro.debian.root).deletingPathExtension().appendingPathExtension("size"))
+        }
         model.web.evaluateJavaScript("window.pocketScale&&pocketScale(\(s))", completionHandler: nil)
         settling?.cancel()
         settling = Task { @MainActor in                            // (the keyboard's animation, then the program's own drawing)
@@ -227,6 +256,7 @@ struct LinuxAppPage: View {
     window.pocketScale=function(k){var v=document.querySelector('meta[name=viewport]');
       if(!v){v=document.createElement('meta');v.name='viewport';document.head.appendChild(v);}
       var c='width=device-width, initial-scale='+k+', minimum-scale='+k+', maximum-scale='+k+', user-scalable=no';if(v.content!==c)v.content=c;};
+    document.addEventListener('pointerdown',function(e){window.pocketTap=e.clientY/Math.max(1,window.innerHeight);},true);
     function canvas(){return document.querySelector('#noVNC_container canvas');}
     window.pocketFit=function(){window.scrollTo(0,0);var c=canvas(),b=document.getElementById('noVNC_container');if(!c||!b)return;
       var r=b.getBoundingClientRect();if(Math.abs(c.width-Math.floor(r.width))<2&&Math.abs(c.height-Math.floor(r.height))<2)return;

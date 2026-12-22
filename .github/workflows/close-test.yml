@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: ["mousepad,geany,mousepad,librecad", "writer,wxmaxima", "qalculate,filezilla,thonny", "close", "0"] }
+      matrix: { part: ["mousepad,geany,librecad,gimp", "wxmaxima,sqlitebrowser,dia", "qalculate,filezilla,thonny", "writer,ghex,gnumeric", "meld,pcmanfm,abiword,dillo,mines"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -85,7 +85,10 @@ jobs:
             xcrun simctl launch "$UDID" com.heyobi.lxterm -desktop -emptydesk -keytest $a
             seen=0; end=$(($(date +%s) + 2000))
             while [ $(date +%s) -lt $end ]; do
-              sleep 1; n=$(grep -c '^look' "$D/Documents/keytest.txt" 2>/dev/null || true)
+              sleep 1; b=$(stat -f %m "$D/Documents/beat.txt" 2>/dev/null || echo 0); now=$(date +%s)
+              if [ $b -gt 0 ] && [ $((now - b)) -gt 12 ] && [ $((now - ${last:-0})) -gt 40 ]; then
+                last=$now; echo "STALL since $((now - b)) s at $(date -u +%T)" | tee -a shots/stalls.txt; uptime; sample LxTerm 2 -file "shots/stall-$now.txt" > /dev/null 2>&1; fi
+              n=$(grep -c '^look' "$D/Documents/keytest.txt" 2>/dev/null || true)
               if [ "${n:-0}" -gt $seen ]; then seen=$n; l=$(grep '^look' "$D/Documents/keytest.txt" | tail -n 1 | cut -c6-); xcrun simctl io "$UDID" screenshot "shots/$t-$l.png" > /dev/null 2>&1; case "$l" in *failed) sample LxTerm 2 -file "shots/$t-$l-stacks.txt" > /dev/null 2>&1 || true ;; esac; echo $n > "$D/Documents/shots.txt"; fi
               grep -q '^done' "$D/Documents/keytest.txt" 2>/dev/null && break
               xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q com.heyobi.lxterm || { echo "the app is gone"; break; }

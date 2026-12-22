@@ -40,6 +40,10 @@ import WebKit
     private static func tour(_ what: String, _ store: Store, _ say: (String) -> Void, _ drawn: @MainActor ([Launcher], Int) async -> Void, _ step: (Launcher) -> String) async {
         let desk = Desktop.shared
         let part = Int(what)
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        Task { @MainActor in                                       // (CI looks at what holds the main thread when this stops)
+            while !Task.isCancelled { try? Data("\(Date())".utf8).write(to: docs.appendingPathComponent("beat.txt")); try? await Task.sleep(for: .seconds(1)) }
+        }
         let ack = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("shots.txt")
         var looks = 0
         @MainActor func look(_ name: String) async {               // (CI answers with how many pictures it has taken)
@@ -112,7 +116,7 @@ import WebKit
             let js = "(function(){var c=document.querySelector('#noVNC_container canvas'),b=document.getElementById('noVNC_container').getBoundingClientRect();return Math.abs(c.width-b.width)<3&&Math.abs(c.height-b.height)<3&&scrollY===0})()"
             check((try? await desk.page(w).web.evaluateJavaScript(js)) as? Bool == true, "\(l.name): fills its window after the keyboard")
             let low = "(function(){var c=document.querySelector('#noVNC_container canvas'),t=document.createElement('canvas');t.width=20;t.height=1;var x=t.getContext('2d');x.drawImage(c,0,c.height*0.9,c.width,4,0,0,20,1);var d=x.getImageData(0,0,20,1).data,n=0;for(var i=0;i<80;i+=4)if(d[i]+d[i+1]+d[i+2]>60)n++;return n>8})()"
-            let t = Date(); var full = false
+            let t = Date(); var full = false; say("  \(Date())")
             while !full, Date().timeIntervalSince(t) < 20 { full = (try? await desk.page(w).web.evaluateJavaScript(low)) as? Bool == true; try? await Task.sleep(for: .milliseconds(400)) }
             say("  \(l.name) is as tall as its window again \(full ? "after \(Int(Date().timeIntervalSince(t)) + 4) s" : "NOT")")
             await look("\(l.short)-3-after")

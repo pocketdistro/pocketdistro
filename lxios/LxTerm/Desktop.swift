@@ -438,6 +438,7 @@ final class Desktop: ObservableObject {
             opening.insert(port)
             try? FileManager.default.removeItem(at: LinuxAppPage.step(port, d.root))
             if l.linuxAppInstalled { LinuxAppStore.repair(l.short, d.root) }
+            if l.short == "gimp" { LinuxAppStore.prepareGimp(d.root) }
         }
         store.startService(l.id, l.command, in: d)
         open(.page(url))                                           // (at once: it says that the program is starting)

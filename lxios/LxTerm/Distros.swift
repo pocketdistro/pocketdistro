@@ -235,7 +235,8 @@ struct Distro: Identifiable, Hashable {
                 exec "$@"
             fi
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
-            Xtigervnc :$n -geometry 1024x768 -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
+            size=$(cat /tmp/pocket-x-$n.size 2> /dev/null)   # (the window's)
+            Xtigervnc :$n -geometry ${size:-1024x768} -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
             x=$!
             i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
             export DISPLAY=:$n NO_AT_BRIDGE=1

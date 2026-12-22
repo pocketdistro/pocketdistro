@@ -99,6 +99,17 @@ import UIKit
         for part in ["x-base", id] { try? mergeStatus(root, part, missingOnly: true) }
     }
 
+    /// GIMP asks its 150 plug-ins one by one what they do when it starts for the first time: minutes
+    /// here. Their answers come with the app (tools/gimp-pluginrc.sh; GIMP itself asks again
+    /// those whose file is another one), and its welcome, wider than a phone, stays away.
+    static func prepareGimp(_ root: URL) {
+        let fm = FileManager.default, dir = root.appendingPathComponent("root/.config/GIMP/3.0", isDirectory: true)
+        let list = dir.appendingPathComponent("pluginrc"), rc = dir.appendingPathComponent("gimprc")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: list.path), let ours = Bundle.main.url(forResource: "gimp-pluginrc", withExtension: "txt") { try? fm.copyItem(at: ours, to: list) }
+        if !fm.fileExists(atPath: rc.path) { try? Data("(config-version \"3.0.4\")\n(show-welcome-dialog no)\n".utf8).write(to: rc) }
+    }
+
     // MARK: taking one away
 
     @Published private(set) var removing = Set<String>()
