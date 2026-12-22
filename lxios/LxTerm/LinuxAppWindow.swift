@@ -274,10 +274,13 @@ struct LinuxAppPage: View {
     """
 }
 
-/// A wait that needs none of Swift's shared threads: those can all be taken (WebKit's Screen Time
-/// check holds one for each new page until it is answered), and then Task.sleep does not wake up
-/// (CI, 2026-12-22: "Opening…" stayed for minutes over a program that was there).
+/// Waits. On a busy device iOS gives an app's shared threads no turn for up to minutes, and a task
+/// that waits (Task.sleep, any continuation) needs one to go on; the main thread's own timers and
+/// blocks are not held up (measured in CI, 2026-12-22). So what a person waits for uses `after`.
 enum Pause {
+    @MainActor static func after(_ seconds: Double, _ f: @escaping @MainActor () -> Void) {
+        RunLoop.main.add(Timer(timeInterval: seconds, repeats: false) { _ in MainActor.assumeIsolated { f() } }, forMode: .common)
+    }
     @MainActor static func main(_ seconds: Double) async {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             // (the main run loop's own timer: asyncAfter needs a thread of libdispatch's to fire, late on a busy device)
