@@ -42,7 +42,35 @@ import WebKit
         let part = Int(what)
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         var ticks = 0
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in ticks += 1 }
+        // Each way to go on, asked every second while its last one was answered: which ones stand still in a stall?
+        var asked: [String: Date] = [:], told = Set<String>(), opening = Set<Int>()
+        func back(_ n: String) {
+            if let d = asked.removeValue(forKey: n), told.remove(n) != nil { say(String(format: "  LATE: %@ after %.0f s", n, Date().timeIntervalSince(d))) }
+        }
+        func probe(_ n: String, _ go: () -> Void) {
+            if let d = asked[n] {
+                if Date().timeIntervalSince(d) > 8, told.insert(n).inserted { say("  STUCK: \(n)") }
+            } else { asked[n] = Date(); go() }
+        }
+        RunLoop.main.add(Timer(timeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                ticks += 1
+                if desk.opening != opening { opening = desk.opening; say("  \(Date()) opening now: \(opening.sorted())") }
+                probe("run loop block") { RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { back("run loop block") } } }
+                probe("main queue") { DispatchQueue.main.async { back("main queue") } }
+                probe("main actor task") { Task { @MainActor in back("main actor task") } }
+                probe("unsafe continuation") { Task { @MainActor in
+                    await withUnsafeContinuation { (c: UnsafeContinuation<Void, Never>) in RunLoop.main.perform(inModes: [.common]) { c.resume() } }
+                    back("unsafe continuation")
+                } }
+                for (n, q) in [("global queue, initiated", DispatchQoS.QoSClass.userInitiated), ("global queue, utility", .utility)] {
+                    probe(n) { DispatchQueue.global(qos: q).async { RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { back(n) } } } }
+                }
+                for (n, q) in [("detached task, initiated", TaskPriority.userInitiated), ("detached task, utility", .utility)] {
+                    probe(n) { Task.detached(priority: q) { RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { back(n) } } } }
+                }
+            }
+        }, forMode: .common)
         Task { @MainActor in                                       // (CI looks at what holds the main thread when this stops)
             while !Task.isCancelled {
                 do { try Data("\(Date())".utf8).write(to: docs.appendingPathComponent("beat.txt")) } catch { say("  LATE: beat.txt: \(error)") }

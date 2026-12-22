@@ -20,6 +20,7 @@ struct LinuxAppPage: View {
     @State private var late = false
     @State private var began = Date()
     @State private var settling: Task<Void, Never>?
+    @State private var watcher: Timer?
     @EnvironmentObject private var store: Store
     @ObservedObject private var ports = Ports.shared
     @AppStorage("linuxKeyboardHint") private var hintShown = false
@@ -70,7 +71,9 @@ struct LinuxAppPage: View {
             withAnimation { slow = true }
             await Pause.main(25); if !Task.isCancelled { stay() }
         }
-        .task(id: tries) { await watch() }
+        .onAppear(perform: watch)
+        .onChange(of: tries) { watch() }
+        .onDisappear { watcher?.invalidate() }
     }
 
     @State private var slow = false
@@ -212,26 +215,37 @@ struct LinuxAppPage: View {
     /// Seconds a small picture must stay to be a window (GIMP and Writer show a splash for long).
     private var splash: Int { ["x-gimp", "x-writer"].contains(app?.id) ? 60 : 8 }
 
-    /// Until something other than the empty (black) display is there.
-    private func watch() async {
+    /// Until something other than the empty (black) display is there. A plain timer and
+    /// WebKit's own answer, no Swift task: on a busy device a task went on minutes late, and
+    /// "Opening…" stayed over a program that was there (CI, 2026-12-22).
+    private func watch() {
+        watcher?.invalidate()
+        guard !drawn else { return }
         began = Date()
         let cold = !ports.list.contains { $0.port == app?.port }   // (not one that runs already: that takes no time)
-        while !drawn && !Task.isCancelled {
-            if (try? await model.web.evaluateJavaScript("!!(window.pocketDrawn&&pocketDrawn(\(splash)))")) as? Bool == true { 
-                if cold { OpeningTimes.learn(app?.id, Date().timeIntervalSince(began)) }
-                withAnimation { drawn = true }
-                opened()
-                return
-            }
-            if let p = app?.port {
-                let root = Distro.debian.root
-                step = ((try? String(contentsOf: Self.step(p, root), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            if let app, let s = store.service(app.id), s.exited, !stopped { step = "ended" }   // (ended without a word)
-            if stopped { return }
-            if Date().timeIntervalSince(began) > 90 { late = true }
-            await Pause.main(0.7)
+        let start = began
+        look(start, cold)
+        let t = Timer(timeInterval: 0.7, repeats: true) { t in
+            MainActor.assumeIsolated { if drawn || stopped { t.invalidate() } else { look(start, cold) } }
         }
+        RunLoop.main.add(t, forMode: .common)
+        watcher = t
+    }
+
+    private func look(_ start: Date, _ cold: Bool) {
+        model.web.evaluateJavaScript("!!(window.pocketDrawn&&pocketDrawn(\(splash)))") { r, _ in
+            guard r as? Bool == true, !drawn, began == start else { return }
+            watcher?.invalidate()
+            if cold { OpeningTimes.learn(app?.id, Date().timeIntervalSince(start)) }
+            withAnimation { drawn = true }
+            opened()
+        }
+        if let p = app?.port {
+            let now = ((try? String(contentsOf: Self.step(p, Distro.debian.root), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if now != step { step = now }
+        }
+        if let app, let s = store.service(app.id), s.exited, !stopped { step = "ended" }   // (ended without a word)
+        if !late, Date().timeIntervalSince(start) > 90 { late = true }
     }
 
     /// Added to noVNC's page: its side handle hidden (the title bar has the keyboard), its
