@@ -79,6 +79,8 @@ jobs:
       - name: Linux apps on the desktop
         if: matrix.part != 'close'
         run: |
+          # (a simulator that has just started keeps the Mac busy for minutes: load 550 seen, the app was killed)
+          for i in $(seq 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
           bad=0; runs="tour"; [ "${{ matrix.part }}" = keys ] && runs="two after"
           for t in $runs; do
             a=""; [ $t = two ] && a="-two"; [ $t = tour ] && a="-tour ${{ matrix.part }}"
@@ -92,7 +94,7 @@ jobs:
               n=$(grep -c '^look' "$D/Documents/keytest.txt" 2>/dev/null || true)
               if [ "${n:-0}" -gt $seen ]; then seen=$n; l=$(grep '^look' "$D/Documents/keytest.txt" | tail -n 1 | cut -c6-); xcrun simctl io "$UDID" screenshot "shots/$t-$l.png" > /dev/null 2>&1; case "$l" in *failed) sample LxTerm 2 -file "shots/$t-$l-stacks.txt" > /dev/null 2>&1 || true ;; esac; echo $n > "$D/Documents/shots.txt"; fi
               grep -q '^done' "$D/Documents/keytest.txt" 2>/dev/null && break
-              xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q com.heyobi.lxterm || { echo "the app is gone"; break; }
+              xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q com.heyobi.lxterm && miss=0 || { miss=$((${miss:-0} + 1)); [ $miss -ge 5 ] && { echo "the app is gone"; break; }; }
             done
             echo "== $t"; tee "shots/$t.txt" < "$D/Documents/keytest.txt"; grep -q '^done' "shots/$t.txt" || { xcrun simctl io "$UDID" screenshot "shots/$t-stuck.png"; bad=1; }
             grep -q '^FAIL' "shots/$t.txt" && bad=1
