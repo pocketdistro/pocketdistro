@@ -7575,6 +7575,34 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "保留我的" } }
       }
     },
+    "Try Free for %lld Days": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%lld Gün Ücretsiz Dene" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "免费试用 %lld 天" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "免費試用 %lld 天" } }
+      }
+    },
+    "Trial: %lld days left": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Deneme: %lld gün kaldı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "试用：还剩 %lld 天" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "試用：還剩 %lld 天" } }
+      }
+    },
+    "Everything in Pro for %lld days, free. Then the Desktop, VS Code and programs with windows lock unless you buy Pro once. Nothing is charged by itself, and your files stay.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%lld gün boyunca Pro'daki her şey ücretsiz. Sonra Masaüstü, VS Code ve pencereli programlar, Pro'yu bir kez satın almazsanız kilitlenir. Kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 天内免费使用 Pro 的全部功能。之后，除非一次性购买 Pro，否则桌面、VS Code 和带窗口的程序将被锁定。不会自动扣费，你的文件会保留。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 天內免費使用 Pro 的全部功能。之後，除非一次性購買 Pro，否則桌面、VS Code 和帶視窗的程式將被鎖定。不會自動扣款，你的檔案會保留。" } }
+      }
+    },
+    "Your free trial has ended. Your files and programs are still here: buy Pro once to go on.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ücretsiz denemeniz bitti. Dosyalarınız ve programlarınız duruyor: devam etmek için Pro'yu bir kez satın alın." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "免费试用已结束。你的文件和程序都还在：一次性购买 Pro 即可继续使用。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "免費試用已結束。你的檔案和程式都還在：一次性購買 Pro 即可繼續使用。" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

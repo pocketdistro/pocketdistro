@@ -465,6 +465,10 @@ final class ProgramManager: ObservableObject {
     let desktop = UserDefaults.standard.bool(forKey: "desktop") || ProcessInfo.processInfo.arguments.contains("-desktop")
     if desktop && Pro.shared.unlocked { Desktop.shared.launch(l, store); return }
     if l.windowed {
+        guard Pro.shared.unlocked else {                           // (installed in the trial, say)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NotificationCenter.default.post(name: .lxShowPro, object: nil) }   // (once the sheets are gone)
+            return
+        }
         UserDefaults.standard.set(true, forKey: "desktop")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { Desktop.shared.launch(l, store) }   // (once it knows its size)
     } else if let d = l.home { store.run(l.command, in: d) }
@@ -473,6 +477,7 @@ final class ProgramManager: ObservableObject {
 extension Notification.Name {
     /// The sheets over the main views go away: something opened behind them.
     static let lxCloseSheets = Notification.Name("lxCloseSheets")
+    static let lxShowPro = Notification.Name("lxShowPro")
 }
 
 /// Every program there is to get, in one list: the ones with windows (for the Desktop) and the
@@ -569,7 +574,7 @@ struct ProgramsView: View {
         } button: {
             if busy != nil { stop(busy) { apps.cancel(l.short) } }
             else if apps.removing.contains(l.short) { ProgressView() }
-            else if have { small("Open") { openProgram(l) } }
+            else if have { small("Open") { if pro.unlocked { openProgram(l) } else { showPro = true } } }
             else { small("Install") { if !pro.unlocked { showPro = true } else if apps.ready(l.short) { Task { _ = await apps.install(l.short) } } else { openProgram(l) } } }
         }
         .contextMenu { if have { Button("Remove", systemImage: "trash", role: .destructive) { remove(l) } } }

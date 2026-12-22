@@ -7,9 +7,17 @@ import SwiftUI
 final class Pro: ObservableObject {
     static let shared = Pro()
     static let productID = "com.heyobi.lxterm.pro"
+    /// The free trial: a purchase of its own that costs nothing (App Review guideline 3.1.1), so
+    /// the App Store remembers its date, also after the app was deleted.
+    static let trialID = "com.heyobi.lxterm.pro.trial3"
+    static let trialDays = 3
 
     @Published private(set) var owned = UserDefaults.standard.bool(forKey: "proOwned")
     @Published private(set) var product: Product?
+    @Published private(set) var trial: Product?
+    @Published private(set) var trialEnd = UserDefaults.standard.object(forKey: "proTrialEnd") as? Date
+    /// The trial counts for this launch. It ends with the next one: nobody is thrown out of open windows.
+    @Published private(set) var trialOn = (UserDefaults.standard.object(forKey: "proTrialEnd") as? Date ?? .distantPast) > Date()
     @Published private(set) var busy = false
     @Published var message: String?
     private var updates: Task<Void, Never>?
@@ -22,7 +30,17 @@ final class Pro: ObservableObject {
 
     /// Pro's things may be used: bought, or tried in a TestFlight build (or CI's screenshots).
     var unlocked: Bool {
-        owned || (Pro.testFlight && trying) || ProcessInfo.processInfo.arguments.contains("-desktop")
+        owned || trialOn || (Pro.testFlight && trying) || ProcessInfo.processInfo.arguments.contains("-desktop")
+    }
+
+    var trialEnded: Bool { !owned && !trialOn && trialEnd != nil }
+    var trialDaysLeft: Int { max(1, Int((max(0, trialEnd?.timeIntervalSinceNow ?? 0) / 86_400).rounded(.up))) }
+
+    /// Once after the trial: the Pro screen comes by itself, then never again.
+    func tellTrialEnded() -> Bool {
+        guard trialEnded, !unlocked, !UserDefaults.standard.bool(forKey: "proTrialEndTold") else { return false }
+        UserDefaults.standard.set(true, forKey: "proTrialEndTold")
+        return true
     }
 
     func start() {
@@ -36,7 +54,10 @@ final class Pro: ObservableObject {
     }
 
     func load() async {
-        if product == nil { product = try? await Product.products(for: [Pro.productID]).first }
+        if product == nil || trial == nil, let all = try? await Product.products(for: [Pro.productID, Pro.trialID]) {
+            product = all.first { $0.id == Pro.productID }
+            trial = all.first { $0.id == Pro.trialID }
+        }
         await refresh()
     }
 
@@ -44,7 +65,9 @@ final class Pro: ObservableObject {
     func refresh() async {
         var found = false
         for await r in Transaction.currentEntitlements {
-            if case .verified(let t) = r, t.productID == Pro.productID, t.revocationDate == nil { found = true }
+            guard case .verified(let t) = r, t.revocationDate == nil else { continue }
+            if t.productID == Pro.productID { found = true }
+            if t.productID == Pro.trialID { setTrial(from: t.originalPurchaseDate) }
         }
         set(found)
     }
@@ -54,9 +77,19 @@ final class Pro: ObservableObject {
         UserDefaults.standard.set(v, forKey: "proOwned")
     }
 
-    func buy() async {
-        if product == nil { await load() }
-        guard let p = product else {
+    func setTrial(from began: Date) {
+        let end = began.addingTimeInterval(Double(Pro.trialDays) * 86_400)
+        trialEnd = end
+        UserDefaults.standard.set(end, forKey: "proTrialEnd")
+        if end > Date() { trialOn = true }
+    }
+
+    func buy() async { await purchase(Pro.productID) }
+    func startTrial() async { await purchase(Pro.trialID) }
+
+    private func purchase(_ id: String) async {
+        if product == nil || trial == nil { await load() }
+        guard let p = id == Pro.trialID ? trial : product else {
             message = String(localized: "The App Store could not be reached. Try again in a moment.")
             return
         }
@@ -64,7 +97,10 @@ final class Pro: ObservableObject {
         do {
             switch try await p.purchase() {
             case .success(let v):
-                if case .verified(let t) = v { set(true); await t.finish() }
+                if case .verified(let t) = v {
+                    if t.productID == Pro.trialID { setTrial(from: t.originalPurchaseDate) } else { set(true) }
+                    await t.finish()
+                }
             case .pending:
                 message = String(localized: "The purchase is waiting for approval.")
             default: break
@@ -106,13 +142,25 @@ struct ProView: View {
                             Label("You own Pocket Distro Pro. Thank you!", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
                             Button("Open the Desktop") { dismiss(); onUnlocked() }.buttonStyle(.borderedProminent).controlSize(.large)
                         } else {
-                            Button {
-                                Task { await pro.buy(); if pro.owned { dismiss(); onUnlocked() } }
-                            } label: {
-                                Text(pro.product.map { String(localized: "Buy once · \($0.displayPrice)") } ?? String(localized: "Buy Pocket Distro Pro"))
-                                    .frame(maxWidth: 320)
+                            if pro.trialOn {
+                                Label("Trial: \(pro.trialDaysLeft) days left", systemImage: "clock").foregroundStyle(.secondary)
+                                Button("Open the Desktop") { dismiss(); onUnlocked() }.buttonStyle(.borderedProminent).controlSize(.large)
+                                buyButton.buttonStyle(.bordered)
+                            } else if pro.trial != nil && pro.trialEnd == nil {
+                                Button {
+                                    Task { await pro.startTrial(); if pro.unlocked { dismiss(); onUnlocked() } }
+                                } label: { Text("Try Free for \(Pro.trialDays) Days").frame(maxWidth: 320) }
+                                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(pro.busy)
+                                buyButton.buttonStyle(.bordered)
+                                Text("Everything in Pro for \(Pro.trialDays) days, free. Then the Desktop, VS Code and programs with windows lock unless you buy Pro once. Nothing is charged by itself, and your files stay.")
+                                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                            } else {
+                                if pro.trialEnded {
+                                    Text("Your free trial has ended. Your files and programs are still here: buy Pro once to go on.")
+                                        .font(.callout).multilineTextAlignment(.center).frame(maxWidth: 420)
+                                }
+                                buyButton.buttonStyle(.borderedProminent)
                             }
-                            .buttonStyle(.borderedProminent).controlSize(.large).disabled(pro.busy)
                             Button("Restore Purchase") { Task { await pro.restore(); if pro.owned { dismiss(); onUnlocked() } } }
                                 .disabled(pro.busy)
                             if Pro.testFlight {
@@ -143,6 +191,16 @@ struct ProView: View {
             }
             .task { await pro.load() }
         }
+    }
+
+    private var buyButton: some View {
+        Button {
+            Task { await pro.buy(); if pro.owned { dismiss(); onUnlocked() } }
+        } label: {
+            Text(pro.product.map { String(localized: "Buy once · \($0.displayPrice)") } ?? String(localized: "Buy Pocket Distro Pro"))
+                .frame(maxWidth: 320)
+        }
+        .controlSize(.large).disabled(pro.busy)
     }
 
     private func feature(_ icon: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {

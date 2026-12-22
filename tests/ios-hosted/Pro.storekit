@@ -1,0 +1,42 @@
+{
+  "identifier": "3F0A1C55",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "9.99",
+      "familyShareable": true,
+      "internalID": "6700000001",
+      "localizations": [
+        {
+          "description": "The Desktop and its programs",
+          "displayName": "Pocket Distro Pro",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.heyobi.lxterm.pro",
+      "referenceName": "Pocket Distro Pro",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0.00",
+      "familyShareable": false,
+      "internalID": "6700000002",
+      "localizations": [
+        {
+          "description": "Pro for 3 days",
+          "displayName": "3-day Trial",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.heyobi.lxterm.pro.trial3",
+      "referenceName": "3-day Trial",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {},
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

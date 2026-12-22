@@ -308,6 +308,8 @@ struct TabStrip: View {
         .frame(height: 48)
         .background(.bar)
         .sheet(isPresented: $showPro) { ProView { desktopOn = true }.font(nil) }
+        .onReceive(NotificationCenter.default.publisher(for: .lxShowPro)) { _ in showPro = true }
+        .onAppear { Pause.after(2) { if pro.tellTrialEnded() { showPro = true } } }
         .onAppear { if ProcessInfo.processInfo.arguments.contains("-pro") { showPro = true } }   // (CI's screenshot)
     }
 }

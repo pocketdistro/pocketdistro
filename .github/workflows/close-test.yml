@@ -121,7 +121,7 @@ jobs:
           ok=0
           xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -destination "id=$UDID" -derivedDataPath build/dd -resultBundlePath t.xcresult \
             -parallel-testing-enabled NO -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-            -only-testing:TerminalTests/ClipboardTests -only-testing:TerminalUITests/ClipboardUITests > test.log 2>&1 || ok=1
+            -only-testing:TerminalTests/ClipboardTests -only-testing:TerminalTests/ProTests -only-testing:TerminalUITests/ClipboardUITests > test.log 2>&1 || ok=1
           grep -E "error:|Test Case.*(passed|failed)" test.log | sort -u | head -n 60 | tee shots/tour.txt
           xcrun xcresulttool export attachments --path t.xcresult --output-path shots || true
           exit $ok
