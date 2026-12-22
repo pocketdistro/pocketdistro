@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: ["wxmaxima", "ghex", "geany"] }
+      matrix: { part: ["qalculate,filezilla", "writer,ghex"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
