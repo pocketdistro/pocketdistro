@@ -1,0 +1,14 @@
+name: Pool test
+on: { push: { branches: ['pool-test'] } }
+jobs:
+  pool:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          swiftc -version
+          for v in 5 6; do for o in -Onone -O; do
+            swiftc $o -swift-version $v tools/pool/main.swift -o pool 2> err.txt || { grep error: err.txt; continue; }
+            echo "== swift $v $o"; ./pool; done; done
+          echo "== free"; ./pool free
