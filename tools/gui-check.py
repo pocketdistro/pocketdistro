@@ -55,21 +55,26 @@ with sync_playwright() as pw:
           const black = d => { for (let i = 0; i < d.length; i += 4) if (d[i] + d[i+1] + d[i+2]) return false; return true; };
           let n = 0; while (n < h && black(x.getImageData(0, h - 1 - n, w, 1).data)) n++; let r = 0; while (r < w && black(x.getImageData(w - 1 - r, 0, 1, h).data)) r++;
           return [w, h, n, r]; }"""
-        nudge = "() => { const b = document.getElementById('noVNC_container'); b.style.height = (b.getBoundingClientRect().height - 8) + 'px'; setTimeout(() => { b.style.height = ''; }, 1500); }"
-        n = missed = healed = 0
-        for gap in (0, .3, .55, .7, .9, 1.2, 1.6, 2.5):
-            for _ in range(3):
-                for steps in ([(W, 700)], [(W + 12, 338), (W + 12, 383)]):
-                    for i, (w, h) in enumerate(steps):
-                        if i: time.sleep(gap)
-                        pg.set_viewport_size({"width": w, "height": h})
-                    time.sleep(7); r = pg.evaluate(fill); n += 1
-                    if r[2] > 2 or r[3] > 2 or r[1] != h:
-                        missed += 1; print(f"TURN {APP} gap {gap}: wanted {w}x{h}, display {r[0]}x{r[1]}, black below {r[2]}, right {r[3]}", flush=True)
-                        if missed == 1: pg.screenshot(path=f"gui-{APP}-turn.png")
-                        pg.evaluate(nudge); time.sleep(7); r = pg.evaluate(fill); ok = r[2] <= 2 and r[3] <= 2 and r[1] == h; healed += ok
-                        print(f"  after a nudge: {r} {'healed' if ok else 'STILL'}", flush=True)
-        print(f"TURNS {APP}: {n} changes, {missed} missed, {healed} healed by a nudge"); pg.set_viewport_size({"width": 402, "height": 700}); time.sleep(5)
+        WAY = os.environ["WAY"]
+        # hold: the page tells the display a new size only when it has been the same for 0.7 s
+        if WAY == "hold": pg.evaluate("""() => { const b = document.getElementById('noVNC_container'); let r = b.getBoundingClientRect(), t = 0;
+          window.addEventListener('resize', () => { if (!t) { b.style.width = r.width + 'px'; b.style.height = r.height + 'px'; b.style.flex = 'none'; }
+            clearTimeout(t); t = setTimeout(() => { t = 0; b.style.width = b.style.height = b.style.flex = ''; r = b.getBoundingClientRect(); }, 700); }, true); }""")
+        nudge = lambda px, ms: pg.evaluate("([px, ms]) => { const b = document.getElementById('noVNC_container'); b.style.height = (b.getBoundingClientRect().height - px) + 'px'; setTimeout(() => { b.style.height = ''; }, ms); }", [px, ms])
+        n = missed = healed = 0; pg.mouse.move(W // 2, 60)
+        for k in range(44):
+            gap = (0, .15, .3, .45)[k % 4]
+            pg.set_viewport_size({"width": W, "height": 700}); time.sleep(3.5)
+            pg.set_viewport_size({"width": W + 12, "height": 338}); time.sleep(gap); pg.set_viewport_size({"width": W + 12, "height": 383})
+            time.sleep(4.5); r = pg.evaluate(fill); n += 1
+            if r[2] > 2 or r[3] > 2 or r[1] != 383:
+                missed += 1; print(f"TURN gap {gap}: {r}", flush=True)
+                if WAY == "restart": run(["/usr/bin/jwm", "-restart"]).wait()
+                elif WAY == "nudge1": nudge(1, 1500)
+                elif WAY == "nudge4s": nudge(8, 4000)
+                time.sleep(8); r = pg.evaluate(fill); ok = r[2] <= 2 and r[3] <= 2 and r[1] == 383; healed += ok
+                print(f"  after {WAY}: {r} {'healed' if ok else 'STILL'}", flush=True)
+        print(f"TURNS {APP} {WAY}: {n} turns, {missed} missed, {healed} healed"); sys.exit(0)
     c0 = cpu(a) if a.poll() is None else 0
     pg.mouse.click(200, 350); time.sleep(1); pg.keyboard.type("12+34 hello", delay=60); time.sleep(4)
     pg.screenshot(path=f"gui-{APP}-2.png")
