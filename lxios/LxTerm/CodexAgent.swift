@@ -294,7 +294,7 @@ import UserNotifications
     /// Only a look at files (ls, cat, grep…), one plain command: allowed without asking, as Codex
     /// itself does on a computer. Anything a shell could make more of it is asked about.
     static func onlyLooks(_ command: String) -> Bool {
-        guard !command.isEmpty, !command.contains(where: { "<>;&|$`\n\r\\(){}".contains($0) }) else { return false }
+        guard !command.isEmpty, !command.contains(where: { $0.isNewline || "<>;&|$`\\(){}".contains($0) }) else { return false }
         return ["ls", "cat", "head", "tail", "wc", "pwd", "grep"].contains(String(command.split(separator: " ").first ?? ""))
     }
 
