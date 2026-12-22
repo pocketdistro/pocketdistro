@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: ["mousepad,geany,librecad,gimp", "wxmaxima,sqlitebrowser,dia", "qalculate,filezilla,thonny", "writer,ghex,gnumeric", "meld,pcmanfm,abiword,dillo,mines"] }
+      matrix: { part: ["mousepad,geany,librecad,gimp", "wxmaxima,sqlitebrowser,dia", "qalculate,filezilla,thonny", "writer,ghex,gnumeric", "meld,pcmanfm,abiword,mines"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

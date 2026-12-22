@@ -939,7 +939,12 @@ struct Launcher: Identifiable {
                         packages: packages, xprog: String(command.split(separator: " ").first ?? ""))
     }
 
-    static let linuxApps: [Launcher] = [
+    /// Left out of the app for now, everything of them stays (code, archive, speed tables): take the
+    /// name out here and it is back. Dillo: App Store guideline 2.5.6 wants WebKit in browsers.
+    static let hidden: Set<String> = ["dillo"]
+    static let linuxApps = allLinuxApps.filter { !hidden.contains($0.short) }
+
+    private static let allLinuxApps: [Launcher] = [
         linuxApp(0, "thonny", "Thonny", "graduationcap", "thonny", "thonny").needs(480, 400),
         linuxApp(1, "gnumeric", "Gnumeric", "tablecells", "gnumeric", "gnumeric").needs(500, 300),
         linuxApp(2, "abiword", "AbiWord", "doc.richtext", "abiword", "abiword").needs(526, 300),

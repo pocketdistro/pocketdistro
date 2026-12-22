@@ -32,7 +32,7 @@ import WebKit
 }
 
 /// CI (launch arguments -desktop -keytest): two Linux apps got and opened at once, then the
-/// keyboard opened and closed over Dillo. Documents/keytest.txt says what the page measures;
+/// keyboard opened and closed over Mousepad. Documents/keytest.txt says what the page measures;
 /// it waits at each "look" for CI's screenshot.
 @MainActor enum KeyTest {
     /// One in three of the Linux apps: got, opened, typed into, closed as a person closes it,
@@ -231,7 +231,7 @@ import WebKit
                 await tour(part, store, say, drawn, step)
                 say("done"); return
             }
-            let d = app("dillo")
+            let d = app("mousepad")
             desk.launch(d, store)
             await drawn([d], 150)
             guard let w = window(d) else { say("done"); return }
