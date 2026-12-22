@@ -3,7 +3,7 @@
 1. a Linux app's window when noVNC changes the display's size (JWM as pocket-x sets it up);
 2. Codex's app-server: its protocol's types, and a whole conversation with a stand-in for the API.
 usage: python3 tools/explore-gui.py OUTDIR display|codex"""
-import http.server, json, os, socket, struct, subprocess, sys, tarfile, threading, time, urllib.request
+import re, http.server, json, os, socket, struct, subprocess, sys, tarfile, threading, time, urllib.request
 OUT = os.path.abspath(sys.argv[1]); os.makedirs(OUT, exist_ok=True)
 WHAT = sys.argv[2]
 def sh(c, t=90, **k):
@@ -117,5 +117,44 @@ def codex():
     for l in open(f"{OUT}/codex-talk.txt"): print(l[:700].rstrip())
 
 
-{"display": display, "codex": codex}[WHAT]()
+def widths():
+    """Every Linux app on a phone's display (402x660), then a taller one: its window's place and
+    smallest size (WM_NORMAL_HINTS). An app wider than the display cannot be maximized by JWM."""
+    apps = {"thonny": "thonny", "gnumeric": "gnumeric", "abiword": "abiword", "writer": "libreoffice --writer", "gimp": "gimp",
+            "sqlitebrowser": "sqlitebrowser", "mousepad": "mousepad", "geany": "geany", "meld": "meld", "qalculate": "qalculate-gtk",
+            "wxmaxima": "wxmaxima", "librecad": "librecad", "filezilla": "filezilla", "dia": "dia", "ghex": "ghex",
+            "mines": "/usr/games/sgt-mines", "pcmanfm": "pcmanfm /root", "dillo": "dillo"}
+    pk = "thonny gnumeric abiword libreoffice-writer libreoffice-gtk3 gimp sqlitebrowser mousepad geany meld qalculate-gtk wxmaxima librecad filezilla dia ghex sgt-puzzles pcmanfm dillo"
+    print(sh(f"sudo apt-get update -qq; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends tigervnc-standalone-server x11-utils x11-xserver-utils jwm fonts-dejavu-core dbus-x11 imagemagick {pk} 2>&1 | tail -3", t=400).stdout, flush=True)
+    rc = "/tmp/jwmrc"
+    open(rc, "w").write('<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group><Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel></JWM>')
+    q = dict(shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for i, a in enumerate(apps):
+        subprocess.Popen(f"exec Xtigervnc :{20+i} -geometry 402x660 -depth 24 -SecurityTypes None -localhost yes -rfbport {5920+i}", **q)
+    time.sleep(3)
+    for i, (a, c) in enumerate(apps.items()):
+        e = dict(os.environ, DISPLAY=f":{20+i}", NO_AT_BRIDGE="1", HOME=f"/tmp/h-{a}")
+        os.makedirs(e["HOME"], exist_ok=True)
+        subprocess.Popen(f"exec jwm -f {rc}", env=e, **q)
+        subprocess.Popen(f"dbus-run-session -- {c}", env=e, **q)
+    time.sleep(45)
+    def look(tag):
+        for i, a in enumerate(apps):
+            d = f":{20+i}"
+            print(f"== {a} {tag}", flush=True)
+            for l in sh(f"xwininfo -display {d} -root -tree", t=10).stdout.splitlines():
+                m = re.match(r"\s+(0x[0-9a-f]+) (.*?)\s+(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", l)
+                if not m or int(m[3]) < 60 or int(m[4]) < 60: continue
+                h = sh(f"xprop -display {d} -id {m[1]} WM_NORMAL_HINTS WM_STATE", t=10).stdout
+                if "window state" not in h: continue
+                mn = re.search(r"minimum size: (\d+) by (\d+)", h)
+                print("  ", m[2][:60], f"{m[3]}x{m[4]}+{m[5]}+{m[6]}", "min", mn.groups() if mn else None, flush=True)
+            sh(f"import -display {d} -window root {OUT}/w-{a}-{tag}.png", t=15)
+    look("402x660")
+    for i in range(len(apps)): sh(f"xrandr -display :{20+i} --fb 402x780; xrandr -display :{20+i} -s 402x780", t=10)
+    time.sleep(6)
+    look("taller")
+
+
+{"widths": widths, "display": display, "codex": codex}[WHAT]()
 os._exit(0)
