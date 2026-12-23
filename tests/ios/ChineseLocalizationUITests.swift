@@ -11,8 +11,10 @@ final class ChineseLocalizationUITests: XCTestCase {
         ] {
             app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-cursorBlink", "NO"]
             app.launch()
+            XCTAssertTrue(app.buttons["更多"].waitForExistence(timeout: 90))
+            app.buttons["更多"].tap()
             let settings = app.buttons["gearshape"]
-            XCTAssertTrue(settings.waitForExistence(timeout: 90))
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
             XCTAssertEqual(settings.label, title)
             settings.tap()
             XCTAssertTrue(app.buttons[done].waitForExistence(timeout: 10))
