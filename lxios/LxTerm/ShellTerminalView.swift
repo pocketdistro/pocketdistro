@@ -44,6 +44,17 @@ final class ShellTerminalView: TerminalView {
         return CGSize(width: f.width / CGFloat(t.cols), height: f.height / CGFloat(t.rows))
     }
 
+    // MARK: a cleared screen
+
+    /// `clear` also empties the scrollback, and SwiftTerm goes on showing where that was: after a
+    /// long output the screen stayed empty until enough new lines had come. Brought back to the text.
+    func followClear() {
+        let t = getTerminal()
+        guard !t.synchronizedOutputActive, !isTracking, contentOffset.y > CGFloat(t.buffer.yDisp + 1) * cell.height else { return }
+        scrolled(source: t, yDisp: t.buffer.yDisp)
+        setNeedsDisplay()
+    }
+
     // MARK: the selection
 
     /// Its two ends in the scrollback, the first one first.
