@@ -43,9 +43,9 @@ with sync_playwright() as pw:
     if os.environ.get("WAY", "").startswith("trace"):
         import collections
         tf = open("/tmp/trace.txt", "w+")
-        a = subprocess.Popen([LX, "-t"] + ENV + [ROOT, "/bin/sh", "-c", "exec " + " ".join(CMD)], stdout=tf, stderr=tf, env=dict(os.environ, LXRUN_QUIET="1"))
+        a = subprocess.Popen([LX, "-t"] + ENV + [ROOT, "/bin/sh", "-c", "exec " + " ".join(CMD)], stdout=tf, stderr=tf, env=dict(os.environ, LXRUN_QUIET="1", AOI_TRACE_TIME="1"))
         time.sleep(25); pos = tf.seek(0, 2); time.sleep(5); end = tf.seek(0, 2)
-        a.send_signal(signal.SIGUSR2); time.sleep(1); pg.screenshot(path=f"gui-{APP}-1.png")
+        pg.screenshot(path=f"gui-{APP}-1.png")
         tf.seek(max(0, end - 60000)); tail = tf.read(200000)
         tf.seek(pos); part = tf.read(min(end - pos, 60000000))
         open("trace-tail.txt", "w").write(tail); open("trace-5s.txt", "w").write(part[:4000000])

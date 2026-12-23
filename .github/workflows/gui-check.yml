@@ -32,8 +32,7 @@ jobs:
           sudo tar -xzf rootfs-debian.tar.gz -C "$D"; for a in x-base ${{ matrix.app }}; do sudo tar -xzf la/$a.tar.gz -C "$D"; done
           sudo chroot "$D" /bin/sh -c 'ldconfig; glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null; true'; sudo chmod 1777 "$D/tmp"
           (sudo pip3 install --break-system-packages -q playwright && sudo python3 -m playwright install --with-deps chromium) > pw.log 2>&1 || tail -5 pw.log
-      - run: sudo TURNS="" WAY="${{ matrix.way }}" GUEST_ENV="GSK_RENDERER=cairo" NO_BLINK="${{ matrix.blink }}" timeout 1000 python3 tools/gui-check.py "$RUNNER_TEMP/deb" ./lxapp ${{ matrix.app }}
+      - run: sudo TURNS="" WAY="${{ matrix.way }}" GUEST_ENV="GSK_RENDERER=cairo" NO_BLINK="${{ matrix.blink }}" timeout 1000 python3 tools/gui-check.py "$RUNNER_TEMP/deb" ./lxapp ${{ matrix.app }}; mkdir -p out; sudo mv gui-*.png trace-*.txt out/ || true
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'gui-${{ matrix.app }}-${{ matrix.way }}', path: "gui-*.png
-trace-*.txt", if-no-files-found: ignore }
+        with: { name: 'gui-${{ matrix.app }}-${{ matrix.way }}', path: out, if-no-files-found: ignore }
