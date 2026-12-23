@@ -10,7 +10,8 @@ Pocket Distro does not collect, store or share any personal data.
 - **Purchases.** Pocket Distro Pro and its trial are App Store purchases: Apple handles the payment, and the app asks the App Store on your device whether you own them. We get no name, address or payment details.
 - **Servers you start** (for example `python3 -m http.server`) listen on your iPhone; the Servers list and the built-in browser only read which ports are open, on the device.
 - **Shortcuts and Siri.** Commands run from the Shortcuts app run on the device, like commands typed in a tab; their output goes only to the shortcut that ran them.
-- DNS servers are read from your iPhone's settings so programs in the terminal can look up names.
+- **Example tools.** The examples for Siri and the Shortcuts app and one saved command ask public services when you run them: wttr.in (weather) and ipinfo.io and ifconfig.me (your public address; the first two guess your place from it), api.frankfurter.app (exchange rates), api.dictionaryapi.dev (the word you look up) and hn.algolia.com (news). They are not run on their own.
+- **Names on the network (DNS).** The DNS servers are read from your iPhone's settings so programs in the terminal can look up names. Where the iPhone gives fewer than three, Cloudflare's 1.1.1.1 is added behind them, and with none at all also Google's 8.8.8.8; those then see the names being looked up.
 
 Questions: hello@pocketdistro.com, or open an issue at https://github.com/pocketdistro/pocketdistro/issues
 

@@ -71,13 +71,19 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         }
         let rel = parent.isEmpty ? itemTemplate.filename : parent + "/" + itemTemplate.filename
         let dest = root.appendingPathComponent(rel)
+        if let there = item(at: rel), !there.isDir || !(itemTemplate.contentType == .folder || itemTemplate.contentType == UTType.directory) {
+            // Something of that name is there already, perhaps made by Linux a moment ago: never
+            // replaced. iOS asking for what it may know already gets it; else it picks another name.
+            if options.contains(.mayAlreadyExist) || url == nil { completionHandler(there, [], false, nil) }
+            else { completionHandler(nil, [], false, NSError.fileProviderErrorForCollision(with: there)) }
+            return Progress()
+        }
         do {
             if itemTemplate.contentType == .folder || itemTemplate.contentType == UTType.directory {
                 try fm.createDirectory(at: dest, withIntermediateDirectories: true)
             } else if itemTemplate.contentType == .symbolicLink, let target = itemTemplate.symlinkTargetPath ?? nil {
                 try fm.createSymbolicLink(atPath: dest.path, withDestinationPath: target)
             } else {
-                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
                 if let url { try fm.copyItem(at: url, to: dest) } else { fm.createFile(atPath: dest.path, contents: nil) }
             }
             completionHandler(item(at: rel), [], false, nil)
@@ -103,6 +109,17 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             }
             if changedFields.contains(.contents), let newContents {
                 let dest = root.appendingPathComponent(rel)
+                // changed in Linux since iOS read it: that version is kept beside the new one
+                if let now = self.item(at: rel), !now.isDir, now.itemVersion.contentVersion != version.contentVersion,
+                   !fm.contentsEqual(atPath: dest.path, andPath: newContents.path) {
+                    let name = (item.filename as NSString).deletingPathExtension, ext = (item.filename as NSString).pathExtension
+                    var n = 1, copy: URL
+                    repeat {
+                        copy = dest.deletingLastPathComponent().appendingPathComponent(name + " (Linux\(n > 1 ? " \(n)" : ""))" + (ext.isEmpty ? "" : "." + ext))
+                        n += 1
+                    } while fm.fileExists(atPath: copy.path)
+                    try fm.copyItem(at: dest, to: copy)
+                }
                 _ = try fm.replaceItemAt(dest, withItemAt: newContents)
             }
             completionHandler(self.item(at: rel), [], false, nil)
@@ -169,8 +186,12 @@ final class Enumerator: NSObject, NSFileProviderEnumerator {
     func invalidate() {}
 
     /// Every item below `dir` (one level), or all of them for the working set.
+    private static let most = 20_000
+    /// Whether the last listing left folders out: what is missing in it is not gone then.
+    private var cut = false
     func listing() -> [FileItem] {
         var out: [FileItem] = []
+        cut = false
         func walk(_ rel: String, deep: Bool) {
             let u = rel.isEmpty ? ext.root : ext.root.appendingPathComponent(rel)
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: u.path) else { return }
@@ -178,7 +199,7 @@ final class Enumerator: NSObject, NSFileProviderEnumerator {
                 let r = rel.isEmpty ? n : rel + "/" + n
                 if let it = ext.item(at: r) {
                     out.append(it)
-                    if deep && it.isDir && out.count < 20000 { walk(r, deep: true) }
+                    if deep && it.isDir { if out.count < Enumerator.most { walk(r, deep: true) } else { cut = true } }
                 }
             }
         }
@@ -212,10 +233,10 @@ final class Enumerator: NSObject, NSFileProviderEnumerator {
         let now = snapshot(items)
         let before = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: stateFile))) ?? [:]
         let changed = items.filter { before[$0.rel] != now[$0.rel] }
-        let gone = before.keys.filter { now[$0] == nil }.map { NSFileProviderItemIdentifier($0) }
+        let gone = before.keys.filter { now[$0] == nil && (!cut || ext.item(at: $0) == nil) }.map { NSFileProviderItemIdentifier($0) }
         if !changed.isEmpty { observer.didUpdate(changed) }
         if !gone.isEmpty { observer.didDeleteItems(withIdentifiers: gone) }
-        try? JSONEncoder().encode(now).write(to: stateFile)
+        if now != before { try? JSONEncoder().encode(now).write(to: stateFile) }
         observer.finishEnumeratingChanges(upTo: Enumerator.anchor(), moreComing: false)
     }
 
