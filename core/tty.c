@@ -521,6 +521,15 @@ size_t aoi_tty_pending(struct aoi_tty *t)
     return r;
 }
 
+size_t aoi_tty_room(struct aoi_tty *t)
+{
+    size_t r;
+    pthread_mutex_lock(&t->mu);
+    r = t->nin + t->nedit < IN_MAX ? IN_MAX - t->nin - t->nedit : 0;
+    pthread_mutex_unlock(&t->mu);
+    return r;
+}
+
 void aoi_tty_flush(struct aoi_tty *t)
 {
     pthread_mutex_lock(&t->mu);

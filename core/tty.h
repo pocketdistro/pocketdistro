@@ -57,6 +57,7 @@ void aoi_tty_set(struct aoi_tty *t, const uint8_t *tio, size_t n, int flush);
 void aoi_tty_winsize(struct aoi_tty *t, uint16_t ws[4]);
 void aoi_tty_set_winsize(struct aoi_tty *t, const uint16_t ws[4]);
 size_t aoi_tty_pending(struct aoi_tty *t);
+size_t aoi_tty_room(struct aoi_tty *t);             /* bytes aoi_tty_input takes now without losing any */
 void aoi_tty_flush(struct aoi_tty *t);
 /* The foreground process group (TIOCGPGRP/TIOCSPGRP; ISIG signals go to it). */
 int aoi_tty_fg(struct aoi_tty *t);

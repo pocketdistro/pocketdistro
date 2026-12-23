@@ -122,6 +122,9 @@ enum Pacstrap {
         let script = """
         #!/bin/sh
         # Pocket Distro: the rest of Arch Linux ARM's setup, once (what pacstrap's hooks do).
+        # one tab does it; another opened meanwhile leaves it alone (the lock is cleared when the app starts)
+        mkdir /tmp/lxterm-setup.lock 2> /dev/null || { echo "Arch Linux ARM is being set up in another tab. Wait until that is done."; exit 0; }
+        trap 'rmdir /tmp/lxterm-setup.lock 2> /dev/null' EXIT
         echo "Setting up Arch Linux ARM, once: system users, certificates, pacman's keyring. This takes a few minutes."
         systemd-sysusers > /dev/null 2>&1
         update-ca-trust
@@ -175,7 +178,7 @@ enum Pacstrap {
         fm.createFile(atPath: dst.path, contents: nil)
         let input = try FileHandle(forReadingFrom: src), out = try FileHandle(forWritingTo: dst)
         defer { try? input.close(); try? out.close() }
-        let filter = try OutputFilter(.decompress, using: .lzma) { d in if let d { out.write(d) } }
+        let filter = try OutputFilter(.decompress, using: .lzma) { d in if let d { try out.write(contentsOf: d) } }
         while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty { try filter.write(chunk) }
         try filter.finalize()
     }

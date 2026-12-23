@@ -954,7 +954,8 @@ static int insn(struct jit *j, uint32_t w)
  * system calls (they may unmap code), exception-generating ones */
 static int region_ender(uint32_t w)
 {
-    return (w & 0xff000000u) == 0xd4000000u;                       /* svc, hvc, smc, brk, hlt, dcps */
+    return (w & 0xff000000u) == 0xd4000000u                        /* svc, hvc, smc, brk, hlt, dcps */
+        || (w & 0xffffffe0u) == 0xd50b7520u;                       /* ic ivau: the guest wrote code (cpu.c flushes) */
 }
 
 /* direct targets of a branch word (ends the block): returns how many, in t[] */

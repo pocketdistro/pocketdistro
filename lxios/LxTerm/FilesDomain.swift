@@ -1,5 +1,6 @@
 import FileProvider
 import Foundation
+import UIKit
 
 /// "Pocket Distro" in the Files app's Locations: the File Provider domain of lxios/LxTermFiles,
 /// added once at launch; while the app runs, the working set is signalled every few seconds
@@ -23,7 +24,10 @@ enum FilesDomain {
                 NSFileProviderManager.remove(old) { _ in add() }
             } else { add() }
         }
+        // (each time the extension looks through the whole folder: not too often while Linux is
+        // on screen, and once when the person leaves, perhaps for Files)
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in SharedFiles.changed() }
+        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in SharedFiles.changed() }
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in SharedFiles.changed() }
     }
 }
