@@ -643,6 +643,16 @@ static uint32_t owner(const struct aoi_proc *p, const char *g)
     return 0;
 }
 
+/* A bound AF_UNIX name is an empty file with this mode, one no program gives a file. Ordinary bits
+ * only: an iPhone refuses set-group-ID, the mark until 1.1.0 (140) - there a name was a plain file,
+ * LibreOffice did not clear away the one an ended app had left, and never opened again. */
+#define SOCK_MODE 0613
+static int is_sock(const struct stat *st)
+{
+    mode_t m = st->st_mode & 07777;
+    return S_ISREG(st->st_mode) && !st->st_size && (m == SOCK_MODE || m == 02600);
+}
+
 static void lx_stat(const struct stat *st, uint8_t *o, uint32_t uid)
 {
     uint64_t v;
@@ -652,8 +662,7 @@ static void lx_stat(const struct stat *st, uint8_t *o, uint32_t uid)
     v = (uint64_t)st->st_dev; memcpy(o + 0, &v, 8);
     v = (uint64_t)st->st_ino; memcpy(o + 8, &v, 8);
     w = (uint32_t)st->st_mode;
-    if (S_ISREG(st->st_mode) && (st->st_mode & 07777) == 02600 && !st->st_size)   /* a bound AF_UNIX name (bind): */
-        w = 0140755;                                               /* a socket, as Linux shows it (asyncio, test -S) */
+    if (is_sock(st)) w = 0140755;                                  /* a socket, as Linux shows it (asyncio, test -S) */
     memcpy(o + 16, &w, 4);
     w = (uint32_t)st->st_nlink; memcpy(o + 20, &w, 4);
     w = uid; memcpy(o + 24, &w, 4); memcpy(o + 28, &w, 4);     /* uid, gid: the process's (its files) */
@@ -2668,6 +2677,7 @@ static int meta_set(int fd, const char *h, mode_t mode, uint32_t uid, uint32_t g
     int need, had;
     if (fd >= 0 ? fstat(fd, &st) : lstat(h, &st)) return -1;
     if (S_ISLNK(st.st_mode)) return 0;                             /* (a symlink's mode and owner: not kept) */
+    if (is_sock(&st)) return 0;                                    /* (its mode is the mark) */
     mode &= 07777;
     host = mode | (S_ISDIR(st.st_mode) ? 0700 : 0600);
     need = host != mode || uid || gid;
@@ -5520,6 +5530,9 @@ static void put_unix_name(struct aoi_proc *p, uint64_t sa, uint64_t lenp, const 
 }
 
 /* bind, listen, accept(4), getsockname, getpeername on a Linux-mode AF_UNIX socket. */
+static time_t engine_began;                                        /* (when this app started) */
+__attribute__((constructor)) static void note_began(void) { engine_began = time(NULL); }
+
 static uint64_t lx_unix_op(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t nr, uint64_t a1, uint64_t a2, uint64_t a3)
 {
     char key[AOI_PATH], h[AOI_PATH];
@@ -5534,8 +5547,14 @@ static uint64_t lx_unix_op(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t n
         } else if ((rc = lx_unix_key(p, a1, a2, key))) return err(rc);
         if (key[0] == '/') {                                       /* the name in the file system, as Linux */
             to_host(p, key, h);
-            if ((fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) return errno == EEXIST ? err(98) : herr();
-            fchmod(fd, 02600);                                     /* (marks it: lx_stat shows a socket) */
+            if ((fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) {
+                struct stat st;
+                if (errno != EEXIST) return herr();
+                /* one that build 140 or an earlier one left on an iPhone, without the mark: its app is gone */
+                if (lstat(h, &st) || !S_ISREG(st.st_mode) || st.st_size || (st.st_mode & 07777) != 0600 || st.st_mtime >= engine_began ||
+                    unlink(h) || (fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) return err(98);
+            }
+            fchmod(fd, SOCK_MODE);                                 /* (marks it: lx_stat shows a socket) */
             close(fd);
         }
         snprintf(f->path, AOI_PATH, "socket:[unix %s", key);

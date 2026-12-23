@@ -18,6 +18,7 @@
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/uio.h>
+#include <sys/un.h>
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <sys/stat.h>
@@ -35,6 +36,35 @@ static int pty(int *m, int *s)
     if ((*m = posix_openpt(O_RDWR | O_NOCTTY)) < 0) return -1;
     if (grantpt(*m) || unlockpt(*m) || !(n = ptsname(*m)) || (*s = open(n, O_RDWR | O_NOCTTY)) < 0) { close(*m); return -1; }
     return 0;
+}
+
+/* A bound name is a socket for stat, also after a chmod; one left by build 140 on an iPhone (an
+ * empty plain file) gives way, anything else does not. The name stays for run_mount.sh. */
+static int bound(const char *path)
+{
+    struct sockaddr_un un = { .sun_family = AF_UNIX };
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0), rc;
+    snprintf(un.sun_path, sizeof un.sun_path, "%s", path);
+    rc = bind(fd, (struct sockaddr *)&un, sizeof un);
+    if (!rc) rc = listen(fd, 4);
+    if (rc) { close(fd); return -1; }
+    return fd;
+}
+static void names(void)
+{
+    struct timespec old[2] = { { 1000000000, 0 }, { 1000000000, 0 } };
+    struct stat st;
+    int fd, n;
+    unlink("/root/name"); fd = bound("/root/name");
+    ok("a bound name is a socket", fd >= 0 && !stat("/root/name", &st) && S_ISSOCK(st.st_mode));
+    ok("and stays one after a chmod", !chmod("/root/name", 0777) && !stat("/root/name", &st) && S_ISSOCK(st.st_mode));
+    ok("taken while it is there", bound("/root/name") < 0 && errno == EADDRINUSE);
+    close(open("/root/left", O_CREAT | O_TRUNC | O_WRONLY, 0600)); utimensat(AT_FDCWD, "/root/left", old, 0);
+    ok("one an earlier build left gives way", (n = bound("/root/left")) >= 0);
+    close(n); unlink("/root/left");
+    n = open("/root/left", O_CREAT | O_TRUNC | O_WRONLY, 0600); if (write(n, "x", 1) != 1) bad = 1; close(n); utimensat(AT_FDCWD, "/root/left", old, 0);
+    ok("a file with something in it does not", bound("/root/left") < 0 && errno == EADDRINUSE);
+    unlink("/root/left");
 }
 
 static int says(int m, int s, char c)
@@ -477,5 +507,7 @@ int main(void)
     third_review();
     fflush(stdout);
     spawned_session();
+    fflush(stdout);
+    names();
     return bad;
 }
