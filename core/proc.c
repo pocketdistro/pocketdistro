@@ -2915,6 +2915,7 @@ static uint64_t tty_write(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t bu
     uint64_t done = 0;
     int m = 0;
     struct aoi_tty *t = fd_tty(f, &m);
+    if (t && !m && n && aoi_tty_master_gone(t)) return err(L_EIO);
     while (done < n) {
         uint64_t k = n - done < sizeof b ? n - done : sizeof b, w;
         if (!get(p, buf + done, b, k)) return done ? done : err(L_EFAULT);
@@ -2929,7 +2930,6 @@ static uint64_t tty_write(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t bu
         done += w;
         if (w < k) break;                                          /* a guest master's buffer is full */
     }
-    if (!done && n && t && !m && aoi_tty_master_gone(t)) return err(L_EIO);
     if (!done && n) return f->nonblock ? err(L_EAGAIN) : block_and_retry(p, 2000000);
     return done;
 }

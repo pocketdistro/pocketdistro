@@ -76,7 +76,7 @@ struct DistrosView: View {
             }
         }
         .swipeActions {
-            if installed {
+            if installed, m.progress[d.id] == nil {
                 Button("Remove", role: .destructive) { confirmRemove = d }
                 Button("Reset") { confirmReset = d }.tint(.orange)
                 Button("Repair") { confirmRepair = d }.tint(.blue)

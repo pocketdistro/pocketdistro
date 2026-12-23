@@ -30,6 +30,8 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
     private var keys: [Int: [UInt8]] = [:]
     private var ctl = ""                                   // N id c r; S id c r; C id;
     private var saveWanted = false
+    private var whenSaved: [() -> Void] = []
+    private final class Once { var f: (() -> Void)?; init(_ f: @escaping () -> Void) { self.f = f }; func go() { let g = f; f = nil; g?() } }
     private var waiting: (task: WKURLSchemeTask, url: URL, id: Int)?
     private var waitID = 0
     private var stopped = Set<ObjectIdentifier>()
@@ -58,7 +60,6 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
     private func boot() {
         guard let f = first else { return }
         let fresh = UserDefaults.standard.bool(forKey: "webFresh")
-        UserDefaults.standard.removeObject(forKey: "webFresh")
         booted = true
         ctl = "S \(f.id) \(f.cols) \(f.rows);" + ctl
         web?.evaluateJavaScript("lxStart(\(fresh), \(f.id), \(WebEngine.debug))")
@@ -78,8 +79,14 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
     }
 
     /// The root goes to OPFS at the core's next turn (the app goes to the background).
-    func save() {
-        guard booted else { return }
+    /// `done` once it is written (or after 5 s): until then iOS is asked not to pause the app.
+    func save(_ done: (() -> Void)? = nil) {
+        guard booted else { done?(); return }
+        if let done {
+            let once = Once(done)
+            whenSaved.append { once.go() }
+            Pause.after(5) { once.go() }
+        }
         saveWanted = true
         answerWaiting()
     }
@@ -103,6 +110,9 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
         booted = false
         pageReady = false
         waiting = nil
+        for f in whenSaved { f() }
+        whenSaved = []
+        WebNet.shared.closeAll()                                   // (its servers' ports are free again)
         web?.removeFromSuperview()
         web = nil
         for s in all {
@@ -140,6 +150,11 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
         } else if msg["ready"] != nil {
             pageReady = true
             if first != nil && !booted { boot() }
+        } else if msg["started"] != nil {
+            UserDefaults.standard.removeObject(forKey: "webFresh")   // (only now: a start that failed is to erase it again)
+        } else if msg["saved"] != nil {
+            for f in whenSaved { f() }
+            whenSaved = []
         } else if let e = msg["error"] as? String {
             for s in sessions.values { s.webOutput(Data(("\r\n[engine] " + e.replacingOccurrences(of: "\n", with: "\r\n") + "\r\n").utf8)) }
         } else if msg["done"] != nil {
@@ -168,7 +183,7 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
         if path == "/native-root.tar" {                            // the native engine's root, to start from
             DispatchQueue.global(qos: .userInitiated).async {
                 let data = NativeRoot.tar()
-                DispatchQueue.main.async { self.reply(task, url, data) }
+                DispatchQueue.main.async { self.reply(task, url, data ?? Data(), code: data == nil ? 507 : 200) }
             }
             return
         }
@@ -188,11 +203,11 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
         if let w = waiting, w.task === task { waiting = nil }
     }
 
-    private func reply(_ task: WKURLSchemeTask, _ url: URL, _ data: Data, _ extra: [String: String] = [:]) {
+    private func reply(_ task: WKURLSchemeTask, _ url: URL, _ data: Data, _ extra: [String: String] = [:], code: Int = 200) {
         if stopped.remove(ObjectIdentifier(task)) != nil { return }
         var h = ["Content-Type": "application/octet-stream", "Content-Length": "\(data.count)", "Cache-Control": "no-store"]
         extra.forEach { h[$0] = $1 }
-        task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: h)!)
+        task.didReceive(HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: h)!)
         task.didReceive(data)
         task.didFinish()
     }
@@ -250,13 +265,18 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
         if !ctl.isEmpty { extra["X-Ctl"] = ctl; ctl = "" }
         if saveWanted { extra["X-Save"] = "1"; saveWanted = false }
         var data = Data()
-        for (id, k) in keys where !k.isEmpty {
+        var room = 60000, rest: [Int: [UInt8]] = [:]               // (the core takes 64 KB at a time: a long paste goes in pieces)
+        for (id, all) in keys where !all.isEmpty {
+            let k = Array(all.prefix(max(0, room)))
+            if k.count < all.count { rest[id] = Array(all[k.count...]) }
+            if k.isEmpty { continue }
+            room -= k.count + 8
             var h = [UInt8](repeating: 0, count: 8)
             for j in 0..<4 { h[j] = UInt8(truncatingIfNeeded: id >> (8 * j)); h[4 + j] = UInt8(truncatingIfNeeded: k.count >> (8 * j)) }
             data.append(contentsOf: h)
             data.append(contentsOf: k)
         }
-        keys.removeAll()
+        keys = rest
         reply(task, url, data, extra)
     }
 
@@ -275,14 +295,16 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
 /// the accelerated engine's first start begins from it, so what was installed before is
 /// there too. Written to Caches and handed over memory-mapped.
 enum NativeRoot {
-    static func tar() -> Data {
+    /// nil: there is no room for it.
+    static func tar() -> Data? {
         let root = Store.rootDir
         let out = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("native-root.tar")
         guard FileManager.default.fileExists(atPath: root.appendingPathComponent(".lxterm-ok").path) else { return Data() }
         FileManager.default.createFile(atPath: out.path, contents: nil)
         guard let h = try? FileHandle(forWritingTo: out) else { return Data() }
-        var buf = Data()
-        func flush(_ force: Bool) { if buf.count >= 1 << 20 || force { try? h.write(contentsOf: buf); buf.removeAll(keepingCapacity: true) } }
+        defer { try? FileManager.default.removeItem(at: out) }     // (still readable where it is mapped; a second system left in Caches otherwise)
+        var buf = Data(), ok = true
+        func flush(_ force: Bool) { if buf.count >= 1 << 20 || force { if ok { do { try h.write(contentsOf: buf) } catch { ok = false } }; buf.removeAll(keepingCapacity: true) } }
         func header(_ name: String, _ mode: UInt32, _ size: Int, _ type: UInt8, _ link: String = "") {
             var b = [UInt8](repeating: 0, count: 512)
             func put(_ o: Int, _ n: Int, _ s: String) { let u = Array(s.utf8.prefix(n)); for (i, c) in u.enumerated() { b[o + i] = c } }
@@ -300,6 +322,11 @@ enum NativeRoot {
                 header("././@LongLink", 0o644, nb.count + 1, UInt8(ascii: "L"))
                 var pad = nb + [0]; pad += [UInt8](repeating: 0, count: (512 - pad.count % 512) % 512)
                 buf.append(contentsOf: pad)
+            }
+            if link.utf8.count > 99 {
+                let lb = Array(link.utf8)
+                header("././@LongLink", 0o644, lb.count + 1, UInt8(ascii: "K"))
+                buf.append(contentsOf: lb + [UInt8](repeating: 0, count: 512 - lb.count % 512))
             }
             header(name, mode, data?.count ?? 0, type, link)
             if let d = data, !d.isEmpty {
@@ -334,7 +361,7 @@ enum NativeRoot {
         buf.append(contentsOf: [UInt8](repeating: 0, count: 1024))
         flush(true)
         try? h.close()
-        return (try? Data(contentsOf: out, options: .mappedIfSafe)) ?? Data()
+        return ok ? try? Data(contentsOf: out, options: .alwaysMapped) : nil
     }
 }
 
@@ -362,12 +389,13 @@ final class WebNet {
             if fd >= 0 {
                 var one: Int32 = 1
                 setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-                var tv = timeval(tv_sec: 15, tv_usec: 0)
-                setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-                if connect(fd, a.pointee.ai_addr, a.pointee.ai_addrlen) == 0 {
-                    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-                    return (fd, "ok")
+                _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+                var r = connect(fd, a.pointee.ai_addr, a.pointee.ai_addrlen)
+                if r != 0, errno == EINPROGRESS {                  // (every ⚡ tab waits with it: not for minutes)
+                    var pf = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0), e: Int32 = 0, n = socklen_t(MemoryLayout<Int32>.size)
+                    if poll(&pf, 1, 12_000) > 0, getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &n) == 0 { r = e == 0 ? 0 : -1; errno = e } else { errno = ETIMEDOUT }
                 }
+                if r == 0 { return (fd, "ok") }
                 why = errno == ECONNREFUSED ? "refused" : errno == ETIMEDOUT ? "timeout" : "unreach"
                 close(fd)
             }
@@ -377,6 +405,11 @@ final class WebNet {
     }
 
     private var listeners = Set<Int>()
+
+    func closeAll() {
+        for fd in conns.values { close(fd) }
+        conns = [:]; listeners = []
+    }
 
     /// A listening socket on the phone for a guest server (0.0.0.0 or 127.0.0.1, port 0: any).
     private static func listenOn(_ host: String, _ port: Int, _ backlog: Int32) -> (Int32, Int, String) {

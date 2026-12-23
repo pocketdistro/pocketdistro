@@ -239,8 +239,8 @@ struct SettingsView: View {
                     guard let d = resetting else { return }
                     if d.builtIn { dismiss(); store.reset() }
                     else {
-                        for s in store.sessions where s.distro == d { store.close(s) }
                         distros.remove(d)
+                        store.distributionsChanged()               // (its tabs go; none is opened in it meanwhile)
                         distros.download(d)
                     }
                 }

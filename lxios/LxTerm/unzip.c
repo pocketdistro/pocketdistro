@@ -101,7 +101,7 @@ const char *lx_unzip(const char *archive, const char *dest, unsigned long *nfile
                         z.next_out = buf; z.avail_out = sizeof buf;
                         r = inflate(&z, Z_NO_FLUSH);
                         if (r != Z_OK && r != Z_STREAM_END && r != Z_BUF_ERROR) { inflateEnd(&z); close(fd); fclose(f); return "corrupt deflated entry"; }
-                        if (write(fd, buf, sizeof buf - z.avail_out) < 0) { inflateEnd(&z); close(fd); fclose(f); return "write failed"; }
+                        if (write(fd, buf, sizeof buf - z.avail_out) != (ssize_t)(sizeof buf - z.avail_out)) { inflateEnd(&z); close(fd); fclose(f); return "write failed"; }
                     } while (z.avail_out == 0);
                     if (!n && r != Z_STREAM_END) break;
                 }

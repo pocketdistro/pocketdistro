@@ -7663,6 +7663,13 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 已儲存到 Files 檔案夾。" } }
       }
     },
+    "What you installed with npm install -g goes with it: %@": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "npm install -g ile kurdukların da silinir: %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "用 npm install -g 安装的内容也会一并删除：%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "用 npm install -g 安裝的內容也會一併刪除：%@" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

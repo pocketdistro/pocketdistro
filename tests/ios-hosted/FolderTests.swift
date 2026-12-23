@@ -33,7 +33,8 @@ final class FolderTests: XCTestCase {
 
     func testLinkedFolderIsTheRealOne() async throws {
         let s = try await shell(), u = try outside(), links = LinkedFolders.shared, fm = FileManager.default
-        XCTAssertNil(links.add(u))
+        let wrong = await links.add(u)
+        XCTAssertNil(wrong)
         let f = try XCTUnwrap(links.folders.last), q = LinuxPath.quoted(f.path)
         XCTAssertEqual(LinuxPath.host(f.path + "/a.md").path, u.appendingPathComponent("a.md").path)
         s.sendKeys(Array("cat \(q)/a.md; echo from-linux > \(q)/b.md; mv \(q)/b.md ~/moved.md && cp ~/moved.md \(q)/c.md; ls /mnt; printf 'ONE-%s\\n' done\r".utf8))
@@ -58,9 +59,10 @@ final class FolderTests: XCTestCase {
     }
 
     /// As after a restart of the app: from what is saved.
-    func testLinkIsRemembered() throws {
+    func testLinkIsRemembered() async throws {
         let u = try outside(), links = LinkedFolders.shared
-        XCTAssertNil(links.add(u))
+        let wrong = await links.add(u)
+        XCTAssertNil(wrong)
         let f = try XCTUnwrap(links.folders.last)
         defer { links.remove(f) }
         let saved = try JSONDecoder().decode([LinkedFolders.Folder].self, from: XCTUnwrap(UserDefaults.standard.data(forKey: "linkedFolders")))
