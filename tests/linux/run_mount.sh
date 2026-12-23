@@ -19,7 +19,9 @@ ok"
 if gcc -static -O1 -pthread -o "$R/root/engine" "$(dirname "$0")/engine.c" 2> "$W/cc"; then
     run /root/engine > "$W/engine"; rc=$?
     grep -E "^(OK|FAIL|     )" "$W/engine"; [ $rc = 0 ] || { echo "FAIL engine: ended with $rc"; tail -n 5 "$W/engine"; fail=1; }
-    rm -f "$W/engine"
+    # (an iPhone keeps ordinary mode bits only: setuid, setgid and sticky marks are lost there)
+    want "a socket's mark is one an iPhone keeps" "$(find "$R/root/name" -perm /7000 | wc -l) $(stat -c %s "$R/root/name")" "0 0"
+    rm -f "$W/engine" "$R/root/name"
 else echo "FAIL engine: not built"; cat "$W/cc"; fail=1; fi
 rm -f "$W/cc"
 run 'rm -rf "/mnt/My Notes"' > /dev/null

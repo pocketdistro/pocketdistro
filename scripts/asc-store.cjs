@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // App Store texts and screenshots for the version being prepared (never submits it).
 // Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY.
-// usage: node scripts/asc-store.cjs <appId> <versionString> [--screens]
-//   texts: store/listing.json (every locale: description, keywords, promo, whatsNew; name, subtitle)
-//   --screens: en-US screenshots replaced by store/screens (iPhone 6.3") and store/screens-ipad (13")
+// usage: node scripts/asc-store.cjs <appId> <versionString> [--listing FILE] [--screens DIR]
+//   texts: store/listing.json or FILE (every locale: description, keywords, promo, whatsNew; name, subtitle)
+//   --screens: pictures and videos in English and Turkish, all old ones replaced
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const API = 'https://api.appstoreconnect.apple.com';
+const opt = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : null; };
 const env = (n) => { const v = (process.env[n] || '').trim(); if (!v) { console.error(`${n} missing`); process.exit(1); } return v; };
 function token() {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -29,7 +30,7 @@ async function api(method, url, body) {
 }
 
 async function texts(version, appId) {
-  const L = JSON.parse(fs.readFileSync('store/listing.json', 'utf8'));
+  const L = JSON.parse(fs.readFileSync(opt('--listing') || 'store/listing.json', 'utf8'));
   const vl = (await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations?limit=50`)).data;
   const have = Object.fromEntries(vl.map((x) => [x.attributes.locale, x]));
   const en = have['en-US'].attributes;
@@ -53,41 +54,51 @@ async function texts(version, appId) {
   return bad;
 }
 
-async function screens(version) {
+// One picture or video into its set: reserved, sent in parts, confirmed.
+async function upload(kind, set, setKind, file, extra) {
+  const buf = fs.readFileSync(file), name = path.basename(file);
+  const r = (await api('POST', `/v1/${kind}`, { data: { type: kind, attributes: { fileName: name, fileSize: buf.length, ...extra }, relationships: { [setKind]: { data: { type: `${setKind}s`, id: set.id } } } } })).data;
+  for (const op of r.attributes.uploadOperations) {
+    const h = Object.fromEntries(op.requestHeaders.map((x) => [x.name, x.value]));
+    const res = await fetch(op.url, { method: op.method, headers: h, body: buf.subarray(op.offset, op.offset + op.length) });
+    if (!res.ok) throw new Error(`upload ${name} -> ${res.status}`);
+  }
+  await api('PATCH', `/v1/${kind}/${r.id}`, { data: { type: kind, id: r.id, attributes: { uploaded: true, sourceFileChecksum: crypto.createHash('md5').update(buf).digest('hex') } } });
+  return r.id;
+}
+
+// DIR/<en|tr>/{iphone,ipad}-N.png and DIR/preview-{iphone,ipad}.mp4 (scripts/compose-store.py, ffmpeg).
+// Sets of other sizes are removed: they would show the old pictures. Other languages show the English ones.
+const KINDS = [['iphone', 'APP_IPHONE_67', 'IPHONE_67'], ['ipad', 'APP_IPAD_PRO_3GEN_129', 'IPAD_PRO_3GEN_129']];
+async function screens(version, root) {
   const vl = (await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations?limit=50`)).data;
-  const en = vl.find((x) => x.attributes.locale === 'en-US');
-  const sets = (await api('GET', `/v1/appStoreVersionLocalizations/${en.id}/appScreenshotSets?limit=20`)).data;
-  for (const [type, dir] of [['APP_IPHONE_61', 'store/screens'], ['APP_IPAD_PRO_3GEN_129', 'store/screens-ipad']]) {
-    let set = sets.find((s) => s.attributes.screenshotDisplayType === type);
-    if (!set) set = (await api('POST', '/v1/appScreenshotSets', { data: { type: 'appScreenshotSets', attributes: { screenshotDisplayType: type }, relationships: { appStoreVersionLocalization: { data: { type: 'appStoreVersionLocalizations', id: en.id } } } } })).data;
-    const old = (await api('GET', `/v1/appScreenshotSets/${set.id}/appScreenshots?limit=20`)).data;
-    for (const o of old) await api('DELETE', `/v1/appScreenshots/${o.id}`);
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort((a, b) => parseInt(a) - parseInt(b));
-    const ids = [];
-    for (const f of files) {
-      const buf = fs.readFileSync(path.join(dir, f));
-      const r = (await api('POST', '/v1/appScreenshots', { data: { type: 'appScreenshots', attributes: { fileName: f, fileSize: buf.length }, relationships: { appScreenshotSet: { data: { type: 'appScreenshotSets', id: set.id } } } } })).data;
-      for (const op of r.attributes.uploadOperations) {
-        const h = Object.fromEntries(op.requestHeaders.map((x) => [x.name, x.value]));
-        const res = await fetch(op.url, { method: op.method, headers: h, body: buf.subarray(op.offset, op.offset + op.length) });
-        if (!res.ok) throw new Error(`upload ${f} -> ${res.status}`);
+  const locs = [['en-US', 'en'], ['tr', 'tr']].map(([l, d]) => [vl.find((x) => x.attributes.locale === l), d]);
+  for (const [, d] of locs) for (const [k] of KINDS) if (!fs.existsSync(path.join(root, d, `${k}-1.png`))) throw new Error(`no ${d}/${k}-1.png in ${root}`);
+  for (const x of vl) for (const k of ['appScreenshotSets', 'appPreviewSets']) for (const s of (await api('GET', `/v1/appStoreVersionLocalizations/${x.id}/${k}?limit=50`)).data) await api('DELETE', `/v1/${k}/${s.id}`);
+  for (const [loc, d] of locs) {
+    const rel = { appStoreVersionLocalization: { data: { type: 'appStoreVersionLocalizations', id: loc.id } } };
+    for (const [k, type, preview] of KINDS) {
+      const set = (await api('POST', '/v1/appScreenshotSets', { data: { type: 'appScreenshotSets', attributes: { screenshotDisplayType: type }, relationships: rel } })).data;
+      const files = fs.readdirSync(path.join(root, d)).filter((f) => f.startsWith(`${k}-`) && f.endsWith('.png')).sort((a, b) => parseInt(a.slice(k.length + 1)) - parseInt(b.slice(k.length + 1)));
+      const ids = [];
+      for (const f of files) ids.push(await upload('appScreenshots', set, 'appScreenshotSet', path.join(root, d, f), {}));
+      await api('PATCH', `/v1/appScreenshotSets/${set.id}/relationships/appScreenshots`, { data: ids.map((id) => ({ type: 'appScreenshots', id })) });
+      const v = path.join(root, `preview-${k}.mp4`);
+      if (fs.existsSync(v)) {
+        const ps = (await api('POST', '/v1/appPreviewSets', { data: { type: 'appPreviewSets', attributes: { previewType: preview }, relationships: rel } })).data;
+        await upload('appPreviews', ps, 'appPreviewSet', v, { mimeType: 'video/mp4', previewFrameTimeCode: '00:00:05:00' });
       }
-      const md5 = crypto.createHash('md5').update(buf).digest('hex');
-      await api('PATCH', `/v1/appScreenshots/${r.id}`, { data: { type: 'appScreenshots', id: r.id, attributes: { uploaded: true, sourceFileChecksum: md5 } } });
-      ids.push(r.id);
-      console.log(`ok    ${type} ${f}`);
+      console.log(`ok    ${d} ${k}: ${ids.length} pictures${fs.existsSync(v) ? ' and a video' : ', no video'}`);
     }
-    await api('PATCH', `/v1/appScreenshotSets/${set.id}/relationships/appScreenshots`, { data: ids.map((id) => ({ type: 'appScreenshots', id })) });
   }
-  // processing check
-  await new Promise((r) => setTimeout(r, 60000));
+  await new Promise((r) => setTimeout(r, 60000));                  // (processing check; a video can take longer)
   let bad = 0;
-  for (const s of (await api('GET', `/v1/appStoreVersionLocalizations/${en.id}/appScreenshotSets?limit=20`)).data) {
-    const shots = (await api('GET', `/v1/appScreenshotSets/${s.id}/appScreenshots?limit=20`)).data;
-    const states = shots.map((x) => x.attributes.assetDeliveryState?.state);
-    console.log(`      ${s.attributes.screenshotDisplayType}: ${shots.length} screenshots, ${[...new Set(states)].join(', ')}`);
-    if (states.includes('FAILED')) bad = 1;
-  }
+  for (const [loc, d] of locs) for (const [k, q] of [['appScreenshot', 'Screenshot'], ['appPreview', 'Preview']])
+    for (const s of (await api('GET', `/v1/appStoreVersionLocalizations/${loc.id}/${k}Sets?limit=20`)).data) {
+      const states = (await api('GET', `/v1/${k}Sets/${s.id}/${k}s?limit=20`)).data.map((x) => x.attributes.assetDeliveryState?.state);
+      console.log(`      ${d} ${q} ${states.length}: ${[...new Set(states)].join(', ')}`);
+      if (states.includes('FAILED')) bad = 1;
+    }
   return bad;
 }
 
@@ -99,7 +110,7 @@ async function screens(version) {
   const st = version.attributes.appStoreState;
   if (!['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED'].includes(st)) throw new Error(`version ${vs} is ${st}: not editable, left alone`);
   let bad = await texts(version, appId);
-  if (process.argv.includes('--screens')) bad |= await screens(version);
+  if (process.argv.includes('--screens')) bad |= await screens(version, opt('--screens'));
   console.log(bad ? '== some steps failed' : '== done (not submitted)');
   process.exit(bad);
 })().catch((e) => { console.error(e.message); process.exit(1); });
