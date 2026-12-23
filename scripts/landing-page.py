@@ -109,7 +109,7 @@ lxterm_app = dict(
     features_title='Real Linux distributions, not a set of ported commands',
     features=[('Eight distributions', 'Debian comes with the app; Ubuntu, Alpine, Fedora, AlmaLinux, Rocky Linux, openSUSE and Arch Linux ARM download in seconds. Each is the project\'s own official arm64 image (Arch: its own packages), unmodified and checked before use.'),
               ('Real package managers', 'apt, dnf, zypper, pacman and apk install from the distributions\' own mirrors, maintainer scripts and hooks included.'),
-              ('Pocket Distro Desktop (Pro)', 'Linux programs in windows you move, resize and put side by side, VS Code next to your shell, and an external monitor. An optional one-time purchase after a free 3-day trial, no subscription.'),
+              ('Pocket Distro Desktop (Pro)', 'Linux programs in windows you move, resize and put side by side, VS Code next to your shell, and an external monitor. An optional one-time purchase after a free 3-day trial.'),
               ('Developer tools in one tap', 'Claude Code, Codex, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools, unchanged from their official releases and checked before they are installed.'),
               ('Python, git, SSH, tmux', 'Python and pip (compiled wheels included), git, OpenSSH and tmux; Ctrl-C, Ctrl-Z, fg and bg work as on any Linux machine.'),
               ('Ports and a built-in browser', 'Servers you start, such as python3 -m http.server, Flask or Jupyter, are listed with the program that opened them and open right inside the app.'),
