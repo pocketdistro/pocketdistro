@@ -237,7 +237,7 @@ struct ProView: View {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large).disabled(pro.busy)
                 // (App Review guideline 3.1.1: how long, what closes afterwards, what it then costs)
-                Text("Everything in Pro for \(Pro.trialDays) days. Then the Desktop with its windows, VS Code, the Codex chat, saved layouts, saved SSH servers and backups close unless you buy Pro, once, for \(price). No subscription, nothing is charged by itself, and your files stay.")
+                Text("Everything in Pro for \(Pro.trialDays) days. Then the Desktop with its windows, VS Code, the Codex chat, saved layouts, saved SSH servers and backups close unless you buy Pro, once, for \(price). Nothing is charged by itself, and your files stay.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                 buyButton(false)
             } else {

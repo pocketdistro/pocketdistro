@@ -7165,13 +7165,6 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "下載發行版…" } }
       }
     },
-    "Everything in Pro for %lld days. Then the Desktop with its windows, VS Code, the Codex chat, saved layouts, saved SSH servers and backups close unless you buy Pro, once, for %@. No subscription, nothing is charged by itself, and your files stay.": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Pro'daki her şey %lld gün açık. Sonra Pro'yu bir kez, %@ karşılığında satın almazsanız Masaüstü ve pencereleri, VS Code, Codex sohbeti, kayıtlı düzenler, kayıtlı SSH sunucuları ve yedekleme kapanır. Abonelik yoktur, kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 天内可使用 Pro 的全部功能。之后，除非你以 %@ 一次性购买 Pro，否则桌面及其窗口、VS Code、Codex 聊天、已存储的布局、已存储的 SSH 服务器和备份将关闭。没有订阅，不会自动扣费，你的文件会保留。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 天內可使用 Pro 的全部功能。之後，除非你以 %@ 一次性購買 Pro，否則桌面及其視窗、VS Code、Codex 聊天、已儲存的版面、已儲存的 SSH 伺服器和備份將關閉。沒有訂閱，不會自動扣款，你的檔案會保留。" } }
-      }
-    },
     "Everything in it is deleted, also your files in /root and /home (not those in /root/Files), and a fresh copy takes its place. Its tabs are closed.": {
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "İçindeki her şey silinir, /root ve /home içindeki dosyalarınız da (/root/Files'takiler hariç); yerine temiz bir kopya gelir. Sekmeleri kapanır." } },
@@ -7675,6 +7668,13 @@
         "tr": { "stringUnit": { "state": "translated", "value": "Bağlı klasörler hızlandırılmış motorun sekmelerinde (⚡) görünmez." } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "已链接的文件夹不会出现在加速引擎的标签页（⚡）中。" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "已連結的檔案夾不會出現在加速引擎的分頁（⚡）中。" } }
+      }
+    },
+    "Everything in Pro for %lld days. Then the Desktop with its windows, VS Code, the Codex chat, saved layouts, saved SSH servers and backups close unless you buy Pro, once, for %@. Nothing is charged by itself, and your files stay.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pro'daki her şey %lld gün açık. Sonra Pro'yu bir kez, %@ karşılığında satın almazsanız Masaüstü ve pencereleri, VS Code, Codex sohbeti, kayıtlı düzenler, kayıtlı SSH sunucuları ve yedekleme kapanır. Kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 天内可使用 Pro 的全部功能。之后，除非你以 %@ 一次性购买 Pro，否则桌面及其窗口、VS Code、Codex 聊天、已存储的布局、已存储的 SSH 服务器和备份将关闭。不会自动扣费，你的文件会保留。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 天內可使用 Pro 的全部功能。之後，除非你以 %@ 一次性購買 Pro，否則桌面及其視窗、VS Code、Codex 聊天、已儲存的版面、已儲存的 SSH 伺服器和備份將關閉。不會自動扣款，你的檔案會保留。" } }
       }
     },
     "Website": {
