@@ -1488,6 +1488,17 @@ static void wait_fd(struct aoi_proc *p, struct aoi_proc_fd *f, uint32_t want)
         if (f->tnext && (!t->w_until || f->tnext < t->w_until)) t->w_until = f->tnext;
         break;
     case AOI_FD_EVENTFD: case AOI_FD_SIGNALFD: break;              /* (only this process changes them; lx_take) */
+    case AOI_FD_EPOLL: {                                           /* a set inside another: what it waits for */
+        static _Thread_local int depth;
+        int k;
+        if (depth > 4) { t->wl = 0; break; }
+        depth++;
+        for (k = 0; f->ep && k < f->ep->n; k++) {
+            struct aoi_proc_fd *g = fd_get(p, (uint64_t)f->ep->e[k].fd);
+            if (f->ep->e[k].events && !(g && g->kind == AOI_FD_FILE)) wait_fd(p, g, f->ep->e[k].events);
+        }
+        depth--;
+        break; }
     default: t->wl = 0;
     }
 }
@@ -2337,6 +2348,8 @@ static void timer_settle(struct aoi_proc_fd *f)
     f->count += n;
 }
 
+static uint32_t ep_news(struct aoi_proc *p, struct aoi_epoll *ep, int k, int seen);
+
 static uint32_t fd_ready(struct aoi_proc *p, int fd, uint32_t want)
 {
     struct aoi_proc_fd *f = fd_get(p, (uint64_t)fd);
@@ -2384,7 +2397,7 @@ static uint32_t fd_ready(struct aoi_proc *p, int fd, uint32_t want)
         if (!f->ep || depth > 4) break;
         depth++;
         for (k = 0; k < f->ep->n && !r; k++)
-            if (f->ep->e[k].events && fd_ready(p, f->ep->e[k].fd, f->ep->e[k].events)) r |= EP_IN;
+            if (ep_news(p, f->ep, k, 0)) r |= EP_IN;
         depth--;
         break;
     }
@@ -2456,20 +2469,32 @@ static uint64_t sys_epoll_ctl(struct aoi_proc *p, struct aoi_proc_fd *f, int op,
     }
 }
 
+/* What entry k of an epoll set reports now. EPOLLET: only a new edge, or again after the process
+ * did I/O (it may have drained the fd and seen it fill again); a readiness that only lasts no
+ * longer spins (Bun's loop). A file has one edge, its first: /proc/self/mountinfo, which libmount
+ * watches in a set inside GLib's, is always readable and never news. seen: that was told. */
+static uint32_t ep_news(struct aoi_proc *p, struct aoi_epoll *ep, int k, int seen)
+{
+    static int no_et = -1;
+    uint32_t now, r;
+    if (!ep->e[k].events) return 0;                                /* a fired EPOLLONESHOT */
+    now = r = fd_ready(p, ep->e[k].fd, ep->e[k].events);
+    if (no_et < 0) no_et = getenv("AOI_NO_ET") != NULL;            /* (measuring: level-triggered as before) */
+    if ((ep->e[k].events & 0x80000000u) && !no_et) {
+        struct aoi_proc_fd *f = fd_get(p, (uint64_t)ep->e[k].fd);
+        if (ep->e[k].seq == p->io_seq || (f && f->kind == AOI_FD_FILE && ep->e[k].seq != ~0ULL)) r &= ~ep->e[k].last;
+        if (seen) { ep->e[k].last = now; ep->e[k].seq = p->io_seq; }
+    }
+    return r;
+}
+
 static uint64_t sys_epoll_pwait(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t evp, int max, int timeout_ms)
 {
     struct aoi_epoll *ep = f->ep;
     int k, n = 0;
     if (max <= 0) return err(L_EINVAL);
     for (k = 0; k < ep->n && n < max; k++) {
-        uint32_t r = ep->e[k].events ? fd_ready(p, ep->e[k].fd, ep->e[k].events) : 0;   /* (0: a fired EPOLLONESHOT) */
-        static int no_et = -1;
-        if (no_et < 0) no_et = getenv("AOI_NO_ET") != NULL;       /* (measuring: level-triggered as before) */
-        if ((ep->e[k].events & 0x80000000u) && !no_et) {          /* EPOLLET: only a new edge, or again after */
-            uint32_t now = r;                                      /* the process did I/O (it may have drained */
-            if (ep->e[k].seq == p->io_seq) r &= ~ep->e[k].last;    /* the fd and seen it fill again); a readiness */
-            ep->e[k].last = now; ep->e[k].seq = p->io_seq;         /* that only lasts no longer spins (Bun's loop) */
-        }
+        uint32_t r = ep_news(p, ep, k, 1);
         if (r) {
             uint8_t ev[16];
             memset(ev, 0, sizeof ev);
