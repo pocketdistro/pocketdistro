@@ -15,6 +15,8 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <sys/eventfd.h>
+#include <sys/ioctl.h>
+#include <sys/uio.h>
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <sys/stat.h>
@@ -265,6 +267,121 @@ static void second_review(void)
     }
 }
 
+static volatile int got_hup;
+static void on_hup(int s) { (void)s; got_hup = 1; }
+static long since(const struct timespec *t)
+{
+    struct timespec n;
+    clock_gettime(CLOCK_MONOTONIC, &n);
+    return (n.tv_sec - t->tv_sec) * 1000 + (n.tv_nsec - t->tv_nsec) / 1000000;
+}
+
+/* What the third reading of the engine found: terminals of programs like tmux. */
+static void third_review(void)
+{
+    int m, s, i, st, good, c, p[2];
+    char b[4096];
+    struct termios t;
+    struct timespec t0;
+    struct iovec v[2];
+    static char big[1024], in[200000], want[200000];
+    size_t n = 0, w = 0;
+
+    /* writev to a terminal whose reader is slow: nothing lost, nothing twice */
+    if (pty(&m, &s)) { ok("a terminal", 0); return; }
+    tcgetattr(s, &t); cfmakeraw(&t); tcsetattr(s, TCSANOW, &t);
+    fflush(stdout);
+    if (!(c = fork())) {
+        close(m);
+        for (i = 0; i < 150; i++) {
+            size_t left = 1000;
+            char *q = big;
+            int k;
+            for (k = 0; k < 1000; k++) big[k] = (char)('a' + (i + k) % 26);
+            while (left) {
+                size_t h = left / 2;
+                ssize_t r;
+                v[0].iov_base = q; v[0].iov_len = h; v[1].iov_base = q + h; v[1].iov_len = left - h;
+                if ((r = writev(s, v, 2)) < 0) _exit(1);
+                q += r; left -= (size_t)r;
+            }
+        }
+        _exit(0);
+    }
+    for (i = 0; i < 150000; i++) want[i] = (char)('a' + (i / 1000 + i % 1000) % 26);
+    usleep(300000);
+    fcntl(m, F_SETFL, O_NONBLOCK);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    while (n < 150000 && since(&t0) < 15000) {
+        ssize_t r = read(m, in + n, 3000 < sizeof in - n ? 3000 : sizeof in - n);
+        if (r > 0) n += (size_t)r; else usleep(1000);
+    }
+    waitpid(c, &st, 0);
+    ok("writev to a full terminal", n == 150000 && !memcmp(in, want, n) && !st);
+
+    /* VMIN 0 with VTIME: back after that time without a key */
+    t.c_cc[VMIN] = 0; t.c_cc[VTIME] = 3; tcsetattr(s, TCSANOW, &t);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    i = (int)read(s, b, 1);
+    ok("VTIME", !i && since(&t0) >= 250 && since(&t0) < 2000);
+
+    /* letters typed before a password prompt are not part of the password */
+    tcgetattr(s, &t); t.c_lflag |= ICANON | ISIG; t.c_iflag |= ICRNL; t.c_cc[VMIN] = 1; t.c_cc[VTIME] = 0; tcsetattr(s, TCSANOW, &t);
+    if (write(m, "early", 5) != 5) ok("typed", 0);
+    tcsetattr(s, TCSAFLUSH, &t);
+    if (write(m, "pw\r", 3) != 3) ok("typed", 0);
+    i = (int)read(s, b, sizeof b);
+    ok("TCSAFLUSH drops half a line", i == 3 && !memcmp(b, "pw\n", 3));
+    close(m); close(s);
+
+    /* the master closes: the group in front is told, and a reader sees the end */
+    if (pty(&m, &s) || pipe(p)) { ok("a terminal", 0); return; }
+    fflush(stdout);
+    if (!(c = fork())) {
+        close(m); close(p[0]);
+        setsid();
+        ioctl(s, TIOCSCTTY, 0);
+        signal(SIGHUP, on_hup);
+        tcsetpgrp(s, getpid());
+        if (write(p[1], "r", 1) != 1) _exit(9);
+        i = (int)read(s, b, 1);
+        if (i < 0 && errno == EINTR) i = (int)read(s, b, 1);
+        for (st = 0; st < 100 && !got_hup; st++) usleep(10000);
+        _exit((i <= 0 ? 0 : 1) + (got_hup ? 0 : 2) + (write(s, "x", 1) < 0 ? 0 : 4));
+    }
+    close(s); close(p[1]);
+    if (read(p[0], b, 1) != 1) ok("the child", 0);
+    usleep(50000);
+    close(m);
+    for (i = 0; i < 500 && !waitpid(c, &st, WNOHANG); i++) usleep(10000);
+    if (i == 500) { kill(c, 9); waitpid(c, &st, 0); }
+    if (!WIFEXITED(st) || WEXITSTATUS(st)) printf("     closed master: status %x\n", st);
+    ok("a closed master hangs up", WIFEXITED(st) && !WEXITSTATUS(st));
+    close(p[0]);
+
+    /* a session of its own has no terminal; the caller keeps its own */
+    fflush(stdout);
+    if (!(c = fork())) { setsid(); i = open("/dev/tty", O_RDWR); _exit(i < 0 && errno == ENXIO ? 0 : 1); }
+    waitpid(c, &st, 0);
+    ok("setsid leaves the terminal", !st);
+    ok("no /dev/binder", open("/dev/binder", O_RDWR) < 0 && errno == ENOENT);
+
+    /* an edge-triggered entry that stays ready, in a set another thread's reads go on beside */
+    {   int in2 = epoll_create1(0), fd = eventfd(1, EFD_NONBLOCK), turns = 0;
+        struct epoll_event e = { EPOLLIN | EPOLLET, { 0 } };
+        struct pollfd pf = { in2, POLLIN, 0 };
+        struct timespec tw = { 0, 100000000 };
+        epoll_ctl(in2, EPOLL_CTL_ADD, fd, &e);
+        good = epoll_wait(in2, &e, 1, 1000) == 1;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        while (since(&t0) < 500) { ppoll(&pf, 1, &tw, NULL); turns++; }
+        printf("     half a second of ppoll on such a set: %d turns\n", turns);
+        ok("ppoll on a set with an old edge sleeps", good && turns < 50);
+        close(in2); close(fd);
+    }
+    (void)w;
+}
+
 int main(void)
 {
     long ms;
@@ -336,5 +453,7 @@ int main(void)
     ok("a waiting thread hears at once (eventfd, poll)", ms >= 0 && ms < 400);
     fflush(stdout);
     second_review();
+    fflush(stdout);
+    third_review();
     return bad;
 }

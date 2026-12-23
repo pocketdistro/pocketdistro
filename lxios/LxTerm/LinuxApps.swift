@@ -265,12 +265,62 @@ import UIKit
         let partial = partialFile(root, id)
         try? FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: partial.path, contents: nil)
-        if let e = Archives.untar(file.path, root.path, progress) { throw ProgramInstaller.Failure.unpack(e) }
+        try keepAccounts(root)
+        let failed = Archives.untar(file.path, root.path, progress)
+        try accountsBack(root)
+        if let e = failed { throw ProgramInstaller.Failure.unpack(e) }
         if !before.isEmpty { try keepHad(before, root, id) }
         try mergeStatus(root, id)
         try? FileManager.default.removeItem(at: partial)
         // (pocket-x refreshes the caches a set of archives shares: ld.so, GLib schemas, icons)
         FileManager.default.createFile(atPath: root.appendingPathComponent("var/lib/pocketdistro/post-needed").path, contents: Data())
+    }
+
+    /// The archives bring the accounts of the machine they were made on. Those of this system stay (users,
+    /// passwords, groups the person made); only the ones a package needs and that are missing are added.
+    nonisolated private static let accounts = ["passwd", "group", "shadow", "gshadow", "subuid", "subgid"]
+    nonisolated private static let machineIDs = ["etc/machine-id", "var/lib/dbus/machine-id"]
+    nonisolated private static func saved(_ root: URL) -> URL { root.appendingPathComponent("var/lib/pocketdistro/accounts", isDirectory: true) }
+
+    nonisolated static func merged(_ first: String, _ more: String) -> String {
+        var out = first.split(separator: "\n").map(String.init)
+        var names = Set(out.compactMap { $0.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init) })
+        for l in more.split(separator: "\n") { if let n = l.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init), names.insert(n).inserted { out.append(String(l)) } }
+        return out.isEmpty ? "" : out.joined(separator: "\n") + "\n"
+    }
+
+    nonisolated static func keepAccounts(_ root: URL) throws {
+        let fm = FileManager.default, dir = saved(root)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        func read(_ u: URL) -> String { (try? String(contentsOf: u, encoding: .isoLatin1)) ?? "" }
+        for n in accounts {                                        // (one that was cut off left its copy: those count first)
+            let t = merged(read(dir.appendingPathComponent(n)), read(root.appendingPathComponent("etc/" + n)))
+            if !t.isEmpty { try t.write(to: dir.appendingPathComponent(n), atomically: true, encoding: .isoLatin1) }
+        }
+        let id = dir.appendingPathComponent("machine-id")
+        if read(id).isEmpty {
+            let now = read(root.appendingPathComponent(machineIDs[0])).trimmingCharacters(in: .whitespacesAndNewlines)
+            let new = now.count == 32 ? now : UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            try (new + "\n").write(to: id, atomically: true, encoding: .isoLatin1)
+        }
+    }
+
+    nonisolated static func accountsBack(_ root: URL) throws {
+        let fm = FileManager.default, dir = saved(root)
+        func text(_ u: URL) -> String? { try? String(contentsOf: u, encoding: .isoLatin1) }
+        for n in accounts {
+            guard let mine = text(dir.appendingPathComponent(n)) else { continue }
+            let u = root.appendingPathComponent("etc/" + n), theirs = text(u) ?? ""
+            let t = merged(mine, theirs)
+            if t != theirs { try Data(t.data(using: .isoLatin1) ?? Data(t.utf8)).write(to: u) }   // (in place: its mode stays)
+        }
+        if let id = text(dir.appendingPathComponent("machine-id")) {
+            for p in machineIDs {
+                let u = root.appendingPathComponent(p)
+                if (try? fm.attributesOfItem(atPath: u.path))?[.type] as? FileAttributeType == .typeRegular, text(u) != id { try Data(id.utf8).write(to: u) }
+            }
+        }
+        try? fm.removeItem(at: dir)
     }
 
     nonisolated private static func hadFile(_ root: URL) -> URL { root.appendingPathComponent("var/lib/pocketdistro/had") }
@@ -352,6 +402,7 @@ import UIKit
 struct DownloadNote: View {
     @ObservedObject private var programs = ProgramManager.shared
     @ObservedObject private var apps = LinuxAppStore.shared
+    @ObservedObject private var distros = DistroManager.shared
 
     var body: some View {
         let all = programs.downloading

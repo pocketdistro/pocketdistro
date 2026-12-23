@@ -23,22 +23,16 @@ echo "== archives into the root: x-base $APPS"
 for a in x-base $APPS; do tar -xzf "$A/$a.tar.gz" -C "$R" || { echo "no $a"; exit 1; }; done
 chroot "$R" /bin/sh -c 'ldconfig; glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null; true'
 
-echo "== debug symbols (function bounds), natively"
-mount -t proc proc "$R/proc"; mount --rbind /dev "$R/dev"
-chmod 1777 "$R/tmp"
-chroot "$R" /bin/bash -c '. /etc/os-release; echo "deb http://deb.debian.org/debian-debug $VERSION_CODENAME-debug main" > /etc/apt/sources.list.d/lx-debug.list
-apt-get update -qq -o APT::Sandbox::User=root 2>&1 | tail -n 3
-for p in tigervnc-standalone-server-dbgsym jwm-dbgsym libgtk-3-0t64-dbgsym libglib2.0-0t64-dbgsym libcairo2-dbgsym \
-         libpango-1.0-0-dbgsym libpangocairo-1.0-0-dbgsym libpangoft2-1.0-0-dbgsym libharfbuzz0b-dbgsym libfreetype6-dbgsym \
-         libfontconfig1-dbgsym libpixman-1-0-dbgsym libx11-6-dbgsym libxcb1-dbgsym libgdk-pixbuf-2.0-0-dbgsym libpng16-16t64-dbgsym \
-         libtk8.6-dbgsym libtcl8.6-dbgsym libxft2-dbgsym libjpeg62-turbo-dbgsym libexpat1-dbgsym libffi8-dbgsym libpcre2-8-0-dbgsym \
-         libqt6core6t64-dbgsym libqt6gui6t64-dbgsym libqt6widgets6t64-dbgsym libqt5core5t64-dbgsym libqt5gui5t64-dbgsym libqt5widgets5t64-dbgsym \
-         libfltk1.3t64-dbgsym libgoffice-0.10-10-dbgsym libgsf-1-114-dbgsym libxml2-dbgsym libepoxy0-dbgsym libfribidi0-dbgsym \
-         libgraphite2-3-dbgsym libbrotli1-dbgsym libxrender1-dbgsym libxext6-dbgsym libxi6-dbgsym libatk1.0-0t64-dbgsym; do
-    apt-get install -y -qq -o APT::Sandbox::User=root "$p" > /dev/null 2>&1 && echo "   $p" || echo "   (no $p)"
-done
-rm -f /etc/apt/sources.list.d/lx-debug.list'
-umount -R "$R/dev" "$R/proc"
+echo "== debug symbols (function bounds), of the shipped versions"
+python3 tools/debug-symbols.py "$R" tigervnc-standalone-server-dbgsym jwm-dbgsym libgtk-3-0t64-dbgsym \
+    libglib2.0-0t64-dbgsym libcairo2-dbgsym libpango-1.0-0-dbgsym libpangocairo-1.0-0-dbgsym libpangoft2-1.0-0-dbgsym \
+    libharfbuzz0b-dbgsym libfreetype6-dbgsym libfontconfig1-dbgsym libpixman-1-0-dbgsym libx11-6-dbgsym libxcb1-dbgsym \
+    libgdk-pixbuf-2.0-0-dbgsym libpng16-16t64-dbgsym libtk8.6-dbgsym libtcl8.6-dbgsym libxft2-dbgsym \
+    libjpeg62-turbo-dbgsym libexpat1-dbgsym libffi8-dbgsym libpcre2-8-0-dbgsym libqt6core6t64-dbgsym \
+    libqt6gui6t64-dbgsym libqt6widgets6t64-dbgsym libqt5core5t64-dbgsym libqt5gui5t64-dbgsym libqt5widgets5t64-dbgsym \
+    libfltk1.3t64-dbgsym libgoffice-0.10-10-dbgsym libgsf-1-114-dbgsym libxml2-dbgsym libepoxy0-dbgsym \
+    libfribidi0-dbgsym libgraphite2-3-dbgsym libbrotli1-dbgsym libxrender1-dbgsym libxext6-dbgsym libxi6-dbgsym \
+    libatk1.0-0t64-dbgsym
 
 echo "== training (interpreted, sampled)"
 pip3 install --break-system-packages -q playwright > /dev/null 2>&1 && python3 -m playwright install --with-deps chromium > /dev/null 2>&1 || { echo "no chromium"; exit 1; }

@@ -65,6 +65,7 @@ jobs:
           fi
           echo "tables:$names"
       - name: Programs
+        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
           sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"

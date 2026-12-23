@@ -13,7 +13,7 @@ let M = null, ttySeq = 0, handles = null;
 // tar entries from a stream of chunks, written into the file system as they come
 async function untarStream(FS, reader, root) {
     const dec = new TextDecoder();
-    let buf = new Uint8Array(0), longName = null, files = 0;
+    let buf = new Uint8Array(0), longName = null, longLink = null, files = 0, whole = false;
     const links = [];
     const need = async n => {                                      /* at least n bytes in buf, or false at the end */
         while (buf.length < n) {
@@ -29,16 +29,19 @@ async function untarStream(FS, reader, root) {
     for (;;) {
         if (!(await need(512))) break;
         const h = buf.subarray(0, 512);
-        if (h[0] === 0 && h[1] === 0) break;
+        if (h[0] === 0 && h[1] === 0) { whole = true; break; }
         let name = str(h, 0, 100);
         const prefix = str(h, 345, 155);
         if (prefix && str(h, 257, 5) === 'ustar') name = prefix + '/' + name;
-        const mode = oct(h, 100, 8), size = oct(h, 124, 12), type = String.fromCharCode(h[156] || 48), link = str(h, 157, 100);
+        const mode = oct(h, 100, 8), size = oct(h, 124, 12), type = String.fromCharCode(h[156] || 48);
+        let link = str(h, 157, 100);
         const padded = Math.ceil(size / 512) * 512;
         buf = buf.subarray(512);
         if (type === 'L') {
             await need(padded); longName = str(buf, 0, size); buf = buf.subarray(padded); continue;
         }
+        if (type === 'K') { await need(padded); longLink = str(buf, 0, size); buf = buf.subarray(padded); continue; }
+        if (longLink) { link = longLink; longLink = null; }
         if (longName) { name = longName; longName = null; }
         name = name.replace(/^\.\//, '').replace(/\/$/, '');
         const path = root + '/' + name;
@@ -68,15 +71,17 @@ async function untarStream(FS, reader, root) {
         } catch (e) {}
     }
     for (const [from, to] of links) { try { FS.writeFile(to, FS.readFile(from)); FS.chmod(to, FS.stat(from).mode); } catch (e) {} }
+    if (!whole) throw new Error('the copy ended early (is there enough free space?)');   /* (never kept as the system) */
     return files;
 }
 
 async function streamOf(name, gz) {
     try {
         const res = await fetch(name);
+        if (res.status === 507) throw new Error('not enough free space on this device for the accelerated system');
         if (!res.ok || !res.body) return null;
         return (gz ? res.body.pipeThrough(new DecompressionStream('gzip')) : res.body).getReader();
-    } catch (e) { return null; }
+    } catch (e) { if (/free space/.test(e.message)) throw e; return null; }
 }
 
 function save(force) {
@@ -100,7 +105,7 @@ function lxPollMulti(out, waitMs, meta) {
     x.send(body);
     const ctl = x.getResponseHeader('X-Ctl');
     if (ctl && M) M.lxCtl = (M.lxCtl || '') + ctl;
-    if (x.getResponseHeader('X-Save')) save(true);
+    if (x.getResponseHeader('X-Save')) { save(true); postMessage({ saved: true }); }
     else if (M && M.BLOCKFS && M.BLOCKFS.dirty() && M.BLOCKFS.sinceSave() > 15000) save(false);
     const s = x.responseText;
     if (!s.length) return null;
@@ -109,10 +114,15 @@ function lxPollMulti(out, waitMs, meta) {
     return r;
 }
 
+// (the engine before this one may still hold the files for a moment)
+async function again(f) {
+    for (let i = 0; ; i++) { try { return await f(); } catch (e) { if (i >= 20) throw e; await new Promise(r => setTimeout(r, 250)); } }
+}
+
 async function openHandles(fresh) {
     const dir = await navigator.storage.getDirectory();
-    if (fresh) for (const n of ['root.img', 'root.meta0', 'root.meta1', 'root.tar']) { try { await dir.removeEntry(n); } catch (e) {} }
-    const h = async n => (await dir.getFileHandle(n, { create: true })).createSyncAccessHandle();
+    if (fresh) for (const n of ['root.img', 'root.meta0', 'root.meta1', 'root.tar']) await again(() => dir.removeEntry(n).catch(e => { if (e.name !== 'NotFoundError') throw e; }));
+    const h = n => again(async () => (await dir.getFileHandle(n, { create: true })).createSyncAccessHandle());
     const r = { dir, img: await h('root.img'), metas: [await h('root.meta0'), await h('root.meta1')], old: null };
     try {                                                          /* the earlier format: the whole root as one tar */
         const t = await (await dir.getFileHandle('root.tar')).createSyncAccessHandle();

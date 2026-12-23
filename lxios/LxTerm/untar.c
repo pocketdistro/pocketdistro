@@ -62,6 +62,9 @@ static int clean(char *name)
     return 1;
 }
 
+/* What makes every file after it fail too (a path that cannot be made is only left out, as before). */
+static int full(int e) { return e == ENOSPC || e == EDQUOT || e == EMFILE || e == ENFILE || e == EIO; }
+
 static void pax(const char *b, size_t n, char *path, char *link, size_t cap, long long *mtime)
 {
     size_t i = 0;
@@ -132,6 +135,7 @@ const char *aoi_untar_gz_progress(const char *archive, const char *dest, unsigne
         }
         left = (type == '0' || type == 0 || type == '7') ? size : 0;
         if (clean(name) && name[0]) {
+            errno = 0;
             snprintf(out, sizeof out, "%s/%s", dest, name);
             parents(out);
             if (type == '5') {
@@ -139,7 +143,7 @@ const char *aoi_untar_gz_progress(const char *archive, const char *dest, unsigne
                 chmod(out, mode | 0700);
             } else if (type == '2') {
                 unlink(out);
-                symlink(lnk, out);
+                if (symlink(lnk, out) && full(errno)) { gzclose(g); return "out of space"; }
             } else if (type == '1') {
                 char l2[4096];
                 snprintf(l2, sizeof l2, "%s", lnk);
@@ -149,7 +153,8 @@ const char *aoi_untar_gz_progress(const char *archive, const char *dest, unsigne
                     if (link(lout, out)) {                        /* no hard links here: a copy */
                         int a = open(lout, O_RDONLY), b = open(out, O_WRONLY | O_CREAT | O_TRUNC, 0644);
                         ssize_t k;
-                        while (a >= 0 && b >= 0 && (k = read(a, buf, sizeof buf)) > 0) if (write(b, buf, (size_t)k) != k) break;
+                        while (a >= 0 && b >= 0 && (k = read(a, buf, sizeof buf)) > 0) if (write(b, buf, (size_t)k) != k) { close(a); close(b); gzclose(g); return "out of space"; }
+                        if (b < 0 && full(errno)) { if (a >= 0) close(a); gzclose(g); return "out of space"; }
                         if (a >= 0) close(a);
                         if (b >= 0) { fchmod(b, (mode ? mode : 0644) | 0600); set_mtime(b, mtime); close(b); }
                     }
@@ -158,6 +163,7 @@ const char *aoi_untar_gz_progress(const char *archive, const char *dest, unsigne
                 int fd;
                 unlink(out);
                 fd = open(out, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                if (fd < 0 && full(errno)) { gzclose(g); return "out of space"; }
                 while (left) {
                     size_t k = left < sizeof buf ? (size_t)left : sizeof buf;
                     if (!readn(g, buf, k)) { if (fd >= 0) close(fd); gzclose(g); return "truncated archive"; }
