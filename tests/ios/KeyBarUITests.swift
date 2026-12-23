@@ -16,6 +16,9 @@ final class KeyBarUITests: XCTestCase {
             app.buttons["Show or hide the keyboard"].tap()
         }
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 5))
+        // iOS's own note about sliding on the keys, once on a new device: it covers the key row
+        let note = app.buttons["Continue"]
+        if note.waitForExistence(timeout: 3) { note.tap(); _ = note.waitForNonExistence(timeout: 5) }
     }
 
     private func picture(_ name: String) {
