@@ -242,7 +242,7 @@ def ui_test(spec):
         if send: t.send(send)
         time.sleep(secs)
         import pyte
-        sc = pyte.Screen(80, 24); pyte.ByteStream(sc).feed(bytes(t.out))
+        sc = type("S", (pyte.Screen,), {"report_device_status": lambda self, *a, **k: None, "report_device_attributes": lambda self, *a, **k: None, "select_graphic_rendition": lambda self, *a, **k: None if k else pyte.Screen.select_graphic_rendition(self, *a)})(80, 24); pyte.ByteStream(sc).feed(bytes(t.out))
         print("== after", repr(send)); print("\n".join(l.rstrip() for l in sc.display)); sys.stdout.flush()
     lat = []
     if t.alive():
