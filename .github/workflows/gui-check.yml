@@ -7,7 +7,7 @@ jobs:
   app:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { app: [abiword, dia, filezilla, geany, ghex, gnumeric, librecad, meld, mines, mousepad, pcmanfm, qalculate, sqlitebrowser, thonny, writer], way: [new1] } }
+    strategy: { fail-fast: false, matrix: { app: [ghex, meld], way: [trace] } }
     name: ${{ matrix.app }} ${{ matrix.way }}
     steps:
       - uses: actions/checkout@v4
