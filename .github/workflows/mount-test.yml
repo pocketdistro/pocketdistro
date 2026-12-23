@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { s: [killed, early, replaced] }
+      matrix: { s: [killed, early, replaced, reopen] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
