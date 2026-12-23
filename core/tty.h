@@ -18,7 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define AOI_TTYS 32
+#define AOI_TTYS 64
 
 struct aoi_tty;
 extern struct aoi_tty *aoi_console;
@@ -28,6 +28,8 @@ extern struct aoi_tty *aoi_console;
 struct aoi_tty *aoi_tty_new(void (*out)(void *ctx, const char *s, size_t n), void *ctx, int cols, int rows);
 /* A terminal whose master is a guest fd (/dev/ptmx), or NULL if all are in use. */
 struct aoi_tty *aoi_tty_new_pty(void);
+/* Its session is over: its place may go to a new terminal once no program has it open. */
+void aoi_tty_retire(struct aoi_tty *t);
 /* Keys typed by the user, or what a guest writes to the master side. Any host thread. */
 void aoi_tty_input(struct aoi_tty *t, const char *s, size_t n);
 /* A new window size: TIOCGWINSZ answers it, the foreground group gets SIGWINCH. */

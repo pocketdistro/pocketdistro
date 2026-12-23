@@ -15,7 +15,7 @@ Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Lin
 <img src="docs/screens/v101-1-arch.jpg" width="150" alt="Arch Linux ARM with fastfetch">
 <img src="docs/screens/v101-2-distros.jpg" width="150" alt="The Distributions list">
 <img src="docs/screens/v101-3-ubuntu.jpg" width="150" alt="Ubuntu with apt, in Ubuntu's colours">
-<img src="docs/screens/v101-4-ports.jpg" width="150" alt="Ports: a Python server listed">
+<img src="docs/screens/v101-4-ports.jpg" width="150" alt="Servers: a Python server listed">
 <img src="docs/screens/v101-5-shortcuts.jpg" width="150" alt="Saved commands, Shortcuts and Siri">
 </p>
 
@@ -41,9 +41,9 @@ None is modified. Each runs in its own tabs and colours; pick a default, repair,
 
 - **A real system:** the distributions' own arm64 programs, their package managers with maintainer scripts and hooks, Python and pip (compiled wheels included), git, ssh, tmux, job control (Ctrl-C, Ctrl-Z, `fg`, `bg`).
 - **Programs:** Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools in one tap, unchanged from their projects' official releases and checked with SHA-256 before they are installed.
-- **Desktop (Pro):** Linux programs with windows (spreadsheets, documents, Python, drawing), VS Code and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. One purchase after a free 3-day trial, no subscription. The programs are free software from their own projects; the purchase pays for the Desktop they open on, and its source is here like the rest.
+- **Desktop (Pro):** Linux programs with windows (spreadsheets, documents, Python, drawing), VS Code and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. Free to try for 3 days; after that, an optional one-time purchase. No subscription, and nothing is charged by itself. The programs are free software from their own projects; the purchase pays for the Desktop they open on, and its source is here like the rest.
 - **Services:** `systemctl start/stop/enable` for programs such as httpd and nginx (a small systemctl of the app's own, no init system); enabled services start again when a tab opens.
-- **Ports:** servers you start (`python3 -m http.server`, Flask, Jupyter) are listed with the program that opened them and open in a built-in browser.
+- **Servers:** servers you start (`python3 -m http.server`, Flask, Jupyter) are listed with the program that opened them and open in a built-in browser.
 - **Shortcuts and Siri:** run a command or a saved command, pass text in, send the output to other apps, run it every day with an automation. Seven ready-made tools: weather where you are, is a site up, your network, exchange rates, a strong password, a word's definition, Hacker News.
 - **Files:** `/root/Files` is in the Files app (Locations), shared by every distribution; any file can be opened in Pocket Distro.
 - **Made for the phone:** a key row with Esc, Ctrl, Tab, arrows and F keys, hardware keyboard shortcuts, saved commands, search in the output, two terminals side by side on iPad and in landscape, themes, fonts, automatic light and dark; the screen stays on while a command runs.

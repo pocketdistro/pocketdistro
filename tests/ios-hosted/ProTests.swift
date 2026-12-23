@@ -5,7 +5,7 @@ import XCTest
 /// The free trial and the purchase, against StoreKit's test store (Pro.storekit).
 @MainActor
 final class ProTests: XCTestCase {
-    private let keys = ["proOwned", "proTry", "proTrialEnd", "proTrialEndTold"]
+    private let keys = ["proOwned", "proPlace", "proTrialEnd", "proTrialEndTold"]
     private func clean() { for k in keys { UserDefaults.standard.removeObject(forKey: k) } }
 
     /// What the trial's date means, without a store.
@@ -23,6 +23,16 @@ final class ProTests: XCTestCase {
         let later = Pro()
         XCTAssertFalse(later.trialOn); XCTAssertTrue(later.trialEnded); XCTAssertFalse(later.unlocked)
         XCTAssertTrue(later.tellTrialEnded()); XCTAssertFalse(later.tellTrialEnded())
+    }
+
+    /// What was bought or tried in TestFlight does not count in the App Store's version, and the other way round.
+    func testOtherPlace() {
+        clean(); defer { clean() }
+        Pro().setTrial(from: Date())
+        XCTAssertTrue(Pro().trialOn)
+        UserDefaults.standard.set("elsewhere", forKey: "proPlace")
+        let pro = Pro()
+        XCTAssertFalse(pro.trialOn); XCTAssertNil(pro.trialEnd); XCTAssertFalse(pro.unlocked)
     }
 
     func testPurchase() async throws {

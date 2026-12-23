@@ -63,6 +63,7 @@ struct aoi_tty {
     dev_t tokdev[64];
     ino_t tokino[64];
     int ntok, opened;
+    int dead;                           /* aoi_tty_retire */
     int fg;                             /* foreground process group (0: none yet) */
     char *mbuf;                         /* a guest master's side: output waiting for it */
     size_t mlen;
@@ -99,15 +100,52 @@ static int pair_released(int keep)
     return 1;
 }
 
+static void tok_prune(struct aoi_tty *t);
+
+void aoi_tty_retire(struct aoi_tty *t) { if (t) __atomic_store_n(&t->dead, 1, __ATOMIC_RELEASE); }
+
+/* Every place is taken: one whose terminal nobody can use any more is free again (ttys_mu held).
+ * There were 32 for as long as the app ran, and each tab, program and tmux pane took one for good.
+ * The struct stays (a program without a terminal may still point to it); its host fds go. */
+static int tty_reclaim(void)
+{
+#ifndef __EMSCRIPTEN__
+    int i, k, n = -1;
+    for (i = 0; i < AOI_TTYS; i++) {
+        struct aoi_tty *t = ttys[i];
+        int gone;
+        if (!t || t == aoi_console) continue;
+        pthread_mutex_lock(&t->mu);
+        tok_prune(t);
+        gone = !t->ntok && (__atomic_load_n(&t->dead, __ATOMIC_ACQUIRE) || (t->mbuf && t->phm[0] < 0 && pair_released(t->phm[1])));
+        if (gone) {
+            int *fds[] = { &t->ph[0], &t->ph[1], &t->phm[0], &t->phm[1] };
+            for (k = 0; k < 4; k++) { if (*fds[k] >= 0) close(*fds[k]); *fds[k] = -1; }
+            t->ntok = 64;                                          /* (never opened again: aoi_tty_host_fd) */
+            memset(t->tokino, 0, sizeof t->tokino);
+            for (k = 0; k < 64; k++) t->tok[k] = -1;
+            ttys[i] = NULL;
+            if (n < 0) n = i;
+        }
+        pthread_mutex_unlock(&t->mu);
+    }
+    return n;
+#else
+    return -1;
+#endif
+}
+
 /* A new terminal in the first free slot (or NULL). */
 static struct aoi_tty *tty_alloc(void)
 {
     struct aoi_tty *t = calloc(1, sizeof *t);
     int i;
     if (!t) return NULL;
+    pthread_mutex_init(&t->mu, NULL);                              /* (tty_reclaim looks at every one in the table) */
     if (pair(t->ph) || pair(t->phm)) { free(t); return NULL; }
     pthread_mutex_lock(&ttys_mu);
     for (i = 0; i < AOI_TTYS && ttys[i]; i++) {}
+    if (i == AOI_TTYS && (i = tty_reclaim()) < 0) i = AOI_TTYS;
     if (i < AOI_TTYS) { ttys[i] = t; t->index = i; }
     pthread_mutex_unlock(&ttys_mu);
     if (i == AOI_TTYS) { close(t->ph[0]); close(t->ph[1]); close(t->phm[0]); close(t->phm[1]); free(t); return NULL; }
@@ -119,7 +157,6 @@ struct aoi_tty *aoi_tty_new(void (*out)(void *ctx, const char *s, size_t n), voi
     struct aoi_tty *t = tty_alloc();
     static const uint8_t cc[NCC_] = { 3, 28, 127, 21, 4, 0, 1, 0, 17, 19, 26, 0, 18, 15, 23, 22, 0 };
     if (!t) return NULL;
-    pthread_mutex_init(&t->mu, NULL);
     t->iflag = ICRNL_ | 02000 /* IXON */ | IUTF8_;
     t->oflag = OPOST_ | ONLCR_;
     t->cflag = 017 /* B38400 */ | 060 /* CS8 */ | 0200 /* CREAD */;
@@ -187,9 +224,17 @@ int aoi_tty_host_fd(struct aoi_tty *t, int master)
     int sv[2];
     struct stat st;
     if (master) {
+#ifdef __EMSCRIPTEN__
         int d = dup(t->phm[0]);
         if (d >= 0) fcntl(d, F_SETFD, FD_CLOEXEC);
         return d;
+#else
+        int d;                                                     /* the only one, given away (/dev/ptmx opens it */
+        pthread_mutex_lock(&t->mu);                                /* once): when its copies are closed, phm[1] knows */
+        d = t->phm[0]; t->phm[0] = -1;
+        pthread_mutex_unlock(&t->mu);
+        return d;
+#endif
     }
 #ifdef __EMSCRIPTEN__
     {   /* no flock in the web view (it always succeeds), so no tokens to count closed copies by:
@@ -240,7 +285,7 @@ struct aoi_tty *aoi_tty_of_host(int hostfd, int *master)
         if (!hit && !fstat(t->ph[0], &b) && a.st_ino == b.st_ino && a.st_dev == b.st_dev) hit = 1;
 #endif
         if (hit) { if (master) *master = 0; break; }
-        if (!fstat(t->phm[0], &b) && a.st_ino == b.st_ino && a.st_dev == b.st_dev) { if (master) *master = 1; break; }
+        if (!fstat(t->phm[1], &b) && a.st_ino == b.st_ino && a.st_dev == b.st_dev) { if (master) *master = 1; break; }
     }
     pthread_mutex_unlock(&ttys_mu);
     return i < AOI_TTYS ? ttys[i] : NULL;

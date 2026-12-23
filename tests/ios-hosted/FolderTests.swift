@@ -43,7 +43,7 @@ final class FolderTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: u.appendingPathComponent("b.md").path))
 
         links.setReadOnly(f, true)
-        try await waitUntil("read only") { LinkedFolders.isReadOnly(f.path) }
+        try await waitUntil("read only") { LinkedFolders.isReadOnly(LinuxPath.host(f.path)) }
         s.sendKeys(Array("rm -rf \(q); echo no > \(q)/d.md; echo no >> \(q)/a.md; printf 'TWO-%s\\n' done\r".utf8))
         try await waitUntil("the read-only commands") { s.tail(8192).contains("TWO-done") }
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: u.path).sorted(), ["a.md", "c.md"])

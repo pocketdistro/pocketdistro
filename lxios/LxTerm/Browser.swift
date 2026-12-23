@@ -128,7 +128,7 @@ struct BrowserView: View {
                         Button { if model.loading { model.web.stopLoading() } else { model.load(model.url ?? start) } } label: {
                             Image(systemName: model.loading ? "xmark" : "arrow.clockwise")
                         }
-                        .accessibilityLabel(Text("Reload"))
+                        .accessibilityLabel(model.loading ? Text("Stop") : Text("Reload"))
                         Spacer()
                         ShareLink(item: model.url ?? start) { Image(systemName: "square.and.arrow.up") }
                     }
