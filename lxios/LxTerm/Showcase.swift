@@ -23,7 +23,7 @@ import WebKit
     private static func until(_ secs: Double, _ f: () -> Bool) async -> Bool {
         let t = Date()
         while Date().timeIntervalSince(t) < secs { if f() { return true }; await Pause.main(0.5) }
-        return false
+        return f()                                                 // (a busy Mac may wake this much too late)
     }
 
     static func run(_ store: Store) {
@@ -83,10 +83,11 @@ import WebKit
             if !up { say(store.service("code-server")?.tail(3000).debugDescription ?? "no server shell") }
             guard let w = desk.windows.first(where: { $0.kind == .vscode }) else { say("no VS Code window"); return }
             lay([(other, left), (w.id, right)])
-            var c = URLComponents(url: VSCode.url, resolvingAgainstBaseURL: false)!
-            c.queryItems = [URLQueryItem(name: "folder", value: "/root"), URLQueryItem(name: "payload", value: #"[["openFile","vscode-remote://localhost:8080/root/sunflower.py"]]"#)]
+            let at = VSCode.url
+            var c = URLComponents(url: at, resolvingAgainstBaseURL: false)!
+            c.queryItems = [URLQueryItem(name: "folder", value: "/root"), URLQueryItem(name: "payload", value: "[[\"openFile\",\"vscode-remote://localhost:\(at.port ?? 8080)/root/sunflower.py\"]]")]
             desk.page(w).load(c.url!)
-            await Pause.main(150)
+            await Pause.main(240)
         }
         Task { @MainActor in
             await Pause.main(4)

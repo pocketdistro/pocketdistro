@@ -59,7 +59,7 @@ jobs:
           set -o pipefail
           mkdir -p licenses && cp LICENSE NOTICE.md licenses/
           brew install xcodegen && xcodegen generate
-          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
+          xcodebuild build-for-testing -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
             || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
       - run: bash scripts/sim-showcase.sh "${{ matrix.device }}" "shots/${{ matrix.id }}"

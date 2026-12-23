@@ -218,6 +218,11 @@ static void second_review(void)
         i = (int)write(p[1], "x", 1);
         ok("an epoll set inside another", good && epoll_wait(out, &ev, 1, 1000) == 1);
         close(in);
+        in = epoll_create1(0); ev.events = EPOLLIN | EPOLLET; fd = open("/proc/self/mountinfo", O_RDONLY);
+        epoll_ctl(in, EPOLL_CTL_ADD, fd, &ev); epoll_ctl(out, EPOLL_CTL_ADD, in, &ev);
+        for (i = 0; i < 20 && epoll_wait(in, &ev, 1, 0) == 1; i++) access("/run/mount/utab", F_OK);   /* (as libmount) */
+        ok("the mounts are news once", i <= 1 && epoll_wait(out, &ev, 1, 50) == 0);
+        close(in); close(fd);
         in = epoll_create1(0); ev.events = EPOLLIN | EPOLLONESHOT; epoll_ctl(in, EPOLL_CTL_ADD, p[0], &ev); close(p[1]);
         ok("EPOLLONESHOT tells once", epoll_wait(in, &ev, 1, 1000) == 1 && epoll_wait(in, &ev, 1, 50) == 0);
         close(in); close(out); close(p[0]);
