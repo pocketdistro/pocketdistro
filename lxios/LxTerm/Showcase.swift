@@ -87,7 +87,16 @@ import WebKit
             var c = URLComponents(url: at, resolvingAgainstBaseURL: false)!
             c.queryItems = [URLQueryItem(name: "folder", value: "/root"), URLQueryItem(name: "payload", value: "[[\"openFile\",\"vscode-remote://localhost:\(at.port ?? 8080)/root/sunflower.py\"]]")]
             desk.page(w).load(c.url!)
-            await Pause.main(240)
+            // (its theme and Python's colours come once its extensions run: minutes on a busy Mac)
+            var seen = ""
+            let t = Date()
+            while Date().timeIntervalSince(t) < 900 {
+                seen = (try? await desk.page(w).web.evaluateJavaScript("(document.querySelector('.monaco-workbench.vs-dark')?'dark':'light')+' '+new Set([...document.querySelectorAll('.view-line span span')].map(e=>e.className)).size")) as? String ?? ""
+                if seen.hasPrefix("dark"), Int(seen.dropFirst(5)) ?? 0 > 2 { break }
+                await Pause.main(5)
+            }
+            say("VS Code shows: \(seen) after \(Int(Date().timeIntervalSince(t))) s")
+            await Pause.main(20)
         }
         Task { @MainActor in
             await Pause.main(4)

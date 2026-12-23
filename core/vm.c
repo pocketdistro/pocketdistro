@@ -502,5 +502,6 @@ const char *aoi_vm_clone(struct aoi_vm *dst, const struct aoi_vm *src)
             if (k < HOST_PAGE / 8) memcpy(d + hp, s + hp, HOST_PAGE);
         }
     }
+    memcpy(dst->filemap, src->filemap, nci);                       /* (on_bus: the child's pages may still come from a file) */
     return NULL;
 }

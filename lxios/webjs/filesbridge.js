@@ -25,6 +25,9 @@
         parts.reverse();
         return '/' + parts.join('/');
     }
+    /* a file deleted in the Files app: its name is forgotten here too, or it could not be made again */
+    function gone(node) { try { if (node.parent !== node) FS.hashRemoveNode(node); } catch (e) {} }
+    function goneIn(parent, name) { try { gone(FS.lookupNode(parent, name)); } catch (e) {} }
     function stat(path) { return JSON.parse(text(call('stat', path))); }   /* {mode, size, mtime} */
     var B = {
         mount: function (mount) { return B.createNode(null, '/', 16384 | 511, 0); },
@@ -36,12 +39,15 @@
         },
         node_ops: {
             getattr: function (node) {
-                var st = stat(realPath(node)), t = new Date(st.mtime * 1000);
+                var st; try { st = stat(realPath(node)); } catch (e) { if (e.errno === 44) gone(node); throw e; }
+                var t = new Date(st.mtime * 1000);
                 return { dev: 1, ino: node.id, mode: st.mode, nlink: 1, uid: 0, gid: 0, rdev: 0, size: st.size,
                          atime: t, mtime: t, ctime: t, blksize: 4096, blocks: Math.ceil(st.size / 512) };
             },
             setattr: function (node, attr) {
-                if (attr.size !== undefined) call('truncate', realPath(node), '&size=' + attr.size);
+                if (attr.size === undefined || attr.size === null) return;
+                try { call('truncate', realPath(node), '&size=' + attr.size); }
+                catch (e) { if (e.errno !== 44 || attr.size) throw e; call('create', realPath(node)); }   /* (open(…, O_TRUNC) of one that is gone) */
             },
             lookup: function (parent, name) {
                 var path = realPath(parent) + (parent.parent === parent ? '' : '/') + name, st;
@@ -58,8 +64,8 @@
                 call('rename', realPath(old), '&to=' + encodeURIComponent(to));
                 old.name = newName;
             },
-            unlink: function (parent, name) { call('unlink', realPath(parent) + (parent.parent === parent ? '' : '/') + name); },
-            rmdir: function (parent, name) { call('rmdir', realPath(parent) + (parent.parent === parent ? '' : '/') + name); },
+            unlink: function (parent, name) { try { call('unlink', realPath(parent) + (parent.parent === parent ? '' : '/') + name); } catch (e) { if (e.errno === 44) goneIn(parent, name); throw e; } },
+            rmdir: function (parent, name) { try { call('rmdir', realPath(parent) + (parent.parent === parent ? '' : '/') + name); } catch (e) { if (e.errno === 44) goneIn(parent, name); throw e; } },
             readdir: function (node) { return ['.', '..'].concat(text(call('readdir', realPath(node))).split('\n').filter(Boolean)); },
             symlink: function () { throw new FS.ErrnoError(63); },
             readlink: function () { throw new FS.ErrnoError(28); },

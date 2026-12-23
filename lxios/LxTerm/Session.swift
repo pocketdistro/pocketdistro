@@ -248,7 +248,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         exited = false
         if accelerated {
             let term = view.getTerminal()
-            history.removeAll()
+            lock.lock(); history.removeAll(); lock.unlock()
             webID = WebEngine.shared.start(self, cols: size?.cols ?? max(term.cols, 20), rows: size?.rows ?? max(term.rows, 5))
             if ProcessInfo.processInfo.arguments.contains("-accel") || ProcessInfo.processInfo.arguments.contains("-accel2") { accelTest() }
             return
@@ -259,13 +259,17 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         var res: Int32 = 0
         let term = view.getTerminal()
         let cols = Int32(max(term.cols, 20)), rows = Int32(max(term.rows, 5))
+        var old: [UInt8] = []
         if FileManager.default.fileExists(atPath: snapPath), let log = try? Data(contentsOf: logPath) {
-            history = [UInt8](log.suffix(Session.historyMax))
+            old = [UInt8](log.suffix(Session.historyMax))
         }
+        lock.lock(); history = old; lock.unlock()                  // (before the shell: it prints on its own thread)
         lx_engine_prepare_root(distro.root.path)                  // (the DNS servers of the network the phone is on now)
         handle = lx_session_start(distro.builtIn ? nil : distro.root.path, snapPath, cols, rows, { ctx, s, n in
             guard let ctx, let s else { return }
-            Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { $0.output(UnsafeRawPointer(s), n) }
+            let link = Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue()
+            link.use { $0.output(UnsafeRawPointer(s), n) }
+            link.waitForRoom()
         }, { ctx in
             guard let ctx else { return }
             Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { me in DispatchQueue.main.async { me.shellEnded() } }
@@ -281,10 +285,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         }
         if let size, let handle { lx_session_resize(handle, Int32(size.cols), Int32(size.rows)) }
         if ProcessInfo.processInfo.arguments.contains("-demo"), !resumed { demo() }
-        if resumed, !history.isEmpty {
-            view.feed(byteArray: history[...])                // what it showed before
-        } else {
-            history.removeAll()
+        if resumed, !old.isEmpty {
+            view.feed(byteArray: old[...])                    // what it showed before
+        } else if !old.isEmpty {
+            lock.lock(); history.removeFirst(min(old.count, history.count)); lock.unlock()
         }
     }
 
@@ -353,14 +357,25 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// While text is selected the screen stands still (up to 4 MB of output), as in other terminals.
     private func flush(evenSelected: Bool = false) {
         lock.lock()
-        if !evenSelected, view.selectionActive, pending.count < 4 << 20 { flushQueued = false; lock.unlock(); return }
-        let data = pending
-        pending.removeAll(keepingCapacity: true)
-        flushQueued = false
+        if !evenSelected, view.selectionActive, pending.count < 4 << 20 { flushQueued = false; held = true; lock.unlock(); return }
+        // (a piece at a time, so that keys and touches come between them)
+        let n = evenSelected ? pending.count : min(pending.count, 256 * 1024)
+        let data = pending[pending.startIndex..<pending.startIndex + n]
+        pending = Array(pending[(pending.startIndex + n)...])
+        flushQueued = !pending.isEmpty
+        let more = flushQueued
+        held = view.selectionActive
         lock.unlock()
-        if !data.isEmpty { view.feed(byteArray: data[...]) }
+        if !data.isEmpty { view.feed(byteArray: data) }
         updateTitle()
+        if more { DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in self?.flush() } }
     }
+
+    private var held = false                                       // (text is selected: more may wait, see flush)
+    var waiting: Int { lock.lock(); defer { lock.unlock() }; return pending.count }
+    /// More output waits than the screen takes in: the program that prints waits a little, as with a
+    /// real terminal (`yes` filled the memory until iOS ended the app).
+    var full: Bool { lock.lock(); defer { lock.unlock() }; return pending.count > (held ? 5 << 20 : 1 << 20) }
 
     /// A program other than the shell is in the foreground (Awake: the screen stays on).
     var runningProgram: Bool { handle != nil && !exited && !Session.shells.contains(program) }
@@ -604,6 +619,17 @@ final class SessionLink: @unchecked Sendable {
     func use(_ f: (Session) -> Void) {
         lock.lock(); defer { lock.unlock() }
         if let session { f(session) }
+    }
+
+    /// On the printing program's thread. Not for long: the app's main thread may be waiting for it.
+    func waitForRoom() {
+        if Thread.isMainThread { return }
+        for _ in 0..<100 {
+            var full = false                                      // (no Session held here: its last owner must be the main thread)
+            use { full = $0.full }
+            guard full else { return }
+            usleep(2000)
+        }
     }
 
     /// The tab closes. Waits for output that is being taken in.

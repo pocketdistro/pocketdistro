@@ -37,19 +37,11 @@ s=0
 for i in range(300000): s+=i
 d=[{"k": i} for i in range(30000)]
 print(s, len(re.findall(r"[0-9]+", json.dumps(d))))' >/dev/null || exit 1
-echo "== debug symbols (function bounds), natively"
-mount -t proc proc "$R/proc"; mount --rbind /dev "$R/dev"
-chmod 1777 "$R/tmp"                                         # (apt's _apt user writes its temporary files there)
-chroot "$R" /bin/bash -c '. /etc/os-release; echo "deb http://deb.debian.org/debian-debug $VERSION_CODENAME-debug main" > /etc/apt/sources.list.d/lx-debug.list
-apt-get update -qq -o APT::Sandbox::User=root 2>&1 | tail -n 3
-for p in libapt-pkg7.0-dbgsym apt-dbgsym liblz4-1-dbgsym libxxhash0-dbgsym libc6-dbg libstdc++6-dbgsym libgcc-s1-dbgsym \
-         dpkg-dbgsym bash-dbgsym zlib1g-dbgsym liblzma5-dbgsym libzstd1-dbgsym libbz2-1.0-dbgsym libgnutls30t64-dbgsym \
-         libpython3.13-dbgsym libpython3.13-minimal-dbgsym python3.13-dbgsym libudev1-dbgsym libsystemd0-dbgsym; do
-    apt-get install -y -qq -o APT::Sandbox::User=root "$p" > /dev/null 2>&1 && echo "   $p" || echo "   (no $p)"
-done
-ls /usr/lib/debug/.build-id | wc -l
-rm -f /etc/apt/sources.list.d/lx-debug.list'
-umount -R "$R/dev" "$R/proc"
+echo "== debug symbols (function bounds), of the shipped versions"
+python3 tools/debug-symbols.py "$R" libapt-pkg7.0-dbgsym apt-dbgsym liblz4-1-dbgsym libxxhash0-dbgsym libc6-dbg \
+    libstdc++6-dbgsym libgcc-s1-dbgsym dpkg-dbgsym bash-dbgsym zlib1g-dbgsym liblzma5-dbgsym libzstd1-dbgsym \
+    libbz2-1.0-dbgsym libgnutls30t64-dbgsym libpython3.13-dbgsym libpython3.13-minimal-dbgsym python3.13-dbgsym \
+    libudev1-dbgsym libsystemd0-dbgsym
 PROF_EXCLUDE='^_*(mem(cpy|move|set|chr|cmp)|rawmemchr|str(len|nlen|chr|chrnul|rchr|cmp|ncmp|cpy)|stpcpy)(_|$)' \
     python3 tests/linux/prof_funcs.py "$R" 0.99 build/ranges build/prof/*.prof
 
