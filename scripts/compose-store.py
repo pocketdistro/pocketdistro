@@ -115,7 +115,7 @@ def main():
         im = Image.open(p).convert('RGB')
         if a == 'oldpad' and b in ('distros', 'programs'):   # the sheet itself: around it there is only the dimmed terminal
             im = im.crop((456, 716, 1608, 2040))
-        return im.rotate(90, expand=True) if a == 'ipad' and im.height > im.width else im
+        return im.rotate(90, expand=True) if (a == 'ipad' or b.startswith('side-')) and im.height > im.width else im   # (the simulator turned: stored upright)
 
     for lang in ('en', 'tr'):
         (out / lang).mkdir(parents=True, exist_ok=True)
