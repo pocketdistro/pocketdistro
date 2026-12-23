@@ -3,11 +3,11 @@ name: Showcase
 
 on:
   push:
-    branches: [showcase]
+    branches: [showcase, showcase-pad]
   workflow_dispatch:
 
 concurrency:
-  group: showcase
+  group: ${{ github.ref }}-showcase
   cancel-in-progress: true
 
 jobs:
@@ -45,7 +45,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: iphone, device: 'iPhone 17 Pro Max' }
           - { id: ipad, device: 'iPad Pro 13-inch (M5)' }
     name: ${{ matrix.id }}
     steps:
