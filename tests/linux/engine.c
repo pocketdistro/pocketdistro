@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/epoll.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <sys/eventfd.h>
@@ -75,6 +79,187 @@ static long asks(int rd, int wr, int poll_it)
     return (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
 }
 
+static long now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000 + t.tv_nsec / 1000000; }
+
+static volatile int got;
+static void on_sig(int s) { got = s; }
+
+/* What programs do that the engine got wrong once (the second review, December 2026). */
+static void second_review(void)
+{
+    int fd, p[2], q[2], i, st, good, sv[2];
+    char *a, *big, b[64];
+    long t0, n;
+    pid_t c;
+    struct sigaction sa;
+    sigset_t set, none;
+    struct timespec ts, rem;
+
+    /* locks between processes: two of them add to one word */
+    a = mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    c = fork();
+    for (i = 0; i < 300000; i++) {
+        unsigned f, v;
+        unsigned long l, h, w = 1;
+        __asm__ volatile("1: ldaxr %w0, [%2]\n add %w0, %w0, #1\n stlxr %w1, %w0, [%2]\n cbnz %w1, 1b" : "=&r"(v), "=&r"(f) : "r"(a) : "memory");
+        __asm__ volatile(".arch_extension lse\n ldaddal %0, %0, [%1]" : "+r"(w) : "r"(a + 64) : "memory");
+        __asm__ volatile("1: ldaxp %0, %1, [%3]\n add %0, %0, #1\n add %1, %1, #2\n stlxp %w2, %0, %1, [%3]\n cbnz %w2, 1b"
+                         : "=&r"(l), "=&r"(h), "=&r"(f) : "r"(a + 128) : "memory");
+    }
+    if (!c) _exit(0);
+    waitpid(c, &st, 0);
+    printf("     two processes, 300000 each: %u %lu %lu %lu\n", *(unsigned *)a, *(unsigned long *)(a + 64), *(unsigned long *)(a + 128), *(unsigned long *)(a + 136));
+    ok("atomics between processes", *(unsigned *)a == 600000 && *(unsigned long *)(a + 64) == 600000 &&
+       *(unsigned long *)(a + 128) == 600000 && *(unsigned long *)(a + 136) == 1200000);
+
+    ok("F_DUPFD with a negative minimum", fcntl(1, F_DUPFD, -1) == -1 && errno == EINVAL);
+    ok("mmap of a negative size", mmap(NULL, (size_t)-2147483648LL, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) == MAP_FAILED && errno == ENOMEM);
+
+    /* a blocking write takes everything */
+    big = malloc(400000); memset(big, 'w', 400000);
+    if (pipe(p)) return;
+    if (!(c = fork())) {
+        close(p[1]); n = 0;
+        usleep(100000);
+        while ((i = (int)read(p[0], b, sizeof b)) > 0) n += i;
+        _exit(n == 400000 ? 0 : 1);
+    }
+    close(p[0]); n = write(p[1], big, 400000); close(p[1]); waitpid(c, &st, 0);
+    ok("a blocking write to a pipe writes all of it", n == 400000 && st == 0);
+    socketpair(AF_UNIX, SOCK_STREAM, 0, sv);
+    if (!(c = fork())) { close(sv[0]); n = write(sv[1], big, 400000); _exit(n == 400000 ? 0 : 1); }
+    close(sv[1]);
+    ok("MSG_PEEK leaves the bytes", recv(sv[0], b, 4, MSG_PEEK) == 4 && !memcmp(b, "wwww", 4));
+    n = recv(sv[0], big, 400000, MSG_WAITALL);
+    ok("MSG_WAITALL waits for all", n == 400000);
+    waitpid(c, &st, 0); ok("and the write that fed it was whole", st == 0);
+    close(sv[0]);
+
+    /* two processes talk through pipes: each answer as soon as it is there */
+    if (pipe(p) || pipe(q)) return;
+    if (!(c = fork())) { close(p[1]); close(q[0]); while (read(p[0], b, 1) == 1) if (write(q[1], b, 1) != 1) break; _exit(0); }
+    close(p[0]); close(q[1]);
+    t0 = now_ms();
+    for (i = 0; i < 2000; i++) if (write(p[1], "x", 1) != 1 || read(q[0], b, 1) != 1) break;
+    n = now_ms() - t0; close(p[1]); close(q[0]); waitpid(c, &st, 0);
+    printf("     2000 questions to another process: %ld ms\n", n);
+    ok("another process is heard at once", i == 2000 && n < 1000);
+
+    /* a FIFO's reader first, its writer later */
+    unlink("/root/ff"); mkfifo("/root/ff", 0600);
+    if (!(c = fork())) { usleep(200000); fd = open("/root/ff", O_WRONLY); if (write(fd, "hello", 5) < 5) _exit(1); _exit(0); }
+    fd = open("/root/ff", O_RDONLY); n = read(fd, b, 5); good = n == 5 && read(fd, b + 5, 1) == 0; close(fd); waitpid(c, &st, 0);
+    ok("a FIFO's reader waits for a writer", good && st == 0);
+    if (!(c = fork())) { usleep(200000); fd = open("/root/ff", O_RDONLY); _exit(read(fd, b, 5) == 5 ? 0 : 1); }
+    fd = open("/root/ff", O_WRONLY); n = fd < 0 ? -1 : write(fd, "hello", 5); close(fd); waitpid(c, &st, 0);
+    ok("a FIFO's writer waits for a reader", n == 5 && st == 0);
+    unlink("/root/ff");
+
+    /* a shared mapping that grows is still the file's */
+    fd = open("/root/grow", O_RDWR | O_CREAT | O_TRUNC, 0644);
+    if (ftruncate(fd, 65536)) return;
+    a = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    a[1] = 'a';
+    a = mremap(a, 16384, 65536, MREMAP_MAYMOVE);
+    good = a != MAP_FAILED && a[1] == 'a';
+    if (good) { a[2] = 'b'; a[50000] = 'c'; msync(a, 65536, MS_SYNC); munmap(a, 65536); }
+    pread(fd, b, 3, 0); good = good && b[1] == 'a' && b[2] == 'b'; pread(fd, b, 1, 50000);
+    ok("mremap of a shared file mapping", good && b[0] == 'c');
+
+    /* a mapped file that becomes shorter must not end everything */
+    a = mmap(NULL, 65536, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (!(c = fork())) {
+        char *m = mmap(NULL, 65536, PROT_READ, MAP_SHARED, fd, 0);
+        if (ftruncate(fd, 10)) _exit(3);
+        for (i = 0, n = 0; i < 65536; i += 4096) n += ((volatile char *)a)[i] + ((volatile char *)m)[i];
+        _exit(n == 12345 ? 1 : 0);
+    }
+    waitpid(c, &st, 0);
+    ok("a mapped file cut short", (WIFEXITED(st) && !WEXITSTATUS(st)) || (WIFSIGNALED(st) && WTERMSIG(st) == SIGBUS));
+    munmap(a, 65536); close(fd);
+
+    /* names: a symbolic link itself gets the second name, truncate follows it */
+    fd = open("/root/file", O_RDWR | O_CREAT | O_TRUNC, 0644); i = (int)write(fd, "123456", 6); close(fd);
+    unlink("/root/sl"); unlink("/root/hl"); good = !symlink("file", "/root/sl") && !link("/root/sl", "/root/hl");
+    ok("link of a symbolic link", good && readlink("/root/hl", b, sizeof b) == 4);
+    { struct stat s1; ok("truncate through a symbolic link", !truncate("/root/sl", 3) && !stat("/root/file", &s1) && s1.st_size == 3); }
+    unlink("/root/sl"); unlink("/root/hl");
+
+    /* waiting with a signal mask, as make and sshd do */
+    memset(&sa, 0, sizeof sa); sa.sa_handler = on_sig; sa.sa_flags = SA_RESTART; sigaction(SIGCHLD, &sa, NULL);
+    sigemptyset(&set); sigaddset(&set, SIGCHLD); sigprocmask(SIG_BLOCK, &set, NULL); sigemptyset(&none);
+    if (pipe(p)) return;
+    for (i = 0; i < 4; i++) {
+        struct pollfd pf = { p[0], POLLIN, 0 };
+        struct epoll_event ev;
+        fd_set r;
+        got = 0; errno = 0;
+        if (!(c = fork())) { usleep(100000); _exit(0); }
+        ts.tv_sec = 5; ts.tv_nsec = 0; t0 = now_ms();
+        FD_ZERO(&r); FD_SET(p[0], &r);
+        if (i == 0) n = pselect(p[0] + 1, &r, NULL, NULL, &ts, &none);
+        else if (i == 1) n = ppoll(&pf, 1, &ts, &none);
+        else if (i == 2) { fd = epoll_create1(0); ev.events = EPOLLIN; ev.data.fd = 1; epoll_ctl(fd, EPOLL_CTL_ADD, p[0], &ev); n = epoll_pwait(fd, &ev, 1, 5000, &none); close(fd); }
+        else n = sigsuspend(&none);
+        good = n == -1 && errno == EINTR && got == SIGCHLD && now_ms() - t0 < 2000;
+        sigprocmask(SIG_BLOCK, NULL, &set);
+        ok(i == 0 ? "pselect with a signal mask" : i == 1 ? "ppoll with a signal mask" : i == 2 ? "epoll_pwait with a signal mask" : "sigsuspend",
+           good && sigismember(&set, SIGCHLD));
+        waitpid(c, &st, 0);
+    }
+    signal(SIGCHLD, SIG_DFL); sigprocmask(SIG_SETMASK, &none, NULL);
+
+    /* an epoll set inside another; EPOLLONESHOT tells once */
+    {
+        int in = epoll_create1(0), out = epoll_create1(0);
+        struct epoll_event ev = { EPOLLIN, { 0 } };
+        epoll_ctl(in, EPOLL_CTL_ADD, p[0], &ev); epoll_ctl(out, EPOLL_CTL_ADD, in, &ev);
+        good = epoll_wait(out, &ev, 1, 0) == 0;
+        i = (int)write(p[1], "x", 1);
+        ok("an epoll set inside another", good && epoll_wait(out, &ev, 1, 1000) == 1);
+        close(in);
+        in = epoll_create1(0); ev.events = EPOLLIN | EPOLLONESHOT; epoll_ctl(in, EPOLL_CTL_ADD, p[0], &ev); close(p[1]);
+        ok("EPOLLONESHOT tells once", epoll_wait(in, &ev, 1, 1000) == 1 && epoll_wait(in, &ev, 1, 50) == 0);
+        close(in); close(out); close(p[0]);
+    }
+
+    /* an interrupted sleep says what is left */
+    sa.sa_handler = on_sig; sa.sa_flags = 0; sigaction(SIGALRM, &sa, NULL);
+    ts.tv_sec = 3; ts.tv_nsec = 0; rem.tv_sec = -1; alarm(1);
+    ok("nanosleep says what was left", nanosleep(&ts, &rem) == -1 && errno == EINTR && rem.tv_sec >= 1 && rem.tv_sec <= 2);
+
+    fd = socket(AF_INET, SOCK_DGRAM, 0);
+    { struct timeval tv = { 0, 200000 }; struct sockaddr_in in = { AF_INET, 0, { 0 }, { 0 } };
+      bind(fd, (struct sockaddr *)&in, sizeof in); setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); }
+    t0 = now_ms(); n = recv(fd, b, 1, 0); i = errno; t0 = now_ms() - t0; close(fd);
+    ok("SO_RCVTIMEO ends a wait", n == -1 && i == EAGAIN && t0 >= 150 && t0 < 1500);
+
+    if (!(c = fork())) { __builtin_trap(); _exit(0); }
+    waitpid(c, &st, 0); ok("brk is SIGTRAP", WIFSIGNALED(st) && WTERMSIG(st) == SIGTRAP);
+
+    /* a long command line; a script whose interpreter is missing */
+    if (!(c = fork())) {
+        char **v = calloc(20002, sizeof *v);
+        for (i = 0; i < 20000; i++) v[i] = i ? "some-file-name.txt" : "true";
+        execv("/bin/true", v); _exit(99);
+    }
+    waitpid(c, &st, 0); ok("20000 arguments", st == 0);
+    fd = open("/root/scr", O_RDWR | O_CREAT | O_TRUNC, 0755); i = (int)write(fd, "#!/no/such/thing\n", 17); close(fd);
+    execl("/root/scr", "scr", (char *)NULL); ok("a script without its interpreter", errno == ENOENT);
+    unlink("/root/scr"); unlink("/root/file"); unlink("/root/grow");
+
+    {   /* vector instructions codecs use */
+        static const int x[4] = { 5, -5, 0x7fffffff, 100 }, sh[4] = { -1, -1, 1, 3 };
+        static const short h1[4] = { -32768, 100, -200, 3 }, h2[4] = { -32768, 200, 50, 4 };
+        int r1[4], r2[4], r3[4];
+        __asm__ volatile("ldr q0, [%0]\n ldr q1, [%1]\n srshl v2.4s, v0.4s, v1.4s\n str q2, [%2]\n sqrshl v2.4s, v0.4s, v1.4s\n str q2, [%3]"
+                         : : "r"(x), "r"(sh), "r"(r1), "r"(r2) : "v0", "v1", "v2", "memory");
+        __asm__ volatile("ldr d0, [%0]\n ldr d1, [%1]\n sqdmull v2.4s, v0.4h, v1.4h\n str q2, [%2]" : : "r"(h1), "r"(h2), "r"(r3) : "v0", "v1", "v2", "memory");
+        ok("srshl, sqrshl, sqdmull", r1[0] == 3 && r1[1] == -2 && r1[2] == -2 && r1[3] == 800 && r2[0] == 3 && r2[2] == 0x7fffffff &&
+           r2[3] == 800 && r3[0] == 0x7fffffff && r3[1] == 40000 && r3[2] == -20000 && r3[3] == 24);
+    }
+}
+
 int main(void)
 {
     long ms;
@@ -83,6 +268,7 @@ int main(void)
     char *a, b[16];
     pid_t c;
 
+    setvbuf(stdout, NULL, _IONBF, 0);
     ok("a terminal", !pty(&m0, &s0) && says(m0, s0, 'a'));
     for (i = 0; i < 300 && good; i++) { if (pty(&m, &s)) { good = 0; break; } if (i % 50 == 49) good = says(m, s, 'b'); close(s); close(m); }
     ok("300 terminals, one after the other", good);
@@ -143,5 +329,7 @@ int main(void)
     ok("a waiting thread hears at once (pipe, select)", ms >= 0 && ms < 400);
     fd = eventfd(0, 0); ms = asks(fd, fd, 1); printf("     500 answers through an eventfd: %ld ms\n", ms);
     ok("a waiting thread hears at once (eventfd, poll)", ms >= 0 && ms < 400);
+    fflush(stdout);
+    second_review();
     return bad;
 }
