@@ -73,6 +73,7 @@ import UserNotifications
     /// Where Codex is installed (it stays there while it runs), else the default distribution.
     var distro: Distro? { running ?? Launcher.any("codex")?.home }
     private var running: Distro?
+    @Published var pictures: [String] = []                         // (for the next message, paths inside Linux; kept likewise)
     @Published var draft = ""                                      // (kept while its window is put aside)
     private var held: [[String: Any]] = []                         // (sent before Codex said that it has begun)
     private var stopSoon = false

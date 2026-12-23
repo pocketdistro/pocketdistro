@@ -44,17 +44,29 @@ final class Desktop: ObservableObject {
 
     static func isLinuxApp(_ u: URL) -> Bool { u.path.hasSuffix("vnc.html") }
 
+    /// (a window that is closing is drawn once more: nothing is kept for it)
+    private func there(_ w: Window) -> Bool { windows.contains { $0.id == w.id } }
+
     func keyboard(_ w: Window) -> LinuxKeyboard {
         if let k = keyboards[w.id] { return k }
         let k = LinuxKeyboard(page(w).web)
-        keyboards[w.id] = k
+        if there(w) { keyboards[w.id] = k }
         return k
     }
 
     /// A Linux app ended by itself (its own Quit): its display is gone, and its window goes too.
     private var displays = Set<Int>()
-    var opening = Set<Int>()                                       // (Linux apps that have not drawn yet)
-    var isOpening: Bool { Launcher.linuxApps.contains { l in l.port.map(opening.contains) == true && Store.shared?.serving(l.id) == true } }
+    var opening = Set<Int>() {                                     // (Linux apps that have not drawn yet)
+        didSet { for p in opening.subtracting(oldValue) { openingSince[p] = Date() } }
+    }
+    private var openingSince: [Int: Date] = [:]
+    /// (keeps the screen on; not for ever: one put aside before it drew is not watched)
+    var isOpening: Bool {
+        Launcher.linuxApps.contains { l in
+            guard let p = l.port, opening.contains(p), Date().timeIntervalSince(openingSince[p] ?? .distantPast) < 600 else { return false }
+            return Store.shared?.serving(l.id) == true
+        }
+    }
     /// Linux apps asked to close: they may ask about unsaved work first (LinuxAppPage says so).
     @Published var closing: [UUID: Date] = [:]
     @Published var asking: UUID?                                   // (an editor closed with changes in it: save them?)
@@ -63,8 +75,23 @@ final class Desktop: ObservableObject {
     func file(_ w: Window, _ place: String) -> TextFile {
         if let f = files[w.id] { return f }
         let f = TextFile(place)
-        files[w.id] = f
+        if there(w) { files[w.id] = f }
         return f
+    }
+
+    /// The app goes to the background, where iOS may end it: what editors have not saved is kept.
+    func keepDrafts() { for f in files.values { f.keepDraft() } }
+
+    /// A file or folder got another name in a Files window: windows that show it follow.
+    func renamed(_ from: String, to: String) {
+        func new(_ p: String) -> String? { p == from ? to : p.hasPrefix(from + "/") ? to + p.dropFirst(from.count) : nil }
+        for i in windows.indices {
+            switch windows[i].kind {
+            case .editor(let p): if let n = new(p) { files[windows[i].id]?.moved(to: n); windows[i].kind = .editor(n) }
+            case .files(let p): if let n = new(p) { windows[i].kind = .files(n) }
+            default: break
+            }
+        }
     }
 
     static func linuxApp(_ k: Kind) -> Launcher? {
@@ -114,6 +141,7 @@ final class Desktop: ObservableObject {
     func page(_ w: Window) -> BrowserModel {
         if let m = pages[w.id] { return m }
         let m = BrowserModel()
+        guard there(w) else { return m }
         pages[w.id] = m
         if w.kind == .vscode {
             // VS Code's sizes are a computer's: on a phone its page is laid out 25% wider and shown
@@ -150,6 +178,9 @@ final class Desktop: ObservableObject {
             windows[i].minimized = false; focus(windows[i].id); return
         }
         if Desktop.webProgram(kind) != nil, let i = windows.firstIndex(where: { Desktop.webProgram($0.kind)?.port == Desktop.webProgram(kind)?.port }) {
+            windows[i].minimized = false; focus(windows[i].id); return
+        }
+        if case .editor = kind, let i = windows.firstIndex(where: { $0.kind == kind }) {   // (a second one would show the file without what is typed in the first)
             windows[i].minimized = false; focus(windows[i].id); return
         }
         if kind == .vscode || kind == .codex, let i = windows.firstIndex(where: { $0.kind == kind }) {
@@ -202,6 +233,7 @@ final class Desktop: ObservableObject {
     }
     /// (the keyboard makes the area smaller too, for a moment: windows stay where they are)
     var keyboardShownNow = false
+    var tall: CGFloat = 0                                          // (the desktop's height without the keyboard)
 
     /// A phone held upright: one window at a time, filling the desktop.
     var compact: Bool { area.width < 700 }
@@ -226,7 +258,7 @@ final class Desktop: ObservableObject {
             }
         }
         let w = windows.remove(at: i)
-        files[id] = nil; closing[id] = nil
+        files[id]?.dropDraft(); files[id] = nil; closing[id] = nil
         if let l = Desktop.linuxApp(w.kind) {
             if let p = l.port { opening.remove(p) }
             Store.shared?.endService(l.id)
@@ -277,6 +309,7 @@ final class Desktop: ObservableObject {
         guard shown.count > 1, let i = windows.firstIndex(where: { $0.id == id }) else { return }
         if forward {
             let w = windows.remove(at: i); windows.insert(w, at: 0)     // this one to the back: the next comes up
+            if let f = front { focus(f.id, keyboard: false) }           // (and what is typed goes there)
         } else if let back = shown.first {
             focus(back.id, keyboard: false)                             // the backmost to the front
         }
@@ -297,7 +330,7 @@ final class Desktop: ObservableObject {
     func drop(_ id: UUID, finger: CGPoint, in area: CGSize, to frame: CGRect) {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
         let x = finger.x, y = finger.y                                  // (the finger, on the desktop)
-        let half = CGSize(width: area.width / 2, height: area.height)
+        let half = CGSize(width: area.width / 2, height: keyboardShownNow ? max(area.height, tall) : area.height)
         if x < 24 { windows[i].frame = CGRect(origin: .zero, size: half); return }
         if x > area.width - 24 { windows[i].frame = CGRect(origin: CGPoint(x: area.width / 2, y: 0), size: half); return }
         if y < 12 { windows[i].maximized = true; return }
@@ -385,6 +418,13 @@ final class Desktop: ObservableObject {
         UserDefaults.standard.set(workspaces, forKey: "desktopWorkspaceNames")
     }
 
+    /// The window that shows this already, or a new one.
+    private func reuse(_ k: Kind) -> UUID? {
+        if let i = windows.lastIndex(where: { $0.kind == k }) { let id = windows[i].id; windows[i].minimized = false; focus(id, keyboard: false); return id }
+        open(k)
+        return windows.last?.id
+    }
+
     /// The workspace's windows where they were; other windows are minimized, nothing is closed
     /// (a shell keeps running). Its shells reuse open tabs of the same distribution first.
     func openWorkspace(_ name: String, _ store: Store) {
@@ -403,13 +443,13 @@ final class Desktop: ObservableObject {
                 guard let s = sid else { continue }
                 usedShells.insert(s); open(.shell(s))
                 id = windows.first { $0.kind == .shell(s) }?.id
-            case "page": if let u = URL(string: v.arg) { open(.page(u)); id = windows.last?.id }
+            case "page": if let u = URL(string: v.arg) { id = reuse(.page(u)) }
             case "program":
                 guard let l = (Launcher.linuxApps + Launcher.known).first(where: { $0.id == v.arg }) else { continue }
                 launch(l, store)
                 id = windows.first { (Desktop.linuxApp($0.kind) ?? Desktop.webProgram($0.kind))?.id == l.id }?.id
-            case "files": open(.files(v.arg)); id = windows.last?.id
-            case "editor": open(.editor(v.arg)); id = windows.last?.id
+            case "files": id = reuse(.files(v.arg))
+            case "editor": id = reuse(.editor(v.arg))
             case "codex": open(.codex); id = windows.first { $0.kind == .codex }?.id
             case "vscode": openVSCode(store); id = windows.first { $0.kind == .vscode }?.id
             default: continue
@@ -709,7 +749,8 @@ struct DesktopView: View {
                 .coordinateSpace(name: "desk")                     // (a window's drag measured on the desktop, not on the window that moves)
                 .animation(.spring(duration: 0.28), value: desk.windows.map { "\($0.id)\($0.minimized)" })
                 .onAppear {
-                    desk.area = proxy.size; desk.sync(with: store)
+                    desk.keyboardShownNow = false; desk.area = proxy.size; desk.tall = proxy.size.height
+                    desk.sync(with: store); desk.keepInside()      // (the device may have been turned outside the Desktop)
                     if ProcessInfo.processInfo.arguments.contains("-desktop"), desk.windows.count < 3 {   // (CI's screenshot)
                         desk.open(.files(LinuxPath.home)); desk.open(.vscode)
                         #if DEBUG
@@ -720,7 +761,7 @@ struct DesktopView: View {
                     if ProcessInfo.processInfo.arguments.contains("-emptydesk") { for i in desk.windows.indices { desk.windows[i].minimized = true } }
                     #endif
                 }
-                .onChange(of: proxy.size) { _, s in desk.area = s; desk.keepInside() }
+                .onChange(of: proxy.size) { _, s in desk.area = s; if !desk.keyboardShownNow { desk.tall = s.height }; desk.keepInside() }
                 .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in   // a link to a server in Linux
                     if let u = n.object as? URL { desk.open(.page(BrowserView.local(u) ?? u)) }
                 }
@@ -961,10 +1002,11 @@ struct DesktopIcons: View {
     private static let client = "command -v ssh >/dev/null 2>&1 || { echo 'Installing the SSH client…'; (apt-get install -y -qq openssh-client || dnf install -y -q openssh-clients || apk add -q openssh-client || zypper -n -q install openssh-clients || pacman -Sy --noconfirm openssh) >/dev/null 2>&1; }; "
 
     static func command(_ s: String) -> String {
-        var target = s, port = "22"
-        if let r = s.range(of: #":(\d{1,5})$"#, options: .regularExpression), !s.hasSuffix("]") {
+        var target = s, port = "22"                                // (an IPv6 address has colons of its own: its port follows brackets)
+        if let r = s.range(of: #":(\d{1,5})$"#, options: .regularExpression), s.filter({ $0 == ":" }).count == 1 || s[..<r.lowerBound].hasSuffix("]") {
             port = String(s[r].dropFirst()); target = String(s[..<r.lowerBound])
         }
+        target.removeAll { $0 == "[" || $0 == "]" }
         return client + "exec ssh -o ServerAliveInterval=30 -p \(port) \(target)"
     }
 
@@ -1136,8 +1178,13 @@ struct DesktopWindowView: View {
             let w = (area.width - 6) / 2
             return CGRect(x: desk.rightHalf(window.id) ? w + 6 : 0, y: 0, width: w, height: area.height)
         }
-        return CGRect(x: window.frame.minX + drag.width, y: window.frame.minY + drag.height,
-                      width: max(260, window.frame.width + resize.width), height: max(170, window.frame.height + resize.height))
+        var f = CGRect(x: window.frame.minX + drag.width, y: window.frame.minY + drag.height,
+                       width: max(260, window.frame.width + resize.width), height: max(170, window.frame.height + resize.height))
+        if desk.keyboardShownNow, isFront {                        // (an iPad's keyboard: the window typed in stays in sight, and goes back)
+            f.size.height = min(f.height, max(170, area.height))
+            f.origin.y = min(f.minY, max(0, area.height - f.height))
+        }
+        return f
     }
 
     private var isFront: Bool { desk.front?.id == window.id }
@@ -1310,7 +1357,7 @@ struct DesktopPage: View {
                 .overlay {
                     if let f = model.failed {
                         ContentUnavailableView { Label("Nothing answers here", systemImage: "network.slash") } description: { Text(f) } actions: {
-                            Button("Try again") { if let u = model.url { model.load(u) } else { model.web.reload() } }
+                            Button("Try again") { model.again() }
                         }
                         .background(Color(white: 0.08))
                     }
@@ -1333,7 +1380,7 @@ struct WebProgramPage: View {
     var body: some View {
         if ports.list.contains(where: { $0.port == program.port }) {
             DesktopPage(model: desk.page(window))
-                .onAppear { if waited { waited = false; OpeningTimes.learn(program.id, Date().timeIntervalSince(began)) }; let m = desk.page(window); if m.failed != nil, let u = m.url { m.load(u) } }
+                .onAppear { if waited { waited = false; OpeningTimes.learn(program.id, Date().timeIntervalSince(began)) }; let m = desk.page(window); if m.failed != nil { m.again() } }
         } else {
             VStack(spacing: 14) {
                 Image(systemName: program.symbol).font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
@@ -1355,21 +1402,30 @@ struct WebProgramPage: View {
 
 struct DesktopWeb: UIViewRepresentable {
     let model: BrowserModel
-    var retry = false                                              // (its server is still starting: asked again until it answers)
+    var retry: (() -> Bool)?                                       // (its server is still starting: asked again until it answers, while it runs)
     final class Coordinator: NSObject, WKNavigationDelegate {
         let model: BrowserModel
-        let retry: Bool
-        init(_ m: BrowserModel, _ r: Bool) { model = m; retry = r }
-        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
-            if (e as NSError).code == NSURLErrorCancelled { return }
-            if retry, let u = (e as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL {
-                Pause.after(1) { [weak model] in model?.load(u) }
-                return
+        let retry: (() -> Bool)?
+        init(_ m: BrowserModel, _ r: (() -> Bool)?) { model = m; retry = r }
+        private func later(_ u: URL) {
+            Pause.after(1) { [weak self] in
+                guard let self else { return }
+                if self.retry?() == true { self.model.load(u) } else { self.later(u) }
             }
+        }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+            if (e as NSError).code == NSURLErrorCancelled || BrowserModel.becameDownload(e) { return }
+            if retry != nil, let u = (e as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL { later(u); return }
             Task { @MainActor in model.failed = (e as NSError).code == NSURLErrorCannotConnectToHost
                 ? String(localized: "No server is listening on this port. Start one in a shell, then try again.") : e.localizedDescription }
         }
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) { Task { @MainActor in model.failed = nil } }
+        @objc(webView:decidePolicyForNavigationAction:decisionHandler:)
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) { decisionHandler(BrowserModel.policy(a)) }
+        @objc(webView:decidePolicyForNavigationResponse:decisionHandler:)
+        func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) { decisionHandler(BrowserModel.policy(r)) }
+        func webView(_ w: WKWebView, navigationAction: WKNavigationAction, didBecome d: WKDownload) { d.delegate = model }
+        func webView(_ w: WKWebView, navigationResponse: WKNavigationResponse, didBecome d: WKDownload) { d.delegate = model }
         /// iOS ended the page's own process (memory, or the app was away): white until it loads again.
         func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
             Diagnostics.note("a desktop page's process ended")
@@ -1492,8 +1548,8 @@ struct Taskbar: View {
               var top = scene.keyWindow?.rootViewController else { unsaved = url; return }
         while let p = top.presentedViewController { top = p }
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        vc.completionWithItemsHandler = { _, saved, _, e in
-            if saved, e == nil { try? FileManager.default.removeItem(at: url) } else { unsaved = url }
+        vc.completionWithItemsHandler = { how, saved, _, e in
+            if saved, e == nil, how != .copyToPasteboard { try? FileManager.default.removeItem(at: url) } else { unsaved = url }
         }
         vc.popoverPresentationController?.sourceView = top.view
         vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)

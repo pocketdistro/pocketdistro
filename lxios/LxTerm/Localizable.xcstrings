@@ -7656,6 +7656,13 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "試用：還剩 %lld 天" } }
       }
     },
+    "%@ is in the Files folder.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@, Files klasörüne kaydedildi." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 已保存到 Files 文件夹。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 已儲存到 Files 檔案夾。" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {
