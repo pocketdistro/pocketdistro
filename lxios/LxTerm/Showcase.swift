@@ -73,10 +73,25 @@ import WebKit
             await Pause.main(3)
             say("desktop \(desk.area)")
         }
+        /// VS Code with the script open, next to another window (left; VS Code right and in front).
+        func vscode(beside other: UUID?, _ left: CGRect, _ right: CGRect) async {
+            VSCode.shared.install()
+            guard await until(900, { VSCode.shared.installed }) else { say("VS Code was not installed"); return }
+            openVSCode(store)
+            let up = await until(1000) { VSCode.shared.running }
+            say("VS Code runs: \(up), starting: \(VSCode.shared.starting)")
+            if !up { say(store.service("code-server")?.tail(3000).debugDescription ?? "no server shell") }
+            guard let w = desk.windows.first(where: { $0.kind == .vscode }) else { say("no VS Code window"); return }
+            lay([(other, left), (w.id, right)])
+            var c = URLComponents(url: VSCode.url, resolvingAgainstBaseURL: false)!
+            c.queryItems = [URLQueryItem(name: "folder", value: "/root"), URLQueryItem(name: "payload", value: #"[["openFile","vscode-remote://localhost:8080/root/sunflower.py"]]"#)]
+            desk.page(w).load(c.url!)
+            await Pause.main(150)
+        }
         Task { @MainActor in
             await Pause.main(4)
             let phone = UIDevice.current.userInterfaceIdiom == .phone, fm = FileManager.default
-            for f in ["sunflower.py", "trip-budget.xlsx"] { try? fm.copyItem(at: docs.appendingPathComponent("showcase/" + f), to: home.appendingPathComponent(f)) }
+            for f in ["sunflower.py", "trip-budget.xlsx", "sunflower-notes.odt"] { try? fm.copyItem(at: docs.appendingPathComponent("showcase/" + f), to: home.appendingPathComponent(f)) }
             let conf = home.appendingPathComponent(".local/share/code-server/User")
             try? fm.createDirectory(at: conf, withIntermediateDirectories: true)
             try? Data(#"{"workbench.startupEditor":"none","workbench.colorTheme":"Default Dark Modern","editor.fontSize":14,"editor.minimap.enabled":false,"chat.commandCenter.enabled":false,"workbench.secondarySideBar.defaultVisibility":"hidden","files.exclude":{"**/.*":true}}"#.utf8).write(to: conf.appendingPathComponent("settings.json"))
@@ -87,7 +102,7 @@ import WebKit
             guard let sh = store.current else { say("no shell"); return }
             desk.open(.shell(sh.id))
             await Pause.main(8)
-            func type(_ s: String, _ wait: Double) async { for c in s.utf8 { sh.sendKeys([c]); await Pause.main(0.05) }; await Pause.main(wait) }
+            @MainActor func type(_ s: String, _ wait: Double) async { for c in s.utf8 { sh.sendKeys([c]); await Pause.main(0.05) }; await Pause.main(wait) }
             await type("clear; python3 sunflower.py\r", 12)
             store.startService("showcase-page", "cd /root; python3 -m http.server 8000", in: .debian)
             _ = await until(60) { Ports.shared.list.contains { $0.port == 8000 } }
@@ -100,57 +115,66 @@ import WebKit
             await open(app("thonny"), "pocket-x 7010 'thonny' thonny /root/sunflower.py")
             let sheet = linux("gnumeric"), code = linux("thonny")
 
+            @MainActor func front(_ w: UUID?, _ secs: Double) async { if let w { withAnimation(.spring(duration: 0.3)) { desk.focus(w, keyboard: false) } }; await Pause.main(secs) }
             if phone {
-                lay([(sheet, .null)]); await Pause.main(8); await shot("sheet")
-                lay([(code, .null)]); await Pause.main(8); await shot("code")
-                lay([(page, .null)]); await Pause.main(2); await shot("page")
-                lay([(shell, .null)]); await Pause.main(2); await shot("shell")
-                await turn(.landscapeRight)
-                lay([(page, .null), (code, .null)]); await Pause.main(8); await shot("side-code")
-                lay([(shell, .null), (sheet, .null)]); await Pause.main(8); await shot("side-sheet")
-                await turn(.portrait)
-                lay([(shell, .null)]); await Pause.main(3)
+                // Upright: windows over one another on the desktop, as they are used.
+                lay([(sheet, CGRect(x: 0.02, y: 0.02, width: 0.93, height: 0.62)), (page, CGRect(x: 0.36, y: 0.55, width: 0.62, height: 0.42))])
+                await Pause.main(12); await shot("sheet")
+                lay([(code, CGRect(x: 0.02, y: 0.02, width: 0.93, height: 0.64)), (page, CGRect(x: 0.36, y: 0.55, width: 0.62, height: 0.42))])
+                await Pause.main(12); await shot("code")
+                await type("clear; uname -sm; grep PRETTY /etc/os-release; tail -n 17 sunflower.py; python3 sunflower.py\r", 6)
+                lay([(shell, .null)]); await Pause.main(3); await shot("shell")
+
+                // The video: four windows on the desktop, none put away (one that comes back is drawn anew).
+                let all: [(UUID?, CGRect)] = [(sheet, CGRect(x: 0.02, y: 0.02, width: 0.90, height: 0.52)), (code, CGRect(x: 0.08, y: 0.12, width: 0.90, height: 0.56)),
+                                              (page, CGRect(x: 0.34, y: 0.42, width: 0.64, height: 0.40)), (shell, CGRect(x: 0.02, y: 0.56, width: 0.84, height: 0.40))]
+                lay(all); await type("clear\r", 14)
                 await shot("video-start")
-                await type("clear; python3 sunflower.py\r", 4)
-                lay([(page, .null)]); await Pause.main(3)
-                lay([(code, .null)]); await Pause.main(3.5)
-                lay([(sheet, .null)]); await Pause.main(3.5)
-                await turn(.landscapeRight)
-                lay([(sheet, .null), (code, .null)]); await Pause.main(5)
+                await type("python3 sunflower.py\r", 2.5)
+                await front(page, 1.5)
+                await carry(page, to: CGRect(x: 0.18, y: 0.16, width: 0.64, height: 0.40), 1.2); await Pause.main(2)
+                await front(code, 4)
+                await front(sheet, 1.5)
+                await carry(sheet, to: CGRect(x: 0.05, y: 0.05, width: 0.90, height: 0.52), 1.0); await Pause.main(3)
+                await front(page, 0.6)
+                await carry(page, to: CGRect(x: 0.32, y: 0.52, width: 0.64, height: 0.40), 1.2); await Pause.main(2.5)
                 await shot("video-stop")
+
+                // On its side: two windows beside each other.
+                let half = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+                await open(app("writer"), "pocket-x 7013 'libreoffice-writer libreoffice-gtk3' /usr/bin/libreoffice --writer /root/sunflower-notes.odt")
+                let notes = linux("writer")
+                await turn(.landscapeRight)
+                lay([(code, half), (page, half)]); await Pause.main(14); await shot("side-code")
+                lay([(page, half), (notes, half)]); await Pause.main(20); await shot("side-notes")
+                lay([(shell, half), (sheet, half)]); await Pause.main(14); await shot("side-sheet")
+                await vscode(beside: notes, half, half)
+                await shot("side-vscode")
             } else {
-                lay([(shell, CGRect(x: 0.55, y: 0.60, width: 0.42, height: 0.36)), (page, CGRect(x: 0.60, y: 0.03, width: 0.37, height: 0.60)), (sheet, CGRect(x: 0.04, y: 0.05, width: 0.52, height: 0.86))])
-                await Pause.main(10); await shot("desk")
-                lay([(page, CGRect(x: 0.5, y: 0, width: 0.5, height: 1)), (code, CGRect(x: 0, y: 0, width: 0.5, height: 1))])
-                await Pause.main(10); await shot("code")
+                let half = CGRect(x: 0, y: 0, width: 0.5, height: 1), other = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+                await type("clear; uname -sm; grep PRETTY /etc/os-release; tail -n 17 sunflower.py; python3 sunflower.py\r", 6)
+                // The desktop as it is used: four windows over one another.
+                let all: [(UUID?, CGRect)] = [(code, CGRect(x: 0.40, y: 0.03, width: 0.56, height: 0.74)), (sheet, CGRect(x: 0.02, y: 0.05, width: 0.52, height: 0.70)),
+                                              (shell, CGRect(x: 0.10, y: 0.50, width: 0.46, height: 0.46)), (page, CGRect(x: 0.60, y: 0.36, width: 0.37, height: 0.60))]
+                lay(all); await Pause.main(25); await shot("desk")
 
+                // The video: the windows are brought to the front and carried, never made another size.
+                await type("clear\r", 3)
                 await shot("video-start")
-                lay([]); await Pause.main(1)
-                let a = CGRect(x: 0.03, y: 0.05, width: 0.46, height: 0.5)
-                lay([(shell, a)]); await type("clear; python3 sunflower.py\r", 3)
-                lay([(shell, a), (page, CGRect(x: 0.2, y: 0.2, width: 0.42, height: 0.66))]); await Pause.main(1.5)
-                await carry(page, to: CGRect(x: 0.56, y: 0.06, width: 0.42, height: 0.66), 1.4); await Pause.main(1)
-                lay([(shell, a), (page, CGRect(x: 0.56, y: 0.06, width: 0.42, height: 0.66)), (code, CGRect(x: 0.12, y: 0.28, width: 0.5, height: 0.68))]); await Pause.main(2.5)
-                withAnimation(.spring(duration: 0.4)) { lay([(page, CGRect(x: 0.5, y: 0, width: 0.5, height: 1)), (code, CGRect(x: 0, y: 0, width: 0.5, height: 1))]) }
-                await Pause.main(4)
-                lay([(page, CGRect(x: 0.5, y: 0, width: 0.5, height: 1)), (sheet, CGRect(x: 0.2, y: 0.08, width: 0.5, height: 0.86))]); await Pause.main(1.5)
-                await carry(sheet, to: CGRect(x: 0.02, y: 0.04, width: 0.5, height: 0.9), 1.2); await Pause.main(3.5)
+                await front(shell, 0.8)
+                await type("python3 sunflower.py\r", 2.5)
+                await front(page, 1)
+                await carry(page, to: CGRect(x: 0.32, y: 0.18, width: 0.37, height: 0.60), 1.3); await Pause.main(2)
+                await front(code, 3.5)
+                await front(sheet, 1.2)
+                await carry(sheet, to: CGRect(x: 0.05, y: 0.10, width: 0.52, height: 0.70), 1.1); await Pause.main(3)
+                await front(page, 0.6)
+                await carry(page, to: CGRect(x: 0.60, y: 0.34, width: 0.37, height: 0.60), 1.3); await Pause.main(2.5)
                 await shot("video-stop")
 
+                lay([(page, other), (code, half)]); await Pause.main(25); await shot("code")
                 // VS Code on the right, a program on the left (last: its download is the longest)
-                VSCode.shared.install()
-                if await until(900, { VSCode.shared.installed }) {
-                    openVSCode(store)
-                    let up = await until(400) { VSCode.shared.running }
-                    say("VS Code runs: \(up)")
-                    if let w = desk.windows.first(where: { $0.kind == .vscode }) {
-                        lay([(sheet, CGRect(x: 0, y: 0, width: 0.5, height: 1)), (w.id, CGRect(x: 0.5, y: 0, width: 0.5, height: 1))])
-                        var c = URLComponents(url: VSCode.url, resolvingAgainstBaseURL: false)!
-                        c.queryItems = [URLQueryItem(name: "folder", value: "/root"), URLQueryItem(name: "payload", value: #"[["openFile","vscode-remote://localhost:8080/root/sunflower.py"]]"#)]
-                        desk.page(w).load(c.url!)
-                        await Pause.main(150)
-                    }
-                } else { say("VS Code was not installed") }
+                await vscode(beside: sheet, half, other)
                 await shot("vscode")
             }
             await shot("done")

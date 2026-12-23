@@ -47,7 +47,29 @@ struct Distro: Identifiable, Hashable {
         if builtIn { Distro.debianRemoved = true }
         try? FileManager.default.removeItem(at: root)
         try? FileManager.default.removeItem(at: tmpRoot)
+        try? FileManager.default.removeItem(at: aside("old"))
+        try? FileManager.default.removeItem(at: aside("gone"))
     }
+
+    /// The copy that was replaced: "old" while its /root and /home are still to be moved over
+    /// (Repair), "gone" when it only has to be deleted.
+    private func aside(_ what: String) -> URL { tmpRoot.deletingLastPathComponent().appendingPathComponent(".\(id)-\(what)", isDirectory: true) }
+
+    /// A Repair that was cut off (the app ended in the middle): finished, before anything uses the
+    /// distribution. The person's files are in one of the two copies all the time.
+    func finishRepair() {
+        let fm = FileManager.default, old = aside("old")
+        if fm.fileExists(atPath: old.path) {
+            if !fm.fileExists(atPath: root.path) { try? fm.moveItem(at: old, to: root) }
+            else if Distro.moveUserFiles(from: old, to: root) { try? fm.moveItem(at: old, to: aside("gone")) }
+        }
+        let gone = aside("gone")
+        if fm.fileExists(atPath: gone.path) { DispatchQueue.global(qos: .utility).async { try? fm.removeItem(at: gone) } }
+    }
+
+    /// Before anything looks at what is installed: a Repair that ended between its two moves
+    /// left no distribution at its place, only the old one beside it.
+    static func finishRepairs() { for d in all { d.finishRepair() } }
 
     /// Where a new copy is put together before it replaces `root` (a half-done download never
     /// becomes the distribution).
@@ -96,6 +118,7 @@ struct Distro: Identifiable, Hashable {
     func install(keepUserFiles: Bool = false, progress: @escaping @Sendable (Double) -> Void) async throws {
         let fm = FileManager.default
         let tmpRoot = tmpRoot
+        finishRepair()
         try? fm.removeItem(at: tmpRoot)
         try fm.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tmpRoot) }
@@ -131,12 +154,17 @@ struct Distro: Identifiable, Hashable {
         Distro.installServiceTools(tmpRoot)
         guard await Distro.shellStarts(in: tmpRoot) else { throw Failure.noStart }
         try Task.checkCancellation()
-        if keepUserFiles { Distro.moveUserFiles(from: root, to: tmpRoot) }
-        try? fm.removeItem(at: root)
-        try fm.moveItem(at: tmpRoot, to: root)
+        // Complete before it takes the old one's place, and nothing of the old one is deleted before
+        // that; from here on it is not stopped (finishRepair goes on if the app ends).
+        try Data(image.utf8).write(to: tmpRoot.appendingPathComponent(".lxterm-image"))
+        fm.createFile(atPath: tmpRoot.appendingPathComponent(".lxterm-ok").path, contents: nil)
+        let old = aside(keepUserFiles ? "old" : "gone")
+        try? fm.removeItem(at: aside("gone"))
+        if fm.fileExists(atPath: root.path) { try fm.moveItem(at: root, to: old) }
+        do { try fm.moveItem(at: tmpRoot, to: root) } catch { try? fm.moveItem(at: old, to: root); throw error }
+        finishRepair()
         lx_engine_prepare_root(root.path)
-        try Data(image.utf8).write(to: root.appendingPathComponent(".lxterm-image"))
-        fm.createFile(atPath: okFile.path, contents: nil)
+        if keepUserFiles, fm.fileExists(atPath: old.path) { throw Failure.unpack(String(localized: "Your files could not be moved into the new copy. They are kept; start Pocket Distro again to finish.")) }
         if builtIn { Distro.debianRemoved = false }
         progress(1)
     }
@@ -230,7 +258,7 @@ struct Distro: Identifiable, Hashable {
             lo=/root/.config/libreoffice/4/user/registrymodifications.xcu   # LibreOffice: no welcome and tip windows (wider than a phone)
             case "$1" in *libreoffice*) [ -f $lo ] || { mkdir -p "${lo%/*}"; printf '%s\\n' '<?xml version="1.0" encoding="UTF-8"?>' '<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse"><value>99.0</value></prop></item>' '</oor:items>' > $lo; };; esac
             if [ -S /tmp/.X11-unix/X$n ] && xdpyinfo -display :$n > /dev/null 2>&1; then
-                export DISPLAY=:$n NO_AT_BRIDGE=1
+                export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo   # (GTK 4 drew with OpenGL in software: GHex took a minute to open and never rested)
                 exec "$@"
             fi
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
@@ -238,7 +266,7 @@ struct Distro: Identifiable, Hashable {
             Xtigervnc :$n -geometry ${size:-1024x768} -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
             x=$!
             i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
-            export DISPLAY=:$n NO_AT_BRIDGE=1
+            export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo
             jwm -f $rc > /dev/null 2>&1 &
             w=$!
             websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &
@@ -254,8 +282,9 @@ struct Distro: Identifiable, Hashable {
                     ("www-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n")]
         for (name, text) in helpers {
             let f = bin.appendingPathComponent(name)
-            let old = (try? String(contentsOf: f, encoding: .utf8))
-            if old == nil || (old != text && old!.contains("# Pocket Distro:")) {
+            let kind = (try? fm.attributesOfItem(atPath: f.path))?[.type] as? FileAttributeType   // (nil: nothing there; a link is a link)
+            let old = kind == .typeRegular ? (try? String(contentsOf: f, encoding: .utf8)) : nil
+            if kind == nil || (old.map { $0 != text && $0.contains("# Pocket Distro:") } ?? false) {
                 try? fm.removeItem(at: f)
                 fm.createFile(atPath: f.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o755])
             }
@@ -264,7 +293,7 @@ struct Distro: Identifiable, Hashable {
         try? fm.createDirectory(at: profile, withIntermediateDirectories: true)
         let hook = profile.appendingPathComponent("lxterm-services.sh")
         let text = "# Pocket Distro: services enabled with systemctl start again when a tab opens (/usr/local/bin/systemctl)\n"
-            + "[ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
+            + "[ -z \"$LXTERM_SERVICE\" ] && [ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
         if (try? String(contentsOf: hook, encoding: .utf8)) != text { try? Data(text.utf8).write(to: hook) }
         // ~/.local/bin first in PATH even before it exists: `claude install` (Claude Code),
         // `pip install --user` and `npm` put programs there, and Debian's ~/.profile adds it
@@ -382,14 +411,17 @@ struct Distro: Identifiable, Hashable {
 
     /// Repair: the user's own files (/root, with its dotfiles and history, and /home) go
     /// into the fresh copy.
-    static func moveUserFiles(from old: URL, to new: URL) {
+    /// Whether all of them are there now. Can be done again: what was moved is not in the old one.
+    static func moveUserFiles(from old: URL, to new: URL) -> Bool {
         let fm = FileManager.default
+        var all = true
         for d in ["root", "home"] {
             let o = old.appendingPathComponent(d), n = new.appendingPathComponent(d)
             guard fm.fileExists(atPath: o.path) else { continue }
             try? fm.removeItem(at: n)
-            try? fm.moveItem(at: o, to: n)
+            do { try fm.moveItem(at: o, to: n) } catch { all = false }
         }
+        return all
     }
 
     static func sha256(_ file: URL) throws -> String {
@@ -540,8 +572,8 @@ final class DistroManager: ObservableObject {
         tasks[d.id]?.cancel()
         tasks[d.id] = nil
         progress[d.id] = nil
-        repairing.remove(d.id)
-        if !d.installed { d.remove(); if d.builtIn { Distro.debianRemoved = true } }
+        let repair = repairing.remove(d.id) != nil                 // (never deleted then: it has the person's files)
+        if !repair, !d.installed { d.remove(); if d.builtIn { Distro.debianRemoved = true } }
         refresh()
     }
 

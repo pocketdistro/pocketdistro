@@ -54,6 +54,7 @@ final class Desktop: ObservableObject {
     /// A Linux app ended by itself (its own Quit): its display is gone, and its window goes too.
     private var displays = Set<Int>()
     var opening = Set<Int>()                                       // (Linux apps that have not drawn yet)
+    var isOpening: Bool { Launcher.linuxApps.contains { l in l.port.map(opening.contains) == true && Store.shared?.serving(l.id) == true } }
     /// Linux apps asked to close: they may ask about unsaved work first (LinuxAppPage says so).
     @Published var closing: [UUID: Date] = [:]
     @Published var asking: UUID?                                   // (an editor closed with changes in it: save them?)
@@ -88,6 +89,7 @@ final class Desktop: ObservableObject {
 
     /// iOS is short of memory: servers nobody looks at stop (JupyterLab may hold work: it stays).
     @Published var lowMemory = false
+    @Published var dropProblem: String?
     func memoryWarning() {
         guard let store = Store.shared else { return }
         Diagnostics.note("memory warning, footprint \(Diagnostics.footprintMB()) MB, \(store.services.count) services")
@@ -98,8 +100,11 @@ final class Desktop: ObservableObject {
 
     func portsChanged(_ list: [Ports.Port]) {
         let now = Set(list.map(\.port).filter { (7010..<7100).contains($0) })
-        let gone = displays.subtracting(now).subtracting(opening)   // (one that ended while it was opening: its window says so)
-        displays = now
+        // One that ended while it was opening: its window says so. One whose program still runs: iOS
+        // took the port while the app was suspended; its page connects again by itself.
+        let alive = Set(Launcher.linuxApps.compactMap { l in Store.shared?.serving(l.id) == true ? l.port : nil })
+        let gone = displays.subtracting(now).subtracting(opening).subtracting(alive)
+        displays = now.union(displays.intersection(alive))
         for w in windows { if case .page(let u) = w.kind, Desktop.isLinuxApp(u), let p = u.port, gone.contains(p) { close(w.id, force: true) } }
     }
     private var cascade = 0
@@ -184,11 +189,25 @@ final class Desktop: ObservableObject {
         DispatchQueue.main.async { s.showKeyboard() }
     }
 
+    /// The area became smaller (the device was turned, Split View): every title bar stays within reach.
+    func keepInside() {
+        guard area.width > 100, area.height > 100, !keyboardShownNow else { return }
+        for i in windows.indices {
+            var f = windows[i].frame
+            f.size.width = min(f.width, max(260, area.width)); f.size.height = min(f.height, max(170, area.height))
+            f.origin.x = min(max(f.minX, 80 - f.width), area.width - 80)
+            f.origin.y = min(max(f.minY, 0), max(0, area.height - 60))
+            if f != windows[i].frame { windows[i].frame = f }
+        }
+    }
+    /// (the keyboard makes the area smaller too, for a moment: windows stay where they are)
+    var keyboardShownNow = false
+
     /// A phone held upright: one window at a time, filling the desktop.
     var compact: Bool { area.width < 700 }
 
     /// A phone on its side: two windows side by side, no free moving (too little room).
-    var halves: Bool { !compact && area.height < 520 }
+    var halves: Bool { !compact && area.height < 520 && UIDevice.current.userInterfaceIdiom == .phone }
 
     /// The front window takes the right half; every other the left.
     func rightHalf(_ id: UUID) -> Bool { front?.id == id }
@@ -429,7 +448,9 @@ final class Desktop: ObservableObject {
         guard let port = l.port else { launchInTerminal(l, store); return }
         let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
         webPorts.insert(port)
-        if !again, store.serving(l.id) || Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
+        if !again, store.serving(l.id) { open(.page(url)); return }
+        Ports.shared.scan()                                        // (the list is up to 2 s old: one just closed was still in it)
+        if !again, Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
         if l.isLinuxApp, !l.linuxAppInstalled, apps.ready(l.short) {   // its ready-made archive first (a minute or two)
             Task { @MainActor in if await apps.install(l.short), l.linuxAppInstalled { self.launch(l, store) } }
             return
@@ -480,7 +501,7 @@ final class Desktop: ObservableObject {
         case .codex: return "Codex"
         case .files(let s):
             let (d, p) = LinuxPath.split(s)
-            return p == "/root" ? String(localized: "Home") : p == "/" ? d.name : (p as NSString).lastPathComponent
+            return p == "/root" ? String(localized: "Home Folder") : p == "/" ? d.name : (p as NSString).lastPathComponent
         case .editor(let p): return (p as NSString).lastPathComponent
         }
     }
@@ -542,7 +563,11 @@ final class VSCode: ObservableObject {
         return ProgramInstaller.installed(p, in: .debian) != nil
     }
 
-    var running: Bool { Ports.shared.list.contains { $0.port == VSCode.port } }
+    var running: Bool { answers && Store.shared?.serving("code-server") == true }
+    private var answers: Bool { Ports.shared.list.contains { $0.port == VSCode.port } }
+    /// Its port is another program's (a server of the person's own on 8080).
+    var portTaken: Bool { answers && Store.shared?.serving("code-server") != true }
+    private var attempt = 0
 
     func install() {
         guard let p = VSCode.program else { return }
@@ -552,20 +577,36 @@ final class VSCode: ObservableObject {
     /// Starts the server (Store.services), unless it answers already.
     func start(_ store: Store) {
         if VSCode.useProxy { VSCodeProxy.shared.start() }
-        guard !running, !starting else { return }
+        guard !running, !starting, !portTaken else { return }
         VSCode.writeDefaults()
         starting = true
+        opened = false
         startedAt = Date()
-        store.startService("code-server", "VSCODE_CLI=1 code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
+        attempt += 1
+        let mine = attempt
+        serve(store)
         Task {
-            for _ in 0..<1200 {                                    // (up to 20 minutes on a slow first start)
+            var again = false
+            while mine == attempt {                                // (as long as it lives: a slow first start takes minutes)
                 await Pause.main(1)
                 Ports.shared.scan()
-                if running { if let s = startedAt { OpeningTimes.learn("code-server", Date().timeIntervalSince(s)) }; break }
-                if !store.serving("code-server") { break }
+                if running { if let s = startedAt { OpeningTimes.learn("code-server", Date().timeIntervalSince(s)) }; opened = true; break }
+                if !store.serving("code-server") {
+                    guard !again, store.service("code-server") != nil, Desktop.shared.windows.contains(where: { $0.kind == .vscode }) else { break }
+                    again = true                                   // (it ended by itself: once more, its files are in memory now)
+                    Diagnostics.note("code-server ended while starting: \(log(store).suffix(300))")
+                    serve(store)
+                }
             }
-            starting = false
+            if mine == attempt { starting = false }
         }
+    }
+
+    /// It answered in this start; when it stops later, the window says that, not that it never opened.
+    @Published private(set) var opened = false
+
+    private func serve(_ store: Store) {
+        store.startService("code-server", "VSCODE_CLI=1 code-server --auth none --bind-addr 127.0.0.1:\(VSCode.port) --disable-telemetry --disable-update-check --disable-workspace-trust /root", in: .debian)
     }
 
     @Published var startedAt: Date?
@@ -600,6 +641,15 @@ final class VSCode: ObservableObject {
         try? FileManager.default.createDirectory(at: machine, withIntermediateDirectories: true)
         if let d = try? JSONSerialization.data(withJSONObject: defaults, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: machine.appendingPathComponent("settings.json")) }
         patchStartupNote()
+        patchPatience()
+    }
+
+    /// code-server's first process gives up on its second one after 10 s; a phone's first start
+    /// can take longer than that to get there, and VS Code "stopped before it opened".
+    static func patchPatience() {
+        let file = Distro.debian.root.appendingPathComponent("opt/pocketdistro/code-server/out/node/wrapper.js")
+        guard let js = try? String(contentsOf: file, encoding: .utf8), js.contains("const timeoutInterval = 10000;") else { return }
+        try? js.replacingOccurrences(of: "const timeoutInterval = 10000;", with: "const timeoutInterval = 600000;").write(to: file, atomically: true, encoding: .utf8)
     }
 
     /// code-server's page says "The editor failed to load" when VS Code is not up after 10 s;
@@ -670,7 +720,7 @@ struct DesktopView: View {
                     if ProcessInfo.processInfo.arguments.contains("-emptydesk") { for i in desk.windows.indices { desk.windows[i].minimized = true } }
                     #endif
                 }
-                .onChange(of: proxy.size) { _, s in desk.area = s }
+                .onChange(of: proxy.size) { _, s in desk.area = s; desk.keepInside() }
                 .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in   // a link to a server in Linux
                     if let u = n.object as? URL { desk.open(.page(BrowserView.local(u) ?? u)) }
                 }
@@ -687,6 +737,11 @@ struct DesktopView: View {
             }
             .animation(.spring(duration: 0.3), value: ports.announced)
             .overlay(alignment: .top) { DownloadNote().padding(.top, 8) }
+            .background {
+                Color.clear.alert("Could not copy the file", isPresented: Binding(get: { desk.dropProblem != nil }, set: { if !$0 { desk.dropProblem = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: { Text(verbatim: desk.dropProblem ?? "") }
+            }
             .overlay(alignment: .bottom) {
                 if desk.lowMemory {
                     HStack(spacing: 10) {
@@ -737,8 +792,8 @@ struct DesktopView: View {
                 .clipped()
                 .allowsHitTesting(!folded)
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true; desk.keyboardShownNow = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false; Pause.after(0.6) { desk.keyboardShownNow = false; desk.keepInside() } }
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onChange(of: store.sessions.map(\.id)) { _, _ in desk.sync(with: store) }
@@ -821,7 +876,7 @@ struct DesktopIcons: View {
         LazyHGrid(rows: [GridItem(.adaptive(minimum: 86), spacing: 10, alignment: .top)], alignment: .top, spacing: 8) {
             icon("terminal", "Terminal") { desk.newShell(store) }
             icon("chevron.left.forwardslash.chevron.right", "VS Code") { openVSCode(store) }
-            icon("folder", "Home") { desk.open(.files(LinuxPath.home)) }
+            icon("folder", "Home Folder") { desk.open(.files(LinuxPath.home)) }
             icon("shippingbox", "Programs") { showPrograms = true }
             ForEach(launchers) { l in                              // what is installed, from Programs or otherwise
                 icon(l.symbol, LocalizedStringKey(stringLiteral: l.name)) { desk.launch(l, store) }
@@ -997,6 +1052,7 @@ struct Launcher: Identifiable {
     var linuxAppInstalled: Bool {
         guard let prog = xprog, Distro.debian.installed else { return false }
         let root = Distro.debian.root
+        if FileManager.default.fileExists(atPath: LinuxAppStore.partialFile(root, short).path) { return false }   // (its install was cut off)
         let path = prog.hasPrefix("/") ? String(prog.dropFirst()) : "usr/bin/" + prog
         return FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
     }
@@ -1110,9 +1166,9 @@ struct DesktopWindowView: View {
     private var titleBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                dot(.red, "xmark") { desk.close(window.id) }
-                dot(.yellow, "minus") { desk.minimize(window.id) }
-                dot(.green, window.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { desk.toggleMaximize(window.id) }
+                dot(.red, "xmark", "Close") { desk.close(window.id) }
+                dot(.yellow, "minus", "Put Away") { desk.minimize(window.id) }
+                dot(.green, window.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", window.maximized ? "Make It a Window" : "Full Size") { desk.toggleMaximize(window.id) }
             }
             Image(systemName: desk.icon(window)).font(.caption).foregroundStyle(.secondary)
             Text(verbatim: desk.title(window, store)).font(.footnote.weight(.semibold)).lineLimit(1)
@@ -1177,13 +1233,13 @@ struct DesktopWindowView: View {
         .onTapGesture { if !isFront { desk.focus(window.id, keyboard: false) } }   // (its buttons take their own taps)
     }
 
-    private func dot(_ c: Color, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+    private func dot(_ c: Color, _ symbol: String, _ name: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Circle().fill(c.opacity(0.9)).frame(width: 16, height: 16)
                 .overlay(Image(systemName: symbol).font(.system(size: 8, weight: .black)).foregroundStyle(.black.opacity(0.6)))
                 .frame(width: 40, height: 40).contentShape(Rectangle())   // (a finger's room: 40 points)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).accessibilityLabel(Text(name))
     }
 
     private var resizeHandle: some View {
@@ -1191,6 +1247,7 @@ struct DesktopWindowView: View {
             .font(.system(size: 10, weight: .bold)).rotationEffect(.degrees(90))
             .foregroundStyle(.white.opacity(0.5))
             .frame(width: 26, height: 26)
+            .frame(width: 38, height: 38, alignment: .bottomTrailing)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .named("desk"))
@@ -1234,15 +1291,15 @@ struct DesktopPage: View {
     @ObservedObject var model: BrowserModel
 
     private var addressRow: some View {
-            HStack(spacing: 12) {
-                Button { model.web.goBack() } label: { Image(systemName: "chevron.backward") }.disabled(!model.canBack)
-                Button { model.web.reload() } label: { Image(systemName: "arrow.clockwise") }
+            HStack(spacing: 0) {
+                Button { model.web.goBack() } label: { Image(systemName: "chevron.backward").finger() }.disabled(!model.canBack).accessibilityLabel(Text("Back"))
+                Button { model.web.reload() } label: { Image(systemName: "arrow.clockwise").finger() }.accessibilityLabel(Text("Reload"))
                 Text(verbatim: model.url?.absoluteString ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
                 if model.loading { ProgressView().controlSize(.mini) }
             }
             .buttonStyle(.plain).font(.footnote)
-            .padding(.horizontal, 10).frame(height: 26)
+            .padding(.horizontal, 4).frame(height: 36)
             .background(Color(white: 0.11))
     }
 
@@ -1309,9 +1366,15 @@ struct DesktopWeb: UIViewRepresentable {
                 Pause.after(1) { [weak model] in model?.load(u) }
                 return
             }
-            Task { @MainActor in model.failed = e.localizedDescription }
+            Task { @MainActor in model.failed = (e as NSError).code == NSURLErrorCannotConnectToHost
+                ? String(localized: "No server is listening on this port. Start one in a shell, then try again.") : e.localizedDescription }
         }
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) { Task { @MainActor in model.failed = nil } }
+        /// iOS ended the page's own process (memory, or the app was away): white until it loads again.
+        func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+            Diagnostics.note("a desktop page's process ended")
+            Pause.after(0.5) { w.reload() }
+        }
     }
     func makeCoordinator() -> Coordinator { Coordinator(model, retry) }
     func makeUIView(context: Context) -> WKWebView { model.web.navigationDelegate = context.coordinator; return model.web }
@@ -1342,14 +1405,16 @@ struct VSCodeWindow: View {
                     OpeningBar(id: "code-server", began: v.startedAt ?? Date())
                     Text("VS Code is starting. The first start takes a few minutes.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     serverLog
+                } else if v.portTaken {
+                    Text("Port 8080 is used by another program. Stop it, then start VS Code.").font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)
                 } else if v.startedAt != nil {
-                    Text("VS Code stopped before it opened.").font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                    Text(v.opened ? "VS Code has stopped." : "VS Code stopped before it opened.").font(.footnote.weight(.semibold)).foregroundStyle(.orange)
                     serverLog
                     Button("Start VS Code Again") { v.start(store) }.buttonStyle(.borderedProminent)
                 } else if v.installed {
                     Button("Start VS Code") { v.start(store) }.buttonStyle(.borderedProminent)
                 } else {
-                    Text("The real VS Code editor (code-server), running in Debian on this device. About 220 MB.")
+                    Text("VS Code as code-server, running in Debian on this device. About 220 MB.")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 320)
                     Button("Download VS Code") { v.install() }.buttonStyle(.borderedProminent)
                 }
@@ -1401,16 +1466,17 @@ struct Taskbar: View {
     @State private var restoring = false
     @State private var restoreReady = false
     @State private var backupFailed = false
+    @State private var unsaved: URL?
 
     private func backUp() {
         guard let d = Distro.preferred else { return }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd-HHmm"
         let name = "pocketdistro-home-\(f.string(from: Date())).tar.gz"
         let done = d.root.appendingPathComponent("tmp/" + name)
-        runInWindow("echo 'Backing up the home folder…'; cd / && tar czf /tmp/\(name).part --exclude=root/.cache --exclude=root/.npm "
+        runInWindow("echo \(said("Backing up the home folder, without caches and VS Code extensions…")); cd / && tar czf /tmp/\(name).part --exclude=root/.cache --exclude=root/.npm "
                     + "--exclude=root/.local/share/code-server/extensions --exclude=root/.bun/install/cache --exclude='root/Files/pocketdistro-home-*' root; "
-                    + "if [ $? -le 1 ]; then mv /tmp/\(name).part /tmp/\(name); echo \"Done: $(du -h /tmp/\(name) | cut -f1). Choose where to save it.\"; "   // (1: a file changed while it was read)
-                    + "else rm -f /tmp/\(name).part; echo 'The backup failed.'; fi")
+                    + "r=$?; if [ $r = 1 ] && tar --version 2>/dev/null | grep -q GNU; then r=0; fi; if [ $r = 0 ]; then mv /tmp/\(name).part /tmp/\(name); echo \(said("The backup is ready. Choose where to save it.")); "   // (GNU tar's 1: a file changed while it was read)
+                    + "else rm -f /tmp/\(name).part; echo \(said("The backup failed.")); fi")
         Task { @MainActor in
             for _ in 0..<3600 {
                 if FileManager.default.fileExists(atPath: done.path) { share(done); return }
@@ -1419,12 +1485,16 @@ struct Taskbar: View {
         }
     }
 
+    /// Offered again until it is saved, or the person says to delete it.
     private func share(_ url: URL) {
+        guard UIApplication.shared.applicationState == .active else { Pause.after(1) { share(url) }; return }
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
-              var top = scene.keyWindow?.rootViewController else { return }
+              var top = scene.keyWindow?.rootViewController else { unsaved = url; return }
         while let p = top.presentedViewController { top = p }
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        vc.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url) }
+        vc.completionWithItemsHandler = { _, saved, _, e in
+            if saved, e == nil { try? FileManager.default.removeItem(at: url) } else { unsaved = url }
+        }
         vc.popoverPresentationController?.sourceView = top.view
         vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
         top.present(vc, animated: true)
@@ -1437,6 +1507,9 @@ struct Taskbar: View {
         try? FileManager.default.removeItem(at: dst)
         do { try FileManager.default.copyItem(at: u, to: dst); restoreReady = true } catch { backupFailed = true }
     }
+
+    /// A line for `echo`, in the person's language.
+    private func said(_ s: String.LocalizationValue) -> String { "'" + String(localized: s).replacingOccurrences(of: "'", with: "’") + "'" }
 
     private func runInWindow(_ command: String) {
         guard let d = Distro.preferred else { return }
@@ -1477,11 +1550,16 @@ struct Taskbar: View {
                 .fileImporter(isPresented: $restoring, allowedContentTypes: [.gzip, .data]) { picked($0) }
                 .alert("Restore the Home Folder?", isPresented: $restoreReady) {
                     Button("Restore", role: .destructive) {
-                        runInWindow("cd / && tar xzf /tmp/pocketdistro-restore.tar.gz && rm -f /tmp/pocketdistro-restore.tar.gz && echo 'The home folder is restored.'")
+                        runInWindow("cd / && f=/tmp/pocketdistro-restore.tar.gz; echo \(said("Checking the backup…")); if ! tar tzf $f > /dev/null 2>&1; then echo \(said("This backup is damaged or incomplete. Nothing was changed.")); "
+                                    + "elif tar xzf $f root; then echo \(said("The home folder is restored.")); else echo \(said("Not everything could be restored.")); fi; rm -f $f")
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: { Text("Files from the backup replace the ones with the same name in /root. Other files stay.") }
-                .alert("The backup could not be read.", isPresented: $backupFailed) { Button("OK", role: .cancel) {} }
+                .alert("The backup is not saved yet", isPresented: Binding(get: { unsaved != nil }, set: { if !$0 { unsaved = nil } })) {
+                    Button("Save…") { if let u = unsaved { Pause.after(0.4) { share(u) } } }
+                    Button("Delete the Backup", role: .destructive) { if let u = unsaved { try? FileManager.default.removeItem(at: u) } }
+                }
+                .alert("The backup could not be read. Choose a file named pocketdistro-home-….tar.gz.", isPresented: $backupFailed) { Button("OK", role: .cancel) {} }
                 .alert("Add Server", isPresented: $addingServer) {
                     TextField("user@host or user@host:port", text: $serverAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Add") { ssh.add(serverAddress); serverAddress = "" }
@@ -1497,13 +1575,13 @@ struct Taskbar: View {
                     }
                 }
                 Button { openVSCode(store) } label: { Label("VS Code", systemImage: "chevron.left.forwardslash.chevron.right") }
-                Button { desk.open(.files(LinuxPath.home)) } label: { Label("Home", systemImage: "folder") }
+                Button { desk.open(.files(LinuxPath.home)) } label: { Label("Home Folder", systemImage: "folder") }
                 Menu {
                     ForEach(Launcher.installed() + Launcher.linuxApps.filter(\.linuxAppInstalled)) { l in
                         Button { desk.launch(l, store) } label: { Label { Text(verbatim: l.name) } icon: { Image(systemName: l.symbol) } }
                     }
                     Divider()
-                    Button { showPrograms = true } label: { Label("Get More Programs…", systemImage: "arrow.down.circle") }
+                    Button { showPrograms = true } label: { Label("Install More Programs…", systemImage: "arrow.down.circle") }
                 } label: { Label("Programs", systemImage: "shippingbox") }
                 if !ports.shown.isEmpty || !serving.isEmpty {
                     Menu { servers } label: { Label("Servers", systemImage: "globe") }

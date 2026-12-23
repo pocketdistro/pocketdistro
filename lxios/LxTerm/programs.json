@@ -40,7 +40,7 @@
   },
   {
    "id": "codex",
-   "name": "Codex CLI",
+   "name": "Codex",
    "category": "ai",
    "description": "OpenAI's coding agent",
    "homepage": "https://github.com/openai/codex",

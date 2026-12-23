@@ -3,12 +3,12 @@ import Foundation
 
 /// The distributions as Shortcuts shows them.
 enum DistroOption: String, AppEnum {
-    case debian, ubuntu, alpine, fedora, almalinux, rocky, opensuse
+    case debian, ubuntu, alpine, fedora, almalinux, rocky, opensuse, arch
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "Distribution" }
     static var caseDisplayRepresentations: [DistroOption: DisplayRepresentation] = [
         .debian: "Debian", .ubuntu: "Ubuntu", .alpine: "Alpine Linux", .fedora: "Fedora",
-        .almalinux: "AlmaLinux", .rocky: "Rocky Linux", .opensuse: "openSUSE Tumbleweed",
+        .almalinux: "AlmaLinux", .rocky: "Rocky Linux", .opensuse: "openSUSE Tumbleweed", .arch: "Arch Linux ARM",
     ]
 
     var distro: Distro { Distro.named(rawValue) }
@@ -104,7 +104,7 @@ final class Headless {
             DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) { [weak h] in
                 guard let h, let handle = h.handle else { return }
                 lx_session_close(handle)                           // (a closed session does not call exited)
-                h.lock.lock(); h.data.append(contentsOf: Array("\n[time limit reached]".utf8)); h.lock.unlock()
+                h.lock.lock(); h.data.append(contentsOf: Array(("\n" + String(localized: "[time limit reached]")).utf8)); h.lock.unlock()
                 h.finish()
             }
         }

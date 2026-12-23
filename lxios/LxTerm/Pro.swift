@@ -22,16 +22,23 @@ final class Pro: ObservableObject {
     @Published var message: String?
     private var updates: Task<Void, Never>?
 
-    /// A TestFlight build (its receipt is the sandbox's): testers may try Pro without buying.
-    static var testFlight: Bool { Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" }
-    @Published var trying = UserDefaults.standard.bool(forKey: "proTry") {
-        didSet { UserDefaults.standard.set(trying, forKey: "proTry") }
+    /// The products could not be loaded (no network): the screen offers to try again.
+    @Published private(set) var unreachable = false
+
+    /// A TestFlight build (its receipt is the sandbox's): buying costs nothing there, and what was
+    /// bought there does not count in the App Store's version, nor does its trial.
+    private static var place: String { Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "sandbox" : "store" }
+
+    init() {
+        let d = UserDefaults.standard
+        if let was = d.string(forKey: "proPlace"), was != Pro.place {
+            for k in ["proOwned", "proTrialEnd", "proTrialEndTold", "proPlace"] { d.removeObject(forKey: k) }
+            owned = false; trialEnd = nil; trialOn = false
+        }
     }
 
-    /// Pro's things may be used: bought, or tried in a TestFlight build (or CI's screenshots).
-    var unlocked: Bool {
-        owned || trialOn || (Pro.testFlight && trying) || ProcessInfo.processInfo.arguments.contains("-desktop")
-    }
+    /// Pro's things may be used: bought, or in the trial (or CI's screenshots).
+    var unlocked: Bool { owned || trialOn || ProcessInfo.processInfo.arguments.contains("-desktop") }
 
     var trialEnded: Bool { !owned && !trialOn && trialEnd != nil }
     var trialDaysLeft: Int { max(1, Int((max(0, trialEnd?.timeIntervalSinceNow ?? 0) / 86_400).rounded(.up))) }
@@ -54,11 +61,12 @@ final class Pro: ObservableObject {
     }
 
     func load() async {
+        await refresh()                                            // (first: it needs no network)
         if product == nil || trial == nil, let all = try? await Product.products(for: [Pro.productID, Pro.trialID]) {
             product = all.first { $0.id == Pro.productID }
             trial = all.first { $0.id == Pro.trialID }
         }
-        await refresh()
+        unreachable = product == nil
     }
 
     /// The purchase as the App Store has it (also offline: StoreKit keeps it on the device).
@@ -69,18 +77,25 @@ final class Pro: ObservableObject {
             if t.productID == Pro.productID { found = true }
             if t.productID == Pro.trialID { setTrial(from: t.originalPurchaseDate) }
         }
-        set(found)
+        if found { set(true); return }
+        // Not in the list is no proof: StoreKit's copy can be missing for a while (a restored device, no
+        // network). Taken away only for a purchase that was given back, or one never noted here.
+        guard owned else { return }
+        if UserDefaults.standard.string(forKey: "proPlace") == nil { set(false); return }
+        if case .verified(let t)? = await Transaction.latest(for: Pro.productID), t.revocationDate != nil { set(false) }
     }
 
     private func set(_ v: Bool) {
         owned = v
         UserDefaults.standard.set(v, forKey: "proOwned")
+        if v { UserDefaults.standard.set(Pro.place, forKey: "proPlace") }
     }
 
     func setTrial(from began: Date) {
         let end = began.addingTimeInterval(Double(Pro.trialDays) * 86_400)
         trialEnd = end
         UserDefaults.standard.set(end, forKey: "proTrialEnd")
+        UserDefaults.standard.set(Pro.place, forKey: "proPlace")
         if end > Date() { trialOn = true }
     }
 
@@ -100,6 +115,8 @@ final class Pro: ObservableObject {
                 if case .verified(let t) = v {
                     if t.productID == Pro.trialID { setTrial(from: t.originalPurchaseDate) } else { set(true) }
                     await t.finish()
+                } else {
+                    message = String(localized: "The App Store could not confirm this purchase. Try Restore Purchase.")
                 }
             case .pending:
                 message = String(localized: "The purchase is waiting for approval.")
@@ -112,9 +129,14 @@ final class Pro: ObservableObject {
 
     func restore() async {
         busy = true; defer { busy = false }
-        try? await AppStore.sync()
+        var reached = true
+        do { try await AppStore.sync() } catch {
+            if case StoreKitError.userCancelled = error { return }
+            reached = false
+        }
         await refresh()
-        if !owned { message = String(localized: "No earlier purchase of Pocket Distro Pro was found for this Apple Account.") }
+        if owned { return }
+        if !reached { message = String(localized: "The App Store could not be reached. Try again in a moment.") } else { message = String(localized: "No earlier purchase of Pocket Distro Pro was found for this Apple Account.") }
     }
 }
 
@@ -162,17 +184,18 @@ struct ProView: View {
                     VStack(spacing: 6) {
                         Text(verbatim: "Pocket Distro Pro").font(.largeTitle.bold()).multilineTextAlignment(.center)
                         if let program {
-                            Text("\(program) opens in a window on the Desktop, which is part of Pro.").font(.body.weight(.medium)).multilineTextAlignment(.center)
+                            Text("\(program) is free software. The Desktop, where it opens in a window, is part of Pro.").font(.body.weight(.medium)).multilineTextAlignment(.center)
                         }
                         Text("A Linux desktop in your pocket: windows side by side on an iPad, an iPhone on its side or a monitor.")
                             .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     buttons
                     VStack(alignment: .leading, spacing: 14) {
-                        feature("macwindow.on.rectangle", "Windows you move and resize", "Shells, files and pages side by side, with a taskbar and a start menu.")
-                        feature("doc.text", "Linux programs in windows", "Writing, spreadsheets, drawing, Python: they open here by touch, with the iPhone's keyboard.")
+                        feature("macwindow.on.rectangle", "Windows you move and resize", "Shells, files and pages side by side, with a taskbar and the Pocket menu.")
+                        feature("doc.text", "Linux programs in windows", "Writing, spreadsheets, drawing, Python: they open here by touch, with the on-screen keyboard.")
                         feature("chevron.left.forwardslash.chevron.right", "A code editor", "VS Code (code-server) in a window next to your shell.")
                         feature("bubble.left.and.text.bubble.right", "Codex as a chat", "Talk to Codex in a window made for touch: its changes, its commands and its questions with buttons. With your own OpenAI account.")
+                        feature("square.stack.3d.up", "Layouts, servers and backup", "Save window layouts and SSH servers, and back up your home folder.")
                         feature("display", "On a monitor", "Plug in a monitor, keyboard and mouse and work like on a computer.")
                     }
                     .frame(maxWidth: 460, alignment: .leading)
@@ -214,7 +237,7 @@ struct ProView: View {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large).disabled(pro.busy)
                 // (App Review guideline 3.1.1: how long, what closes afterwards, what it then costs)
-                Text("Everything in Pro for \(Pro.trialDays) days. Then the Desktop and the windows on it close unless you buy Pro, once, for \(price). No subscription, nothing is charged by itself, and your files stay.")
+                Text("Everything in Pro for \(Pro.trialDays) days. Then the Desktop with its windows, VS Code, the Codex chat, saved layouts, saved SSH servers and backups close unless you buy Pro, once, for \(price). No subscription, nothing is charged by itself, and your files stay.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                 buyButton(false)
             } else {
@@ -222,13 +245,13 @@ struct ProView: View {
                     Text("Your free trial has ended. Your files and programs are still here: buy Pro once to go on.")
                         .font(.callout).multilineTextAlignment(.center).frame(maxWidth: 420)
                 }
-                buyButton(true)
+                if pro.unreachable {
+                    Text("The App Store could not be reached. Try again in a moment.").font(.footnote).foregroundStyle(.secondary)
+                    Button("Try again") { Task { await pro.load() } }.buttonStyle(.bordered)
+                } else { buyButton(true) }
             }
             if !pro.owned {
                 Button("Restore Purchase") { Task { await pro.restore(); if pro.owned { done() } } }.disabled(pro.busy)
-                if Pro.testFlight && !pro.trialOn {
-                    Button("Try it in this TestFlight build") { pro.trying = true; done() }.font(.footnote)
-                }
             }
             if pro.busy { ProgressView() }
             Text("One purchase, yours for good, also on your other devices with the same Apple Account.")

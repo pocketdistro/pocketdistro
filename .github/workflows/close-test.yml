@@ -129,7 +129,7 @@ jobs:
           for t in TerminalTests/ClipboardTests TerminalTests/FolderTests TerminalUITests/ClipboardUITests TerminalTests/ProTests; do
             n=${t#*/}; echo "== $n $(date -u +%T)"
             (sleep 420; echo "== $n: no end after 7 minutes"; sample LxTerm 2 -file "shots/$n-stuck.txt" > /dev/null 2>&1; xcrun simctl io "$UDID" screenshot "shots/$n-stuck.png" > /dev/null 2>&1; pkill -INT xcodebuild) & w=$!
-            xcodebuild test-without-building $A -parallel-testing-enabled NO -only-testing:$t -resultBundlePath $n.xcresult 2>&1 | tee -a test.log | grep --line-buffered -E "error:|Test Case.*(started|passed|failed)"
+            xcodebuild test-without-building $A -parallel-testing-enabled NO -only-testing:$t -resultBundlePath $n.xcresult 2>&1 | tee -a test.log | grep --line-buffered -E "error:|^DROP|skipped|Test Case.*(started|passed|failed)"
             [ "${PIPESTATUS[0]}" = 0 ] || ok=1
             kill $w 2>/dev/null || true
           done

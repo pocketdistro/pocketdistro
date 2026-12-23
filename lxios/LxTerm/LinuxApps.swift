@@ -34,6 +34,7 @@ import UIKit
 
     private func has(_ root: URL, _ id: String) -> Bool {
         FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(id).status").path)
+            && !FileManager.default.fileExists(atPath: LinuxAppStore.partialFile(root, id).path)
     }
 
     /// Megabytes to download for it (x-base too the first time).
@@ -65,8 +66,7 @@ import UIKit
         let total = Double(parts.reduce(Int64(0)) { $0 + $1.1.size })
         var before = 0.0
         progress[id] = 0
-        let bg = UIApplication.shared.beginBackgroundTask(withName: "linux-app", expirationHandler: nil)   // (unpacking: a little time in the background)
-        defer { progress[id] = nil; UIApplication.shared.endBackgroundTask(bg) }
+        defer { progress[id] = nil }
         do {
             try ProgramInstaller.needSpace(parts.reduce(Int64(0)) { $0 + $1.1.size + ($1.1.unpacked ?? 4 * $1.1.size) })
             for (pid, a) in parts {
@@ -82,6 +82,7 @@ import UIKit
                 let file = try await ProgramInstaller.Downloader.shared.get(u, size: a.size) { report(0.7 * $0) }
                 if Task.isCancelled { try? FileManager.default.removeItem(at: file); throw CancellationError() }
                 let root = d.root
+                let bg = BackgroundTime("linux-app"); defer { bg.end() }   // (for the unpacking only: the download goes on without the app)
                 try await Pause.work { try LinuxAppStore.unpack(file, a, pid, into: root, again: again) { report(0.7 + 0.3 * $0) } }
                 before += Double(a.size)
                 progress[id] = before / total
@@ -100,7 +101,8 @@ import UIKit
     /// The records of installed ready-made apps that dpkg does not have (lost as above, or apt
     /// was cut off in the middle) are put back. Before each start; nothing to do almost always.
     nonisolated static func repair(_ id: String, _ root: URL) {
-        turn.lock(); defer { turn.unlock() }
+        guard turn.try() else { return }                           // (one is being unpacked: this is called where a wait would freeze the app)
+        defer { turn.unlock() }
         for part in ["x-base", id] { try? mergeStatus(root, part, missingOnly: true) }
     }
 
@@ -205,7 +207,7 @@ import UIKit
         func names(_ s: String) -> Set<String> {                   // "a (>= 1) | b:any, c" -> a, b, c
             Set(s.split(whereSeparator: { ",|".contains($0) }).compactMap { $0.split(whereSeparator: { " (:\n".contains($0) }).first.map(String.init) })
         }
-        let all: [Pkg] = try String(contentsOf: status, encoding: .utf8).components(separatedBy: "\n\n").compactMap { raw in
+        let all: [Pkg] = try String(contentsOf: status, encoding: .isoLatin1).components(separatedBy: "\n\n").compactMap { raw in
             let s = raw.trimmingCharacters(in: .newlines)
             var f: [String: String] = [:]
             for l in s.split(separator: "\n") where !l.hasPrefix(" ") {
@@ -214,7 +216,8 @@ import UIKit
             guard let n = f["Package"] else { return nil }
             return Pkg(name: n, text: s, needs: names((f["Depends"] ?? "") + "," + (f["Pre-Depends"] ?? "")), gives: names(f["Provides"] ?? "").union([n]))
         }
-        var gone = packages
+        // (what was there before the first ready-made app: installed with apt by the person)
+        var gone = packages.subtracting(((try? String(contentsOf: hadFile(root), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
         while true {
             let needed = all.filter { !gone.contains($0.name) }.reduce(into: Set<String>()) { $0.formUnion($1.needs) }
             let keep = Set(all.filter { gone.contains($0.name) && !$0.gives.isDisjoint(with: needed) }.map(\.name))
@@ -224,7 +227,7 @@ import UIKit
         // the records first: cut off in the middle, some files are left over, not a package without them
         let left = all.filter { !gone.contains($0.name) }.map(\.text).joined(separator: "\n\n") + "\n"
         let tmp = status.deletingLastPathComponent().appendingPathComponent("status.pocketdistro-new")
-        try Data(left.utf8).write(to: tmp)
+        try (left.data(using: .isoLatin1) ?? Data(left.utf8)).write(to: tmp)
         _ = try fm.replaceItemAt(status, withItemAt: tmp)
         for p in parts { try? fm.removeItem(at: root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(p).status")) }
 
@@ -254,12 +257,47 @@ import UIKit
     nonisolated private static func unpack(_ file: URL, _ a: Archive, _ id: String, into root: URL, again: Bool, _ progress: @escaping (Double) -> Void) throws {
         defer { try? FileManager.default.removeItem(at: file) }
         turn.lock(); defer { turn.unlock() }
-        if !again, id == "x-base", FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/x-base.status").path) { return }   // (another app brought it meanwhile)
+        if !again, id == "x-base", FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/x-base.status").path),
+           !FileManager.default.fileExists(atPath: partialFile(root, id).path) { return }   // (another app brought it meanwhile)
         guard try Distro.sha256(file) == "sha256:" + a.sha256 else { throw ProgramInstaller.Failure.checksum }
+        let before = again ? [] : installedPackages(root)
+        // (cut off from here on, it is not installed: got again, not patched up with apt)
+        let partial = partialFile(root, id)
+        try? FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: partial.path, contents: nil)
         if let e = Archives.untar(file.path, root.path, progress) { throw ProgramInstaller.Failure.unpack(e) }
+        if !before.isEmpty { try keepHad(before, root, id) }
         try mergeStatus(root, id)
+        try? FileManager.default.removeItem(at: partial)
         // (pocket-x refreshes the caches a set of archives shares: ld.so, GLib schemas, icons)
         FileManager.default.createFile(atPath: root.appendingPathComponent("var/lib/pocketdistro/post-needed").path, contents: Data())
+    }
+
+    nonisolated private static func hadFile(_ root: URL) -> URL { root.appendingPathComponent("var/lib/pocketdistro/had") }
+    nonisolated static func partialFile(_ root: URL, _ id: String) -> URL { root.appendingPathComponent("var/lib/pocketdistro/\(id).partial") }
+
+    /// Names of the installed packages in dpkg records.
+    nonisolated private static func packages(in file: URL) -> Set<String> {
+        guard let t = try? String(contentsOf: file, encoding: .isoLatin1) else { return [] }
+        return Set(t.components(separatedBy: "\n\n").compactMap { s in
+            let l = s.split(separator: "\n")
+            guard l.contains(where: { $0.hasPrefix("Status: ") && $0.hasSuffix(" ok installed") }) else { return nil }
+            return l.first { $0.hasPrefix("Package: ") }.map { String($0.dropFirst(9)) }
+        })
+    }
+    nonisolated private static func installedPackages(_ root: URL) -> Set<String> { packages(in: root.appendingPathComponent("var/lib/dpkg/status")) }
+
+    /// Remembers which of this archive's packages the person had already (not those another
+    /// ready-made app brought): taking the app away leaves them.
+    nonisolated private static func keepHad(_ before: Set<String>, _ root: URL, _ id: String) throws {
+        let dir = root.appendingPathComponent("var/lib/pocketdistro/dpkg")
+        var had = before.intersection(packages(in: dir.appendingPathComponent(id + ".status")))
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasSuffix(".status") && f != id + ".status" {
+            had.subtract(packages(in: dir.appendingPathComponent(f)))
+        }
+        let known = Set(((try? String(contentsOf: hadFile(root), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
+        if had.isSubset(of: known) { return }
+        try Data((known.union(had).sorted().joined(separator: "\n") + "\n").utf8).write(to: hadFile(root))
     }
 
     /// The archive's dpkg records into /var/lib/dpkg/status: each package's replaces the one
@@ -267,8 +305,9 @@ import UIKit
     nonisolated private static func mergeStatus(_ root: URL, _ id: String, missingOnly: Bool = false) throws {
         let frag = root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(id).status")
         let status = root.appendingPathComponent("var/lib/dpkg/status")
-        guard let add = try? String(contentsOf: frag, encoding: .utf8) else { return }
-        let old = (try? String(contentsOf: status, encoding: .utf8)) ?? ""
+        // (Latin 1: every byte comes back as it was, whatever a package's text is written in)
+        guard let add = try? String(contentsOf: frag, encoding: .isoLatin1) else { return }
+        let old = FileManager.default.fileExists(atPath: status.path) ? try String(contentsOf: status, encoding: .isoLatin1) : ""
         func key(_ s: Substring) -> String {
             var p = "", a = ""
             for l in s.split(separator: "\n") {
@@ -290,7 +329,7 @@ import UIKit
         guard changed else { return }
         let text = list.joined(separator: "\n\n") + "\n"
         let tmp = status.deletingLastPathComponent().appendingPathComponent("status.pocketdistro-new")
-        try Data(text.utf8).write(to: tmp)
+        try (text.data(using: .isoLatin1) ?? Data(text.utf8)).write(to: tmp)
         if FileManager.default.fileExists(atPath: status.path) {
             try? FileManager.default.removeItem(at: status.deletingLastPathComponent().appendingPathComponent("status-old"))
             try? FileManager.default.copyItem(at: status, to: status.deletingLastPathComponent().appendingPathComponent("status-old"))
@@ -299,6 +338,14 @@ import UIKit
             try FileManager.default.moveItem(at: tmp, to: status)
         }
     }
+}
+
+/// A little time from iOS to finish something when the person leaves the app; given back in time
+/// (an app that keeps it is ended by iOS).
+@MainActor final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+    init(_ name: String) { id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in MainActor.assumeIsolated { self?.end() } } }
+    func end() { if id != .invalid { UIApplication.shared.endBackgroundTask(id); id = .invalid } }
 }
 
 /// What is being downloaded (a program, a Linux app): its name and how far, over the Desktop.

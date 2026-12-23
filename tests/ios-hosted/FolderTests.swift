@@ -43,7 +43,7 @@ final class FolderTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: u.appendingPathComponent("b.md").path))
 
         links.setReadOnly(f, true)
-        try await waitUntil("read only") { LinkedFolders.isReadOnly(f.path) }
+        try await waitUntil("read only") { LinkedFolders.isReadOnly(LinuxPath.host(f.path)) }
         s.sendKeys(Array("rm -rf \(q); echo no > \(q)/d.md; echo no >> \(q)/a.md; printf 'TWO-%s\\n' done\r".utf8))
         try await waitUntil("the read-only commands") { s.tail(8192).contains("TWO-done") }
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: u.path).sorted(), ["a.md", "c.md"])
@@ -78,17 +78,19 @@ final class FolderTests: XCTestCase {
         XCTAssertEqual(s.dropFolder().path, "/root/\(dir)/in here")
         for _ in 0..<2 {                                           // (twice: the second one gets a name of its own)
             let p = try XCTUnwrap(NSItemProvider(contentsOf: u.appendingPathComponent("a.md")))
+            print("DROP", p.registeredTypeIdentifiers, p.suggestedName ?? "no name", FileDrop.fileType(p) ?? "no file type")
             await withCheckedContinuation { c in s.dropped([p]) { c.resume() } }
         }
+        print("DROP tail", s.tail(1500).debugDescription)
         let names = try FileManager.default.contentsOfDirectory(atPath: s.dropFolder().host.path).sorted()
         XCTAssertEqual(names, ["a 2.md", "a.md"])
         s.sendKeys(Array("cat 'a 2.md'; printf 'CAT-%s\\n' done\r".utf8))
         try await waitUntil("cat") { s.tail(8192).contains("CAT-done") }
         XCTAssertTrue(s.tail(8192).contains("from outside"))
         // text is typed, not run
-        await withCheckedContinuation { c in s.dropped([NSItemProvider(object: "echo typed-\"text\"" as NSString)]) { c.resume() } }
-        try await waitUntil("the text") { s.tail(8192).contains("echo typed-\"text\"") }
-        XCTAssertFalse(s.tail(8192).contains("typed-text"))
+        await withCheckedContinuation { c in s.dropped([NSItemProvider(object: "echo t-\"x\"" as NSString)]) { c.resume() } }
+        try await waitUntil("the text") { s.tail(8192).contains("echo t-\"x\"") }
+        XCTAssertFalse(s.tail(8192).contains("t-x"))
         s.sendKeys([3])
         s.sendKeys(Array("cd\r".utf8))
     }

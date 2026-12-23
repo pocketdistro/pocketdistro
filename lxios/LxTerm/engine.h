@@ -34,7 +34,7 @@ const char *lx_unpack(const char *archive, const char *dir, unsigned long *files
  * when the shell ends. *resumed tells which happened. NULL on failure. */
 lx_session *lx_session_start(const char *root, const char *snap, int cols, int rows,
                              void (*out)(void *ctx, const char *s, size_t n),
-                             void (*exited)(void *ctx), void *ctx, int *resumed);
+                             void (*exited)(void *ctx), void *ctx, int service, int *resumed);
 /* Runs one command (bash -lc, or sh -lc where there is no bash) in root (NULL: the one of
  * lx_engine_init) on a terminal of its own; out gets what it prints, exited is called when
  * it ends (Shortcuts: Run Command and Get Output). */

@@ -246,7 +246,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         }, { ctx in
             guard let ctx else { return }
             Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { me in DispatchQueue.main.async { me.shellEnded() } }
-        }, ctx, &res)
+        }, ctx, service != nil ? 1 : 0, &res)
         if service != nil { lx_session_whole(handle) }
         resumed = res != 0
         if handle == nil {                                         // (no blank tab: say why)
@@ -366,6 +366,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     }
 
     func shellEnded() {
+        if service != nil, let handle { lx_session_close(handle) }   // (what the program left running goes too)
         handle = nil
         webID = nil
         exited = true
