@@ -102,7 +102,7 @@ import WebKit
             guard let sh = store.current else { say("no shell"); return }
             desk.open(.shell(sh.id))
             await Pause.main(8)
-            func type(_ s: String, _ wait: Double) async { for c in s.utf8 { sh.sendKeys([c]); await Pause.main(0.05) }; await Pause.main(wait) }
+            @MainActor func type(_ s: String, _ wait: Double) async { for c in s.utf8 { sh.sendKeys([c]); await Pause.main(0.05) }; await Pause.main(wait) }
             await type("clear; python3 sunflower.py\r", 12)
             store.startService("showcase-page", "cd /root; python3 -m http.server 8000", in: .debian)
             _ = await until(60) { Ports.shared.list.contains { $0.port == 8000 } }
@@ -115,7 +115,7 @@ import WebKit
             await open(app("thonny"), "pocket-x 7010 'thonny' thonny /root/sunflower.py")
             let sheet = linux("gnumeric"), code = linux("thonny")
 
-            func front(_ w: UUID?, _ secs: Double) async { if let w { withAnimation(.spring(duration: 0.3)) { desk.focus(w, keyboard: false) } }; await Pause.main(secs) }
+            @MainActor func front(_ w: UUID?, _ secs: Double) async { if let w { withAnimation(.spring(duration: 0.3)) { desk.focus(w, keyboard: false) } }; await Pause.main(secs) }
             if phone {
                 // Upright: windows over one another on the desktop, as they are used.
                 lay([(sheet, CGRect(x: 0.02, y: 0.02, width: 0.93, height: 0.62)), (page, CGRect(x: 0.36, y: 0.55, width: 0.62, height: 0.42))])
