@@ -35,7 +35,7 @@ final class ClipboardUITests: XCTestCase {
 
     func testPasteAndCopyFromTheKeyBar() {
         launch(language: "en", locale: "en_US")
-        XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 90))
         showKeyboard(paste: "Paste", toggle: "Show or hide the keyboard")
         app.typeText("v=1234567890X.\necho RESULT=$v\n")
         copyOutput("RESULT=1234567890X.")
@@ -64,7 +64,7 @@ final class ClipboardUITests: XCTestCase {
     /// Touch and hold selects the word, also with the keyboard away and while something prints.
     func testHoldingAWordSelectsAndCopiesIt() {
         launch(language: "en", locale: "en_US")
-        XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 90))
         showKeyboard(paste: "Paste", toggle: "Show or hide the keyboard")
         app.typeText("clear; (while sleep 1; do echo tick; done) & for i in 1 2 3 4 5 6; do echo /usr/share/word-1.txt; done\n")
         let terminal = app.descendants(matching: .any)["terminal"].firstMatch

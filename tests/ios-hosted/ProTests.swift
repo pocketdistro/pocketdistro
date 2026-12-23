@@ -5,33 +5,39 @@ import XCTest
 /// The free trial and the purchase, against StoreKit's test store (Pro.storekit).
 @MainActor
 final class ProTests: XCTestCase {
-    func testTrialThenPurchase() async throws {
-        for k in ["proOwned", "proTry", "proTrialEnd", "proTrialEndTold"] { UserDefaults.standard.removeObject(forKey: k) }
+    private let keys = ["proOwned", "proTry", "proTrialEnd", "proTrialEndTold"]
+    private func clean() { for k in keys { UserDefaults.standard.removeObject(forKey: k) } }
+
+    /// What the trial's date means, without a store.
+    func testTrialDays() {
+        clean(); defer { clean() }
+        let pro = Pro()
+        XCTAssertFalse(pro.owned); XCTAssertFalse(pro.trialOn); XCTAssertFalse(pro.trialEnded); XCTAssertFalse(pro.tellTrialEnded())
+        pro.setTrial(from: Date())
+        XCTAssertTrue(pro.trialOn); XCTAssertTrue(pro.unlocked); XCTAssertFalse(pro.owned)
+        XCTAssertEqual(pro.trialDaysLeft, 3)
+        XCTAssertTrue(Pro().unlocked, "the next launch, before the App Store answers")
+        // four days later: this launch goes on, the next one is locked and says so once
+        pro.setTrial(from: Date().addingTimeInterval(-4 * 86_400))
+        XCTAssertTrue(pro.trialOn)
+        let later = Pro()
+        XCTAssertFalse(later.trialOn); XCTAssertTrue(later.trialEnded); XCTAssertFalse(later.unlocked)
+        XCTAssertTrue(later.tellTrialEnded()); XCTAssertFalse(later.tellTrialEnded())
+    }
+
+    func testPurchase() async throws {
+        clean(); defer { clean() }
         let store = try SKTestSession(configurationFileNamed: "Pro")
         store.resetToDefaultState(); store.clearTransactions(); store.disableDialogs = true
         let pro = Pro()
         await pro.load()
-        XCTAssertEqual(pro.product?.id, Pro.productID)
+        // (the test store's price is 9.99; Apple's own answers in some simulators and asks for an account)
+        guard let p = pro.product, p.price == Decimal(string: "9.99") else { throw XCTSkip("not the test store: \(pro.product?.displayPrice ?? "no product")") }
         XCTAssertEqual(pro.trial?.price, 0)
-        XCTAssertFalse(pro.unlocked)
-        XCTAssertFalse(pro.trialEnded)
-
         await pro.startTrial()
-        XCTAssertTrue(pro.unlocked); XCTAssertFalse(pro.owned)
-        XCTAssertEqual(pro.trialDaysLeft, 3)
-        XCTAssertTrue(Pro().unlocked, "the next launch, before the App Store answers")
-
-        // four days later: this launch goes on, the next one is locked and says so once
-        pro.setTrial(from: Date().addingTimeInterval(-4 * 86_400))
-        XCTAssertTrue(pro.unlocked)
-        let later = Pro()
-        XCTAssertFalse(later.unlocked); XCTAssertTrue(later.trialEnded)
-        XCTAssertTrue(later.tellTrialEnded()); XCTAssertFalse(later.tellTrialEnded())
-
-        await later.load()
-        await later.buy()
-        XCTAssertTrue(later.owned); XCTAssertTrue(later.unlocked); XCTAssertFalse(later.trialEnded)
+        XCTAssertTrue(pro.trialOn); XCTAssertFalse(pro.owned)
+        await pro.buy()
+        XCTAssertTrue(pro.owned); XCTAssertTrue(pro.unlocked)
         XCTAssertTrue(Pro().unlocked)
-        for k in ["proOwned", "proTrialEnd", "proTrialEndTold"] { UserDefaults.standard.removeObject(forKey: k) }
     }
 }
