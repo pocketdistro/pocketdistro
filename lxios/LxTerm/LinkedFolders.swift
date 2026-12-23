@@ -196,7 +196,8 @@ struct LinkedFoldersView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Choose a folder from the Files app, such as your notes in iCloud Drive. Linux sees it in /mnt, in every distribution, and it stays linked. These are the real files: what you change or delete there changes in the folder itself.")
-                    Text("For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded. Linked folders are not in the accelerated engine's tabs (⚡).")
+                    Text("For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded.")
+                    if WebEngine.offered { Text("Linked folders are not in the accelerated engine's tabs (⚡).") }
                 }
             }
         }

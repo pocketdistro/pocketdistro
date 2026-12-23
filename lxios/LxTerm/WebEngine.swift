@@ -36,6 +36,10 @@ final class WebEngine: NSObject, WKURLSchemeHandler, WKScriptMessageHandler, WKN
     private var waitID = 0
     private var stopped = Set<ObjectIdentifier>()
 
+    /// Shown only to whoever turned it on or off before (the switch leaves its key; its system may still hold
+    /// their files). Not to anyone new: a second system beside the first one confuses more than its speed helps.
+    static var offered: Bool { UserDefaults.standard.object(forKey: "webEngine") != nil }
+
     /// Settings › Reset: the engine's next start uses the root in the app, not its saved copy.
     static func resetRoot() {
         UserDefaults.standard.set(true, forKey: "webFresh")
