@@ -20,6 +20,26 @@ final class ReviewTests: XCTestCase {
         return (p, u)
     }
 
+    /// `clear` after more output than fits: the prompt is on the screen, not above what is shown.
+    func testClearAfterLongOutputShowsThePrompt() async throws {
+        try await waitUntil("a shell") { Store.shared?.current?.handle != nil }
+        let s = try XCTUnwrap(Store.shared?.current), v = s.view, t = v.getTerminal()
+        var rows: CGFloat { CGFloat(t.buffer.yDisp) * v.getOptimalFrameSize().height / CGFloat(t.rows) }
+        for c in "seq 300\r".utf8 { s.sendKeys([c]) }
+        try await waitUntil("the numbers") { t.buffer.yDisp > 150 && s.waiting == 0 }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(v.contentOffset.y, rows, accuracy: 60)
+        for c in "clear\r".utf8 { s.sendKeys([c]) }
+        try await waitUntil("an empty scrollback") { t.buffer.yDisp == 0 }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertLessThan(v.contentOffset.y, 60, "the screen shows where the scrollback was")
+        // without the app's own step the view stays where it was (once this fails, SwiftTerm does it itself)
+        v.feed(text: (1...300).map { "\($0)\r\n" }.joined() + "\u{1b}[H\u{1b}[2J\u{1b}[3J")
+        print("SwiftTerm alone after clear: offset \(v.contentOffset.y), row \(t.buffer.yDisp)")
+        (v as? ShellTerminalView)?.followClear()
+        XCTAssertLessThan(v.contentOffset.y, 60)
+    }
+
     func testEditorKeepsWhatWasTyped() async throws {
         try await waitUntil("a shell") { Store.shared?.current?.handle != nil }
         let (p, u) = try place("draft.txt")
