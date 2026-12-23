@@ -1442,6 +1442,12 @@ static int schedule(struct aoi_proc *p)
                     p->boost[i >> 6] |= 1ULL << (i & 63);
                 }
         }
+        if (p->self_wake) {                                        /* (Tcl's event loop asks its notifier thread through
+             * a pipe and waits for it, at every turn: 2 ms each time, and Thonny's timers never let it catch up) */
+            p->self_wake = 0;
+            for (i = 0; i < AOI_PROC_THREADS; i++)
+                if (p->th[i].state == AOI_T_SLEEP && p->th[i].restart) p->th[i].deadline = now;
+        }
         soonest = p->af ? aoi_af_next(p) : 0;
         if (p->itimer_at && (!soonest || p->itimer_at < soonest)) soonest = p->itimer_at;
         for (i = 0; i < AOI_PROC_THREADS; i++) {
@@ -7508,6 +7514,11 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     if ((int64_t)r >= 0 && (nr == NR_write || nr == NR_pwrite64 || nr == NR_writev || nr == NR_sendto ||
         nr == NR_sendmsg || nr == NR_close || nr == 129 || nr == 130 || nr == 131 || nr == 93 || nr == 94))
         aoi_wake_seq++;                                            /* write, close, kill/tkill/tgkill, exit: a waiter may go on */
+#else
+    if (p->linux_mode && (int64_t)r > 0 && (nr == NR_write || nr == NR_writev || nr == NR_sendto || nr == NR_sendmsg)) {
+        struct aoi_proc_fd *w = fd_get(p, a0);
+        if (w && (w->kind == AOI_FD_PIPE || w->kind == AOI_FD_EVENTFD)) p->self_wake = 1;   /* its own waiting threads: at the next turn */
+    }
 #endif
     if (c->stop != AOI_STOP_RESTART) trace_sys(p, nr, r);       /* a blocked retry is not a result */
     return r;
