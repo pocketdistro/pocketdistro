@@ -18,19 +18,30 @@ final class KeyBarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 5))
     }
 
+    private func picture(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name; a.lifetime = .keepAlways
+        add(a)
+    }
+
     func testArrowHoldRepeatsAndTapMovesOnce() {
         launch(extraArguments: ["-keyBarHomeEnd", "NO", "-keyBarStacked", "NO"])
         showKeyboard()
         app.typeText("=1234567890")
+        picture("1-typed")
         app.buttons["Left arrow"].press(forDuration: 4)   // (stops at the start of the line; a busy simulator repeats slowly)
+        picture("2-held")
         app.typeText("v\nv=${v}.")
+        picture("3-second")
         app.buttons["Left arrow"].tap()
         app.typeText("X\necho RESULT=$v\n")
+        picture("4-result")
         app.buttons["More"].tap()
         app.buttons["magnifyingglass"].tap()
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("RESULT=1234567890X.")
+        picture("5-search")
         XCTAssertTrue(app.buttons["RESULT=1234567890X."].firstMatch.waitForExistence(timeout: 5))
     }
 
