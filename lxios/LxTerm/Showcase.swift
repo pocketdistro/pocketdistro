@@ -23,7 +23,7 @@ import WebKit
     private static func until(_ secs: Double, _ f: () -> Bool) async -> Bool {
         let t = Date()
         while Date().timeIntervalSince(t) < secs { if f() { return true }; await Pause.main(0.5) }
-        return false
+        return f()                                                 // (a busy Mac may wake this much too late)
     }
 
     static func run(_ store: Store) {
