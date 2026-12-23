@@ -20,6 +20,10 @@ print(f"answers after {time.time() - t0:.1f} s", flush=True)
 ok = False
 with sync_playwright() as pw:
     pg = pw.chromium.launch().new_page(viewport={"width": 688, "height": 900}); t1 = time.time()
+    if os.environ.get("WAY", "").startswith("dark"): pg.add_init_script("""(function(){function go(){var m=document.getElementById('vscode-workbench-web-configuration');if(!m)return false;
+        try{var c=JSON.parse(m.getAttribute('data-settings'));c.initialColorTheme={themeType:'dark'};m.setAttribute('data-settings',JSON.stringify(c));console.log('set')}catch(e){console.error('dark: '+e)}return true}
+        if(go())return;var o=new MutationObserver(function(){if(go())o.disconnect()});o.observe(document,{childList:true,subtree:true})})();""")
+    shot = False
     pg.on("console", lambda m: print("console", m.type, m.text[:200]) if m.type == "error" else None)
     pg.goto('http://127.0.0.1:8080/?folder=/root&payload=[["openFile","vscode-remote://127.0.0.1:8080/root/hello.py"]]', timeout=200000); last = ""
     while time.time() - t1 < 240:
@@ -27,6 +31,7 @@ with sync_playwright() as pw:
         r = pg.evaluate("""() => { const w = document.querySelector('.monaco-workbench'), l = document.querySelector('[id="status.editor.mode"]');
             return [w ? (w.classList.contains('vs-dark') ? 'dark' : 'light') : 'no window', l ? l.innerText.trim() : 'no file']; }""")
         if str(r) != last: last = str(r); print(f"{time.time() - t1:.0f} s: {r}", flush=True)
+        if r[0] != "no window" and not shot: shot = True; pg.screenshot(path="gui-first.png"); print("first background", pg.evaluate("getComputedStyle(document.querySelector('.monaco-workbench')).backgroundColor"))
         if r == ["dark", "Python"]: ok = True; break
     pg.screenshot(path="gui-vscode.png")
 print("log:", open("/tmp/cs.log").read()[-1500:]); p.kill()
