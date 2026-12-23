@@ -5,6 +5,7 @@
 name: Programs test
 
 on:
+  push: { branches: ['zellij-check'] }
   workflow_dispatch:
     inputs:
       only:
@@ -15,6 +16,17 @@ jobs:
   test:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - claude codex opencode zellij nvim micro
+          - node bun deno code-server filebrowser glow
+          - go gh lazygit just jq yq
+          - rustup uv ruff shellcheck hugo caddy
+          - kubectl terraform hyperfine ripgrep fd bat
+          - fzf eza zoxide starship rclone
+    name: "${{ inputs.only || matrix.part }}"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
@@ -58,7 +70,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
           sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"
           sudo pip3 install --break-system-packages pyte
-          sudo python3 tools/test-programs.py "$RUNNER_TEMP/deb" build/lxrun-app ${{ inputs.only }} 2>&1 | tee programs-test.txt
+          sudo python3 tools/test-programs.py "$RUNNER_TEMP/deb" build/lxrun-app ${{ inputs.only || matrix.part }} 2>&1 | tee programs-test.txt
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: programs-test, path: "programs-test.*" }
+        with: { name: "programs-test-${{ strategy.job-index }}", path: "programs-test.*" }
