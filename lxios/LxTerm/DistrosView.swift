@@ -30,9 +30,9 @@ struct DistrosView: View {
                     store.distributionsChanged()
                 }
             }
-        } message: { Text("Everything installed or changed in it is deleted, and its tabs are closed.") }
+        } message: { Text("Everything in it is deleted, also your files in /root and /home (not those in /root/Files). Its tabs are closed.") }
         .confirmationDialog(Text("Reset \(confirmReset?.name ?? "")?"), isPresented: Binding(get: { confirmReset != nil }, set: { if !$0 { confirmReset = nil } }), titleVisibility: .visible) {
-            Button("Erase and download again", role: .destructive) {
+            Button("Erase and start fresh", role: .destructive) {
                 if let d = confirmReset {
                     if d.builtIn { dismiss(); store.reset() }
                     else {
@@ -42,7 +42,7 @@ struct DistrosView: View {
                     }
                 }
             }
-        } message: { Text("Everything installed or changed in it is deleted and a fresh copy is downloaded. Its tabs are closed.") }
+        } message: { Text("Everything in it is deleted, also your files in /root and /home (not those in /root/Files), and a fresh copy takes its place. Its tabs are closed.") }
         .confirmationDialog(Text("Repair \(confirmRepair?.name ?? "")?"), isPresented: Binding(get: { confirmRepair != nil }, set: { if !$0 { confirmRepair = nil } }), titleVisibility: .visible) {
             Button("Repair") { if let d = confirmRepair { store.repair(d) } }
         } message: { Text(Distro.repairExplanation) }

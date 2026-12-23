@@ -67,6 +67,10 @@ struct Distro: Identifiable, Hashable {
         if fm.fileExists(atPath: gone.path) { DispatchQueue.global(qos: .utility).async { try? fm.removeItem(at: gone) } }
     }
 
+    /// Before anything looks at what is installed: a Repair that ended between its two moves
+    /// left no distribution at its place, only the old one beside it.
+    static func finishRepairs() { for d in all { d.finishRepair() } }
+
     /// Where a new copy is put together before it replaces `root` (a half-done download never
     /// becomes the distribution).
     private var tmpRoot: URL {

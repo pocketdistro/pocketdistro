@@ -209,7 +209,8 @@ struct FilesWindow: View {
 
     private func named() {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let what = naming, !n.isEmpty, !n.contains("/"), n != ".", n != ".." else { return }
+        if n.contains("/") { problem = String(localized: "A name cannot contain “/”."); return }
+        guard let what = naming, !n.isEmpty, n != ".", n != ".." else { return }
         let fm = FileManager.default
         let to = LinuxPath.host(full(n), followLast: false)
         if (try? fm.attributesOfItem(atPath: to.path)) != nil { problem = String(localized: "There is already something with this name."); return }
@@ -264,7 +265,8 @@ struct FilesWindow: View {
         stamp = modified
         readable = false
         guard let d = try? Data(contentsOf: url) else { problem = String(localized: "Cannot open this file."); return }
-        guard d.count <= 2_000_000, !d.contains(0), let t = String(data: d, encoding: .utf8) else { problem = String(localized: "Not a text file."); return }
+        guard d.count <= 2_000_000 else { problem = String(localized: "This file is too large to edit here (over 2 MB). Open it in a shell, for example with less or nano."); return }
+        guard !d.contains(0), let t = String(data: d, encoding: .utf8) else { problem = String(localized: "Not a text file."); return }
         text = t; saved = t; problem = nil; readable = true
     }
 

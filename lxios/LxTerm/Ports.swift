@@ -100,7 +100,7 @@ struct PortsView: View {
                     }
                 }
             }
-            .navigationTitle("Ports")
+            .navigationTitle("Servers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -122,7 +122,7 @@ struct PortToast: View {
             }
             Spacer(minLength: 8)
             Button("Open", action: open).buttonStyle(.borderedProminent).controlSize(.small)
-            Button(action: close) { Image(systemName: "xmark").font(.caption.bold()) }
+            Button(action: close) { Image(systemName: "xmark").font(.caption.bold()).finger() }
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(Text("Dismiss"))
         }

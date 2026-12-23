@@ -59,6 +59,8 @@ struct Program: Decodable, Identifiable {
     let name: String
     let category: String
     let description: String
+    /// In the person's language.
+    var about: String { String(localized: String.LocalizationValue(description)) }
     let homepage: String
     let tree: Bool
     /// Set for it by a wrapper in /usr/local/bin (the program itself stays unchanged in
@@ -125,7 +127,7 @@ enum ProgramInstaller {
         var errorDescription: String? {
             switch self {
             case .http(let c): return String(localized: "The download failed (HTTP \(c)).")
-            case .checksum: return String(localized: "The checksum of the download does not match: it was not used.")
+            case .checksum: return String(localized: "The checksum of the download does not match: it was not used. Try again.")
             case .unpack(let e): return String(localized: "Could not unpack the download: \(e)")
             case .space(let n): return String(localized: "There is not enough free space on this device: \(ByteCountFormatter.string(fromByteCount: n, countStyle: .file)) is needed.")
             case .missing(let b): return String(localized: "\(b) is not in the download.")
@@ -361,9 +363,8 @@ enum VSCodeExtensions {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
         let tmp = try await ProgramInstaller.Downloader.shared.get(dl, size: 0) { progress(0.7 * $0) }
-        let app = await UIApplication.shared                       // (unpacking: a little time in the background)
-        let bg = await app.beginBackgroundTask(withName: "extension", expirationHandler: nil)
-        defer { Task { @MainActor in app.endBackgroundTask(bg) } }
+        let bg = await BackgroundTime("extension")                  // (unpacking: a little time in the background)
+        defer { Task { @MainActor in bg.end() } }
         let x = work.appendingPathComponent("x", isDirectory: true)
         try fm.createDirectory(at: x, withIntermediateDirectories: true)
         let failed = Archives.unzip(tmp.path, x.path) { progress(0.7 + 0.27 * $0) }
@@ -556,7 +557,7 @@ struct ProgramsView: View {
     }
 
     private func shown(_ cat: String) -> [Program] {
-        Program.all.filter { $0.category == cat && matches($0.name, $0.description) }
+        Program.all.filter { $0.category == cat && matches($0.name, $0.about) }
     }
 
     var body: some View {
@@ -569,7 +570,7 @@ struct ProgramsView: View {
                             ForEach(distros.installed) { Text($0.name).tag($0.id) }
                         }
                     } header: { Text("Programs for the terminal") } footer: {
-                        Text("Each program comes unchanged from its project's official site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.")
+                        Text("Each program comes unchanged from its project's own site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.")
                     }
                 }
                 ForEach(Program.categories, id: \.0) { cat, title in
@@ -641,18 +642,26 @@ struct ProgramsView: View {
                 Text("These programs are free software from their own projects. Pro pays for the Desktop they open on.")
             }
         } else if !web.isEmpty || !linux.isEmpty {
-            Section("On Pocket Distro Desktop") {
+            Section {
                 ForEach(web) { lockedRow($0, $0.place(d)) }
                 ForEach(linux) { lockedRow($0) }
+            } header: { Text("On Pocket Distro Desktop") } footer: {
+                Text("These programs are free software from their own projects. Pro pays for the Desktop they open on.")
             }
         }
+    }
+
+    /// Where it opens, not "Pro": the program itself is free software.
+    private var onDesktop: some View {
+        Text("On the Desktop").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            .frame(minHeight: 40).contentShape(Rectangle())
     }
 
     private func lockedRow(_ l: Launcher) -> some View {
         ProgramRow(id: l.id, name: l.name, busy: nil) {
             Text(l.about).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
         } button: {
-            Button { ask = Ask(linux: l) } label: { ProTag() }.buttonStyle(.borderless)
+            Button { ask = Ask(linux: l) } label: { onDesktop }.buttonStyle(.borderless)
         }
         .contextMenu { if l.linuxAppInstalled { Button("Remove", systemImage: "trash", role: .destructive) { remove(l) } } }
         .swipeActions { if l.linuxAppInstalled { Button("Remove", role: .destructive) { remove(l) } } }
@@ -661,9 +670,9 @@ struct ProgramsView: View {
     private func lockedRow(_ p: Program, _ d: Distro) -> some View {
         let have = ProgramInstaller.installed(p, in: d) != nil
         return ProgramRow(id: p.id, name: p.name, busy: nil) {
-            Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Text(verbatim: p.about).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
         } button: {
-            Button { ask = Ask(program: p) } label: { ProTag() }.buttonStyle(.borderless)
+            Button { ask = Ask(program: p) } label: { onDesktop }.buttonStyle(.borderless)
         }
         .swipeActions { if have { Button("Remove", role: .destructive) { m.remove(p, from: d) } } }
     }
@@ -712,7 +721,7 @@ struct ProgramsView: View {
         let have = ProgramInstaller.installed(p, in: d)
         let busy = m.progress[m.key(p, d)]
         return ProgramRow(id: p.id, name: p.name, busy: busy, experimental: p.experimental == true) {
-            Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Text(verbatim: p.about).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             if pro.unlocked, let ext = VSCode.extensions[p.id], d.id == Distro.debian.id {
                 Button {
                     if let store = Store.shared { VSCode.shared.addExtension(ext, store) }

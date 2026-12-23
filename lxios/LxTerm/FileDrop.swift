@@ -163,6 +163,7 @@ extension Desktop {
     func dropped(_ providers: [NSItemProvider]) {
         let home = LinuxPath.home
         FileDrop.take(providers, into: LinuxPath.host(home)) { r in
+            if let p = r.problem { self.dropProblem = p }
             guard !r.files.isEmpty else { return }
             if let i = self.windows.firstIndex(where: { $0.kind == .files(home) }) {
                 self.windows[i].minimized = false

@@ -63,6 +63,7 @@ final class Store: ObservableObject {
     func boot() {
         Store.shared = self
         try? FileManager.default.createDirectory(at: Store.sessionsDir, withIntermediateDirectories: true)
+        Distro.finishRepairs()
         if FileManager.default.fileExists(atPath: Store.okFile.path) || Distro.debianRemoved { ready(); return }
         unpack()
     }
@@ -73,7 +74,7 @@ final class Store: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             guard let tarball = Bundle.main.path(forResource: "rootfs-debian", ofType: "tar.gz") else {
-                DispatchQueue.main.async { self.phase = .failed(String(localized: "The app is missing rootfs-debian.tar.gz.")) }
+                DispatchQueue.main.async { self.phase = .failed(String(localized: "A part of the app is missing. Update or install Pocket Distro again from the App Store.")) }
                 return
             }
             let box = Unmanaged.passRetained(ProgressBox { f in
@@ -96,6 +97,7 @@ final class Store: ObservableObject {
     /// The engine set up once per launch (also when Shortcuts start LxTerm without a window).
     nonisolated(unsafe) private static var engineReady = false
     static func prepareEngine(again: Bool = false) -> Bool {
+        if !engineReady { Distro.finishRepairs() }
         guard FileManager.default.fileExists(atPath: okFile.path) || Distro.debianRemoved else { return false }
         if !engineReady || again {                                 // (again: a fresh root after Reset)
             engineReady = true
@@ -105,7 +107,6 @@ final class Store: ObservableObject {
             lx_engine_init(rootDir.path)
             lx_engine_bind_files(SharedFiles.shared.root.path)
             for d in Distro.installed {
-                d.finishRepair()
                 Distro.installServiceTools(d.root)                 // (new in this version of LxTerm, or changed)
                 Distro.forgetServices(d.root)
                 lx_engine_prepare_root(d.root.path)                // (resolv.conf: this network's DNS servers)
@@ -328,7 +329,8 @@ final class Awake {
 
     private func check() {
         let on = UserDefaults.standard.object(forKey: "keepAwake") as? Bool ?? true
-        let busy = on && (store?.sessions.contains { $0.runningProgram } ?? false)
+        let busy = on && ((store?.sessions.contains { $0.runningProgram } ?? false) || VSCode.shared.starting || CodexAgent.shared.working
+                          || Desktop.shared.isOpening || !ProgramManager.shared.downloading.isEmpty || !LinuxAppStore.shared.progress.isEmpty)
         if UIApplication.shared.isIdleTimerDisabled != busy { UIApplication.shared.isIdleTimerDisabled = busy }
     }
 }
