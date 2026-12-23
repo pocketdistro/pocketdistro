@@ -120,7 +120,7 @@ static void set_shared(struct aoi_vm *vm, uint64_t a, int on)
 /* The host pages under [addr, addr+len) (one chunk) that are a shared file mapping
  * become private memory with the same bytes: what the caller then clears is no
  * longer the file (another mapping of it keeps its bytes). */
-static void unshare(struct aoi_vm *vm, uint64_t addr, uint64_t len)
+static void unshare_pages(struct aoi_vm *vm, uint64_t addr, uint64_t len)
 {
     static _Thread_local uint8_t keep[HOST_PAGE];
     uint64_t hp;
@@ -143,7 +143,7 @@ static void chunk_clear(struct aoi_vm *vm, uint64_t addr, uint64_t len)
     uint8_t *base = vm->chunk[CI(addr)];
     uint64_t off = addr & (AOI_VM_CHUNK - 1), end = off + len;
     uint64_t ia = up(off, HOST_PAGE), ie = down(end, HOST_PAGE);
-    unshare(vm, addr, len);
+    unshare_pages(vm, addr, len);
     if (ie > ia) {
         if (mmap(base + ia, ie - ia, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == MAP_FAILED)
             memset(base + ia, 0, ie - ia);
