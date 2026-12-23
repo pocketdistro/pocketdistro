@@ -77,6 +77,7 @@
             return 0;
         },
         close: function (sock) {
+            if (sock.lxDups > 0) { sock.lxDups--; return 0; }      /* (another process or descriptor still has it) */
             if (sock.lxId !== undefined) call('close?id=' + sock.lxId);
             if (sock.lxListen !== undefined) call('close?id=' + sock.lxListen);
             sock.lxId = sock.lxListen = undefined;
@@ -156,4 +157,5 @@
         },
     };
     SOCKFS.websocket_sock_ops = ops;
+    if (SOCKFS.stream_ops) SOCKFS.stream_ops.dup = function (stream) { var s = stream.node.sock; if (s) s.lxDups = (s.lxDups || 0) + 1; };
 })();

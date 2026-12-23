@@ -94,6 +94,7 @@ static int lx_proc_link(struct aoi_proc *p, const char *g, char *out, size_t n);
 /* A vfork()ed child running in its parent until its execve (see vfork_start). */
 struct aoi_vfork {
     int thread, pid;
+    int ctty;                                   /* the parent's terminal: the child may take another before its execve */
     int pgid;                                   /* Linux mode: the child's setpgid before its execve */
     int sid;                                    /* and its setsid (subprocess's start_new_session) */
     uint64_t sigact[65][4];                     /* the parent's handlers: the child's changes are its own */
@@ -1072,7 +1073,8 @@ static void children_free(struct aoi_proc *p);
 
 void aoi_proc_free(struct aoi_proc *p)
 {
-    int i;
+    struct aoi_tty *ptm[32];
+    int i, nptm = 0, m;
     if (p->linux_mode) lx_unregister(p);                           /* no more signals from other processes */
     if (p->linux_mode) rl_release(PID(p), NULL);                   /* its record locks */
     if (lx_nfw) futex_forget(p);                                   /* its shared-futex waits */
@@ -1082,8 +1084,11 @@ void aoi_proc_free(struct aoi_proc *p)
     shm_sync(p, 0, ~0ULL >> 1, 1);                                 /* shared file mappings reach their files */
     for (i = 3; i < AOI_PROC_FDS; i++)
         if (p->fd[i].used) {
-            if (p->fd[i].dir) closedir(p->fd[i].dir); close(p->fd[i].host);
+            if (p->fd[i].kind == AOI_FD_PTM && nptm < 32 && (ptm[nptm] = aoi_tty_of_host(p->fd[i].host, &m))) nptm++;
+            if (p->fd[i].dir) closedir(p->fd[i].dir);
+            close(p->fd[i].host);
         }
+    for (i = 0; i < nptm; i++) aoi_tty_master_closed(ptm[i]);
     aoi_vm_free(&p->vm);
 }
 
@@ -1122,6 +1127,11 @@ static int sig_deliver(struct aoi_proc *p, int sig, const uint8_t *info, uint64_
     static _Thread_local uint8_t f[SF_SIZE];
     int on_alt = t->altstack[2] && sp >= t->altstack[0] && sp < t->altstack[0] + t->altstack[2], i;
 
+    if (t->io_done) {                                              /* woken in the middle of a blocking write: that much is */
+        c->pc += 4;                                                /* its result (run again after the handler, it would */
+        c->x[0] = t->io_done;                                      /* send the beginning twice) */
+        t->io_done = 0; t->poll_deadline = 0;
+    }
     if ((act[1] & SA_ONSTACK_) && !(t->altstack[1] & 2) && t->altstack[2] && !on_alt) {
         sp = t->altstack[0] + t->altstack[2];
         on_alt = 1;
@@ -1528,6 +1538,7 @@ static uint64_t io_more(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t r, u
     uint64_t done = t->io_done;
     if (!IS_ERR(r)) {
         done += r;
+        if (r) t->hot = 0;                                         /* (it moves: the host's poll goes on waking it) */
         if (done >= want || !p->linux_mode || f->nonblock || (flags & 0x40) || (!r && (ev & 1))) { t->io_done = 0; return done; }
         t->io_done = done;
     } else if (r != err(L_EAGAIN) || f->nonblock || (flags & 0x40)) {   /* MSG_DONTWAIT */
@@ -2388,7 +2399,8 @@ static uint32_t fd_ready(struct aoi_proc *p, int fd, uint32_t want)
         if (!t) t = aoi_console;
         if (t && (m ? aoi_tty_master_readable(t) : aoi_tty_readable(t))) r |= EP_IN;
         if (t && m && aoi_tty_hungup(t)) r |= EP_IN | EP_HUP;
-        if (!t || !m || aoi_tty_room(t)) r |= EP_OUT;
+        if (t && !m && aoi_tty_master_gone(t)) r |= EP_IN | EP_OUT | EP_HUP;
+        if (!t || (m ? aoi_tty_room(t) > 0 : aoi_tty_out_room(t))) r |= EP_OUT;
         break;
     }
     case AOI_FD_EPOLL: {                                           /* a set inside another: ready when one of its is */
@@ -2810,7 +2822,7 @@ static int is_tty_path(const char *g)
 static struct aoi_tty *tty_of_path(struct aoi_proc *p, const char *g)
 {
     if (!strncmp(g, "/dev/pts/", 9)) return aoi_tty_get_index(atoi(g + 9));
-    if (!strcmp(g, "/dev/tty")) return p->ctty > 0 ? aoi_tty_get_index(p->ctty - 1) : aoi_console;
+    if (!strcmp(g, "/dev/tty")) return p->ctty > 0 ? aoi_tty_get_index(p->ctty - 1) : p->ctty ? NULL : aoi_console;
     return aoi_console;
 }
 
@@ -2882,6 +2894,13 @@ static uint64_t tty_read(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t buf
     if (!t || !n) return 0;
     k = m ? aoi_tty_master_read(t, b, n < sizeof b ? n : sizeof b) : aoi_tty_read(t, b, n < sizeof b ? n : sizeof b);
     if (k < 0 && m && aoi_tty_hungup(t)) return err(L_EIO);       /* the slave side is gone */
+    if (k < 0 && !m && aoi_tty_master_gone(t)) return 0;           /* the master side is: end of file */
+    if (k < 0 && !m && !f->nonblock) {                             /* VMIN 0, VTIME: so long for a key, then nothing */
+        struct aoi_thread *th = &p->th[p->cur];
+        int tenths = aoi_tty_vtime(t);
+        if (tenths && !th->poll_deadline) th->poll_deadline = now_ns() + (int64_t)tenths * 100000000;
+        else if (tenths && now_ns() >= th->poll_deadline) return 0;
+    }
 #ifdef AOI_ONE_THREAD
     if (k < 0) return f->nonblock ? err(L_EAGAIN) : block_and_retry(p, 100000000);   /* aoi_wake_seq wakes it */
 #else
@@ -2896,6 +2915,7 @@ static uint64_t tty_write(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t bu
     uint64_t done = 0;
     int m = 0;
     struct aoi_tty *t = fd_tty(f, &m);
+    if (t && !m && n && aoi_tty_master_gone(t)) return err(L_EIO);
     while (done < n) {
         uint64_t k = n - done < sizeof b ? n - done : sizeof b, w;
         if (!get(p, buf + done, b, k)) return done ? done : err(L_EFAULT);
@@ -2903,6 +2923,7 @@ static uint64_t tty_write(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t bu
         else if (m) {                                              /* the master side types into the terminal: */
             w = aoi_tty_room(t);                                   /* what fits (the rest waits, not lost) */
             if (w > k) w = k;
+            if (!w && aoi_tty_is_signal(t, b[0])) w = 1;           /* (^C reaches a program that does not read) */
             aoi_tty_input(t, b, (size_t)w);
         }
         else w = aoi_tty_write(t, b, (size_t)k);
@@ -2949,11 +2970,13 @@ static uint64_t tty_ioctl(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t re
         if (p->trace) fprintf(p->trace, "[tty] pts/%d foreground group %d\n", aoi_tty_index(t), v);
         return 0;
     case 0x5429: v = p->sid; return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* TIOCGSID */
-    case 0x540e: p->ctty = aoi_tty_index(t) + 1; if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->pgid); return 0;   /* TIOCSCTTY */
-    case 0x5422: p->ctty = 0; return 0;                            /* TIOCNOTTY */
+    case 0x540e: p->ctty = aoi_tty_index(t) + 1;                   /* TIOCSCTTY */
+        if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->vf && p->cur == p->vf->thread ? p->vf->pgid : p->pgid);
+        return 0;
+    case 0x5422: p->ctty = -1; return 0;                           /* TIOCNOTTY */
     case 0x540a: case 0x5409: case 0x5425: return 0;               /* TCXONC, TCSBRK(P) */
     case 0x540b: if (arg != 1) aoi_tty_flush(t); return 0;         /* TCFLSH: input (or both) */
-    case 0x541b: v = (int32_t)aoi_tty_pending(t); return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* FIONREAD */
+    case 0x541b: v = (int32_t)(m ? aoi_tty_unread(t) : aoi_tty_pending(t)); return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* FIONREAD */
     case 0x5411: v = 0; return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* TIOCOUTQ */
     case 0x5421: if (!get(p, arg, &v, 4)) return err(L_EFAULT); f->nonblock = v != 0; return 0;   /* FIONBIO */
     case 0x5451: case 0x5450: f->cloexec = req == 0x5451; return 0;   /* FIOCLEX, FIONCLEX (os.openpty) */
@@ -2989,7 +3012,7 @@ static uint64_t tty_open(struct aoi_proc *p, const char *g, uint64_t flags)
     p->fd[n].kind = master ? AOI_FD_PTM : AOI_FD_TTY;
     p->fd[n].nonblock = (flags & 04000) != 0;
     p->fd[n].cloexec = (flags & 02000000) != 0;
-    if (!master && !(flags & 0400) && !p->ctty && t != aoi_console && p->sid == p->pid) {   /* a session leader's */
+    if (!master && !(flags & 0400) && p->ctty <= 0 && t != aoi_console && p->sid == p->pid) {   /* a session leader's */
         p->ctty = aoi_tty_index(t) + 1;                            /* first terminal (not O_NOCTTY) */
         if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->pgid);
     }
@@ -3011,6 +3034,16 @@ void aoi_proc_attach_tty_to(struct aoi_proc *p, struct aoi_tty *tt)
         p->fd[i].nonblock = 0;
         p->fd[i].cloexec = 0;
         snprintf(p->fd[i].path, AOI_PATH, "/dev/pts/%d", tt ? aoi_tty_index(tt) : 0);
+    }
+    /* a shell from its snapshot: its other terminal fds too (bash keeps one at 255 and does its job
+     * control on it; it stayed on /dev/null, and Ctrl-C did not reach what ran in that tab) */
+    for (; tt && i < AOI_PROC_FDS; i++) {
+        int m, h;
+        if (!p->fd[i].used || p->fd[i].kind != AOI_FD_TTY || aoi_tty_of_host(p->fd[i].host, &m)) continue;
+        if ((h = aoi_tty_host_fd(tt, 0)) < 0) continue;
+        if (p->fd[i].host > 2) close(p->fd[i].host);
+        p->fd[i].host = h;
+        snprintf(p->fd[i].path, AOI_PATH, "/dev/pts/%d", aoi_tty_index(tt));
     }
     if (tt) { p->ctty = aoi_tty_index(tt) + 1; aoi_tty_set_fg(tt, p->pgid); }
 }
@@ -3916,6 +3949,7 @@ static uint64_t vfork_start(struct aoi_proc *p, struct aoi_cpu *c, uint64_t stac
         if (f->kind == AOI_FD_EPOLL && f->ep) f->ep->refs++;
         if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, 1);
     }
+    v->ctty = p->ctty;
     p->vf = v;
     if (p->trace) fprintf(p->trace, "[proc] vfork: child %d\n", v->pid);
     return 0;                                                      /* the child returns 0 */
@@ -3946,6 +3980,7 @@ static void vfork_end(struct aoi_proc *p, struct aoi_cpu *c, uint64_t ret)
     c->pc = v->cpu.pc + 4;                                         /* after the vfork's svc */
     c->excl_valid = 0;
     c->stop = AOI_STOP_NEWPC;
+    p->ctty = p->vf->ctty;
     p->vf = NULL;
     free(v);
 }
@@ -4846,7 +4881,7 @@ static void lx_pinfo_of(struct aoi_proc *q, struct lx_pinfo *o)
     o->vsize = o->rss;
     o->start_ns = q->start_ns ? q->start_ns : lx_boot_ns;
     memcpy(o->cred, q->cred, sizeof o->cred);
-    o->tty = q->ctty > 0 ? (136 << 8) | (q->ctty - 1) : (aoi_console ? 136 << 8 | aoi_tty_index(aoi_console) : 0);
+    o->tty = q->ctty > 0 ? (136 << 8) | (q->ctty - 1) : (!q->ctty && aoi_console ? 136 << 8 | aoi_tty_index(aoi_console) : 0);
     o->fg = aoi_console ? aoi_tty_fg(aoi_console) : 0;
 }
 
@@ -5587,8 +5622,8 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     struct aoi_proc *p = c->host_ctx;
     uint64_t nr = c->x[8], a0 = c->x[0], a1 = c->x[1], a2 = c->x[2], a3 = c->x[3], a4 = c->x[4],
              a5 = c->x[5], r;
-    if (nr != 113 && nr != 22 && nr != 441 && nr != 98 && nr != 101 && nr != 115 && nr != 124 && nr != 169)
-        p->io_seq++;                                               /* (EPOLLET: see sys_epoll_pwait) */
+    int io = nr != 113 && nr != 22 && nr != 441 && nr != 72 && nr != 73 && nr != 98 && nr != 101 && nr != 115 && nr != 124 && nr != 169;
+    if (io) p->io_seq++;                                               /* (EPOLLET: see sys_epoll_pwait) */
     char g[AOI_PATH], h[AOI_PATH];
     struct aoi_proc_fd *f;
     struct stat st;
@@ -5640,7 +5675,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         }
         r = a2 ? seq_end(f, (uint64_t)xfer(p, f->host, a1, a2, 1, nr == NR_read ? -1 : (int64_t)a3), 1) : 0;
         if (r == err(L_EAGAIN) && (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_INET || f->kind == AOI_FD_DNS)
-            && !f->nonblock) r = io_block(p, f, 1);
+            && !f->nonblock) { f->fifo = 0; r = io_block(p, f, 1); }   /* (EAGAIN: a FIFO has its writer) */
         if (r == 0 && f->fifo && a2) {                             /* a FIFO nobody opened for writing yet: it waits */
             if (f->fifo == 1 + fifo_writers(f->host, 0)) r = f->nonblock ? 0 : block_and_retry(p, 5000000);
             else f->fifo = 0;
@@ -5727,10 +5762,15 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
                 uint64_t k;
                 if (!get(p, a1 + i * 16, e, 16)) { r = err(L_EFAULT); break; }
                 if (!u64(e + 8)) continue;
-                k = nr == NR_readv ? tty_read(p, f, u64(e), u64(e + 8)) : tty_write(p, f, u64(e), u64(e + 8));
+                {   int nb = f->nonblock;                          /* (some of it went out: the rest does not wait, or */
+                    if (total) f->nonblock = 1;                    /* the whole call would run again) */
+                    k = nr == NR_readv ? tty_read(p, f, u64(e), u64(e + 8)) : tty_write(p, f, u64(e), u64(e + 8));
+                    f->nonblock = nb;
+                }
                 if (IS_ERR(k) || (p->cpu.stop == AOI_STOP_RESTART)) { if (!total) r = k; break; }
                 total += k;
                 r = total;
+                if (k < u64(e + 8)) break;
                 if (nr == NR_readv) break;                         /* (a line at a time) */
             }
             break;
@@ -5839,13 +5879,13 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             p->input_pair = aoi_proc_pair(p, fdn, -1, 0);
             r = (uint64_t)fdn;
             break;
-        } else if (!strncmp(g, "/dev/dma_heap/", 14)) {           /* DMA-BUF heaps (the codecs' buffers) */
+        } else if (!p->linux_mode && !strncmp(g, "/dev/dma_heap/", 14)) {           /* DMA-BUF heaps (the codecs' buffers) */
             if ((hfd = open("/dev/null", O_RDWR | O_CLOEXEC)) < 0) { r = herr(); break; }
             if ((fdn = fd_new(p, hfd, g, 0)) < 0) { close(hfd); r = err(L_EMFILE); break; }
             p->fd[fdn].kind = AOI_FD_DMAHEAP;
             r = (uint64_t)fdn;
             break;
-        } else if (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder")) {
+        } else if (!p->linux_mode && (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder"))) {   /* (Android only) */
             if ((hfd = open("/dev/null", O_RDWR | O_CLOEXEC)) < 0) { r = herr(); break; }
             if ((fdn = fd_new(p, hfd, g, 0)) < 0) { close(hfd); r = err(L_EMFILE); break; }
             p->fd[fdn].kind = AOI_FD_BINDER;                        /* core/binder.c */
@@ -5899,7 +5939,11 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
                 struct stat hs;
                 if (!fstat(f->host, &hs)) rl_release(PID(p), &hs);
             }
-            if (fd > 2 || f->host > 2 || p->own_stdio || p->vf) { if (f->dir) closedir(f->dir); close(f->host); }
+            {   int m;
+                struct aoi_tty *tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
+                if (fd > 2 || f->host > 2 || p->own_stdio || p->vf) { if (f->dir) closedir(f->dir); close(f->host); }
+                if (tt) aoi_tty_master_closed(tt);
+            }
             if (f->kind == AOI_FD_EPOLL) epoll_unref(f->ep);
             if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, -1);
             if (f->kind == AOI_FD_DNS && f->peer >= 0) close(f->peer);
@@ -5913,7 +5957,14 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_close:
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
         if (lx_nrl && f->kind == AOI_FD_FILE && !(p->vf && p->cur == p->vf->thread)) { struct stat hs; if (!fstat(f->host, &hs)) rl_release(PID(p), &hs); }
-        if (a0 > 2 || f->host > 2 || p->own_stdio || p->vf) {   /* (0-2 of the host are the embedder's) */ if (f->dir) closedir(f->dir); close(f->host); }
+        {   int m;
+            struct aoi_tty *tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
+            if (a0 > 2 || f->host > 2 || p->own_stdio || p->vf) {   /* (0-2 of the host are the embedder's) */
+                if (f->dir) closedir(f->dir);
+                close(f->host);
+            }
+            if (tt) aoi_tty_master_closed(tt);
+        }
         if (f->kind == AOI_FD_EPOLL) epoll_unref(f->ep);
         if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, -1);
         if (f->kind == AOI_FD_DNS && f->peer >= 0) close(f->peer);
@@ -5997,8 +6048,8 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     }
     case NR_faccessat: case NR_faccessat2:
         if ((rc = at_path(p, sx32(a0), a1, 1, g))) { r = err(rc); break; }
-        if (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder") ||
-            !strcmp(g, "/dev/dma_heap/system") || !strcmp(g, "/dev/dma_heap/system-uncached")) { r = 0; break; }
+        if (!p->linux_mode && (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder") ||
+            !strcmp(g, "/dev/dma_heap/system") || !strcmp(g, "/dev/dma_heap/system-uncached"))) { r = 0; break; }
         if (p->linux_mode) {
             /* Linux mode: Linux's rules on the guest's modes, not the host's access(): an iOS
              * app's files are never executable for iOS (debconf's `test -x frontend`). Every
@@ -6308,6 +6359,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_epoll_ctl:
         if (!(f = fd_get(p, a0)) || f->kind != AOI_FD_EPOLL) { r = err(f ? L_EINVAL : L_EBADF); break; }
         r = sys_epoll_ctl(p, f, (int)a1, (int)a2, a3);
+        if (!r) p->self_wake = 1;                                  /* (a thread that waits on the set looks at it again) */
         break;
     case NR_epoll_pwait:
         if (!(f = fd_get(p, a0)) || f->kind != AOI_FD_EPOLL) { r = err(f ? L_EINVAL : L_EBADF); break; }
@@ -6528,11 +6580,13 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (p->vf && p->cur == p->vf->thread) {                    /* a vfork child (subprocess, posix_spawn): */
             if (p->vf->pgid == p->vf->pid) { r = err(L_EPERM); break; }   /* its own session, not the parent's */
             p->vf->sid = p->vf->pgid = p->vf->pid;
+            p->ctty = -1;                                          /* no terminal: ssh and git ask elsewhere */
             r = (uint64_t)p->vf->pid;
             break;
         }
         if (p->pgid == p->pid) { r = err(L_EPERM); break; }
         p->sid = p->pgid = p->pid;
+        p->ctty = -1;
         r = (uint64_t)p->pid;
         break;
     case NR_fchmod:
@@ -7912,7 +7966,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     if (c->stop != AOI_STOP_RESTART) {                             /* (what only the retries of a call carry over) */
         struct aoi_thread *t = &p->th[p->cur];
         t->poll_deadline = 0; t->io_done = 0; t->hot = 0;
-    }
+    } else if (io) p->io_seq--;                                    /* (it only waits: nothing was read or written) */
     if (c->stop != AOI_STOP_RESTART) trace_sys(p, nr, r);       /* a blocked retry is not a result */
     return r;
 }

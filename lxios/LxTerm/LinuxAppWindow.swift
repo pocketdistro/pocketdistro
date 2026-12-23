@@ -32,7 +32,7 @@ struct LinuxAppPage: View {
             // the program draw itself again, black for seconds, and some never grew back).
             let up = full.width == g.size.width && full.height > g.size.height && (keyboard.isFirstResponder || typing)
             let size = up ? full : g.size
-            DesktopWeb(model: model, retry: true)
+            DesktopWeb(model: model, retry: { app.map { a in Store.shared?.serving(a.id) == true || Ports.shared.list.contains { $0.port == a.port } } ?? true })
                 .frame(width: size.width, height: size.height)
                 .offset(y: up ? -shift(g.size.height) : 0)
                 .frame(width: g.size.width, height: g.size.height, alignment: .top)

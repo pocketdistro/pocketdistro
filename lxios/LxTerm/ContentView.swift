@@ -15,7 +15,7 @@ struct LxTermApp: App {
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
                     if p == .active { KeepRunning.shared.back(); LinkedFolders.shared.lookAgain(); if VSCode.shared.running { VSCodeProxy.shared.start() } }
-                    if p == .background { store.saveAll(); Diagnostics.note("to background, footprint \(Diagnostics.footprintMB()) MB") }
+                    if p == .background { store.saveAll(); Desktop.shared.keepDrafts(); Diagnostics.note("to background, footprint \(Diagnostics.footprintMB()) MB") }
                     if p == .active { Diagnostics.note("active") }
                 }
                 .onOpenURL { url in store.receive(url) }
