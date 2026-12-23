@@ -1,18 +1,29 @@
-# The core's linked folders (tests/linux/run_mount.sh), on an ordinary Linux machine.
 name: Mount test
 on:
   push:
-    branches: [mount-test]
+    branches: [mount-test, office-test]
   workflow_dispatch:
 jobs:
-  linux:
+  office:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { s: [killed, early, replaced] }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+          fail-on-cache-miss: true
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null
       - run: make build/lxrun 2>&1 | grep -E "error|warning" || true; test -x build/lxrun
-      - run: sh tests/linux/fetch-alpine.sh "$PWD/alpine"
-      - run: sh tests/linux/run_mount.sh build/lxrun "$PWD/alpine"
-      - run: set -o pipefail; sh tests/linux/run_alpine.sh "$PWD/alpine" | grep -E "^(OK|FAIL)"
-        shell: bash
+      - run: |
+          mkdir r; tar xzf rootfs-debian.tar.gz -C r || true
+          T=$(python3 -c "import json;print(json.load(open('lxios/LxTerm/linuxapps.json'))['tag'])")
+          for a in x-base writer; do
+            curl -fsSL -o $a.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/$T/$a.tar.gz
+            tar xzf $a.tar.gz -C r; printf '\n' >> r/var/lib/dpkg/status; cat r/var/lib/pocketdistro/dpkg/$a.status >> r/var/lib/dpkg/status; done
+          mkdir -p r/var/lib/pocketdistro; touch r/var/lib/pocketdistro/post-needed
+      - run: bash tests/linux/office-again.sh build/lxrun "$PWD/r" ${{ matrix.s }} "$PWD/writer.tar.gz"
