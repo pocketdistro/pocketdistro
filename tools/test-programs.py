@@ -228,7 +228,7 @@ T = {
                   after=("cat /tmp/m.txt", r"hey", 60)),
     "code-server": dict(task=("code-server --version", r"\d+\.\d+\.\d+", 900)),
     "filebrowser": dict(task=("filebrowser version && (filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /tmp/fb.db & sleep 20; curl -fs http://127.0.0.1:8090/ | head -c 300; kill %1)", r"(?i)file ?browser", 300)),
-    "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",)),
+    "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, script=[("",8),("\x1b",6),("\r",6),("echo one-$((40+2))\r",8)], keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",)),
                    after=("tail -n 30 /tmp/zellij-*/zellij-log/zellij.log 2>&1; ls -la /dev/pts /dev/ptmx 2>&1", r"__show__", 60)),
 }
 
@@ -238,6 +238,12 @@ def ui_test(spec):
     r = {}
     r["first_output_s"] = t.first_output(spec.get("ready", 120))
     r["ready_s"] = t.settle(3.0, spec.get("ready", 120))
+    for send, secs in spec.get("script", ()):
+        if send: t.send(send)
+        time.sleep(secs)
+        import pyte
+        sc = pyte.Screen(80, 24); pyte.ByteStream(sc).feed(bytes(t.out))
+        print("== after", repr(send)); print("\n".join(l.rstrip() for l in sc.display)); sys.stdout.flush()
     lat = []
     if t.alive():
         for k in spec.get("keys", list("hi h")):
