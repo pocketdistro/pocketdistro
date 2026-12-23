@@ -317,6 +317,11 @@ enum Pause {
     static func work<T: Sendable>(_ f: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { c in files.async { c.resume(with: Result { try f() }) } }
     }
+    /// What a window waits for to show itself: not behind the long work.
+    private static let views = DispatchQueue(label: "pocketdistro.views", qos: .userInitiated)
+    static func look<T: Sendable>(_ f: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in views.async { c.resume(with: Result { try f() }) } }
+    }
 }
 
 /// How long each program takes to open here, for its bar. No program says how far it is, so: what

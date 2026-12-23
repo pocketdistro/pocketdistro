@@ -89,7 +89,7 @@ jobs:
         id: cache
         with:
           path: aot-debian
-          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/debug-symbols.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bc > /dev/null
@@ -136,7 +136,7 @@ jobs:
         id: cache
         with:
           path: aot-linuxapps
-          key: aot-linuxapps-${{ hashFiles('lxios/LxTerm/linuxapps.json', 'rootfs-debian.tar.gz', 'tools/aot-build-linuxapps.sh', 'tools/aot-train-linuxapps.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+          key: aot-linuxapps-${{ hashFiles('lxios/LxTerm/linuxapps.json', 'rootfs-debian.tar.gz', 'tools/aot-build-linuxapps.sh', 'tools/debug-symbols.py', 'tools/aot-train-linuxapps.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p la
@@ -225,7 +225,7 @@ jobs:
         run: |
           mkdir -p aot aot-programs
           # (each group's job may fail; a build without them is slow, and nothing else would say so)
-          n() { ls $1 2>/dev/null | grep -vc aot_table; }
+          n() { ls $1 2>/dev/null | grep -vc aot_table || true; }   # (no match is exit 1: the step would end here without a word)
           short=""
           for g in "AlmaLinux:aot/aot_*.c:5" "Debian:aot-debian/aot_*.c:8" "Arch:aot-arch/aot_*.c:3" "Claude Code:aot-programs/aot_*claude*.c:1" "VS Code:aot-programs/aot_*code*.c:1" "windowed programs:aot-linuxapps/aot_*.c:15"; do
             c=$(n "$(echo "$g" | cut -d: -f2)"); echo "- ${g%%:*}: $c tables" | tee -a "$GITHUB_STEP_SUMMARY"

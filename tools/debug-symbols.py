@@ -10,7 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 root = Path(sys.argv[1])
-status = (root / "var/lib/dpkg/status").read_text(errors="replace")
+# (a ready-made program's packages are recorded beside dpkg's own list until the app merges them)
+status = "\n\n".join(f.read_text(errors="replace") for f in [root / "var/lib/dpkg/status", *sorted((root / "var/lib/pocketdistro/dpkg").glob("*.status"))])
 have = {}
 for s in status.split("\n\n"):
     p, v = re.search(r"^Package: (.+)$", s, re.M), re.search(r"^Version: (.+)$", s, re.M)
