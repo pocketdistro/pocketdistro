@@ -453,7 +453,7 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
         } else if ((insn & 0xfffff09fu) == 0xd503309fu) { BODY(19)          /* dsb / dmb / isb */
             __atomic_thread_fence(__ATOMIC_SEQ_CST);               /* (other processes share memory with this one) */
         } else if ((insn & 0xfffff0ffu) == 0xd503305fu) { BODY(20)          /* clrex */
-            excl_valid = 0;
+            c->excl_valid = 0;
         } else if ((insn & 0xfffff000u) == 0xd50b7000u) { BODY(21)          /* dc / ic (EL0): no caches here */
 #if defined(AOI_JIT)
             if ((insn & 0xffffffe0u) == 0xd50b7520u) aoi_jit_flush();   /* ic ivau: code was written (a guest's JIT) */
@@ -870,29 +870,29 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                     uint64_t v = rd(c, a, bytes);
                     __atomic_thread_fence(__ATOMIC_ACQUIRE);
                     if (c->stop == AOI_RUN) setX(c, rt, v);
-                    c->excl_addr = a; excl_valid = 1; excl_val[0] = v;
+                    c->excl_addr = a; c->excl_valid = 1; excl_val[0] = v;
                 } else {
-                    int ok = excl_valid && c->excl_addr == a;
+                    int ok = c->excl_valid && c->excl_addr == a;
                     uint8_t *h = ok ? shared_at(c, a, bytes) : NULL;
                     if (h) ok = cas_host(h, bytes, &excl_val[0], X(c, rt));
                     else if (ok) wr(c, a, X(c, rt), bytes);
                     if (c->stop == AOI_RUN) setX(c, rs, ok ? 0 : 1);
-                    excl_valid = 0;
+                    c->excl_valid = 0;
                 }
             } else if (!o2 && o1 && insn >> 31) {                  /* ldxp / ldaxp / stxp / stlxp */
                 int eb = insn >> 30 & 1 ? 8 : 4;
                 if (L) {
                     uint64_t v1 = rd(c, a, eb), v2 = rd(c, a + (uint64_t)eb, eb);
                     __atomic_thread_fence(__ATOMIC_ACQUIRE);
-                    if (c->stop == AOI_RUN) { setX(c, rt, v1); setX(c, rt2, v2); c->excl_addr = a; excl_valid = 1; }
+                    if (c->stop == AOI_RUN) { setX(c, rt, v1); setX(c, rt2, v2); c->excl_addr = a; c->excl_valid = 1; }
                     excl_val[0] = v1; excl_val[1] = v2;
                 } else {
-                    int ok = excl_valid && c->excl_addr == a;
+                    int ok = c->excl_valid && c->excl_addr == a;
                     uint8_t *h = ok ? shared_at(c, a, 2 * eb) : NULL;
                     if (h) ok = cas_pair(h, eb, excl_val, X(c, rt), X(c, rt2));
                     else if (ok) { wr(c, a, X(c, rt), eb); wr(c, a + (uint64_t)eb, X(c, rt2), eb); }
                     if (c->stop == AOI_RUN) setX(c, rs, ok ? 0 : 1);
-                    excl_valid = 0;
+                    c->excl_valid = 0;
                 }
             } else if (!o2 && o1 && !(insn >> 31) && rt2 == 31 && !(rs & 1) && !(rt & 1)) {   /* casp{a,l,al} */
                 int eb = insn >> 30 & 1 ? 8 : 4;
