@@ -89,7 +89,7 @@ final class LinkedFolders: ObservableObject {
     }
 
     /// Links what the folder picker returned. nil, or what went wrong.
-    @discardableResult func add(_ url: URL, readOnly: Bool = false) -> String? {
+    @MainActor @discardableResult func add(_ url: URL, readOnly: Bool = false) async -> String? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         // (an app's folder in iCloud Drive is called "Documents"; Files shows the app's name)
@@ -105,7 +105,7 @@ final class LinkedFolders: ObservableObject {
         do {
             let f = Folder(name: name, bookmark: try url.bookmarkData(), readOnly: readOnly)
             lock.lock(); names.insert(name); lock.unlock()
-            work.sync { mount(f) }
+            await withCheckedContinuation { c in work.async { self.mount(f); c.resume() } }   // (a slow server's folder does not hold the app up)
             guard Self.url(name) != nil else {
                 lock.lock(); names.remove(name); lock.unlock()
                 _ = lx_engine_link(f.path, nil, 0)
@@ -132,12 +132,12 @@ final class LinkedFolders: ObservableObject {
         missing.remove(f.name)
         store()
         lock.lock(); names.remove(f.name); lock.unlock()
-        work.sync {
+        work.async { [self] in
             _ = lx_engine_link(f.path, nil, 0)
             lock.lock(); let was = open.removeValue(forKey: f.name); lock.unlock()
             was?.url.stopAccessingSecurityScopedResource()
+            for d in Distro.installed { rmdir(d.root.path + f.path) }   // (its empty place in /mnt; never what is in a folder)
         }
-        for d in Distro.installed { rmdir(d.root.path + f.path) }  // (its empty place in /mnt; never what is in a folder)
     }
 
     /// Where the linked folder of this name is; nil when it is not linked now.
@@ -196,7 +196,8 @@ struct LinkedFoldersView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Choose a folder from the Files app, such as your notes in iCloud Drive. Linux sees it in /mnt, in every distribution, and it stays linked. These are the real files: what you change or delete there changes in the folder itself.")
-                    Text("For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded. Linked folders are not in the accelerated engine's tabs (⚡).")
+                    Text("For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded.")
+                    if WebEngine.offered { Text("Linked folders are not in the accelerated engine's tabs (⚡).") }
                 }
             }
         }
@@ -204,7 +205,7 @@ struct LinkedFoldersView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { r in
             switch r {
-            case .success(let u): problem = links.add(u)
+            case .success(let u): Task { problem = await links.add(u) }
             case .failure(let e): problem = e.localizedDescription
             }
         }

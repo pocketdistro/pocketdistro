@@ -26,6 +26,13 @@
         for (var i = 0; i < list.length; i++) if (list[i] >= 0) { pendingFree.push(list[i]); cache.delete(list[i]); }
         dirty = true;
     }
+    /* a full device: the browser's own error would end the core, a program knows what to do with "no space" */
+    function put(data, at) {
+        var n = 0;
+        try { n = img.write(data, { at: at }); } catch (e) { throw err(51); }
+        if (n < data.length) throw err(51);
+    }
+    function savable(n) { return FS.isDir(n.mode) || FS.isFile(n.mode) || FS.isLink(n.mode); }   /* (not a FIFO or a socket) */
     function readBlock(b) {                                        /* a cached copy of block b */
         var c = cache.get(b);
         if (c) { cache.delete(b); cache.set(b, c); return c; }
@@ -70,7 +77,7 @@
                     cache.delete(node.blocks[k]);
                     run++;
                 }
-                img.write(buf.subarray(off + done, off + done + run * BS), { at: node.blocks[bi] * BS });
+                put(buf.subarray(off + done, off + done + run * BS), node.blocks[bi] * BS);
                 done += run * BS;
                 continue;
             }
@@ -78,7 +85,7 @@
             if (b === undefined || b < 0) { b = node.blocks[bi] = alloc(); blk = new Uint8Array(BS); }
             else blk = readBlock(b).slice();
             blk.set(buf.subarray(off + done, off + done + n), o);
-            img.write(blk, { at: b * BS });
+            put(blk, b * BS);
             if (cache.has(b)) cache.set(b, blk);
             done += n;
         }
@@ -96,7 +103,7 @@
             if (b !== undefined && b >= 0) {
                 var blk = readBlock(b).slice();
                 blk.fill(0, size % BS);
-                img.write(blk, { at: b * BS });
+                put(blk, b * BS);
                 cache.set(b, blk);
             }
         }
@@ -123,7 +130,7 @@
             node.node_ops = B.node_ops;
             node.stream_ops = B.stream_ops;
             node.mtime = now();
-            if (FS.isDir(mode)) node.contents = {};
+            if (FS.isDir(mode)) node.contents = Object.create(null);     /* (a file may be called "constructor") */
             else if (FS.isFile(mode)) { node.blocks = []; node.size = 0; node.opens = 0; }
             if (parent) { parent.contents[name] = node; parent.mtime = node.mtime; }
             dirty = true;
@@ -190,6 +197,7 @@
         },
         stream_ops: {
             open: function (stream) { if (FS.isFile(stream.node.mode)) stream.node.opens++; },
+            dup: function (stream) { if (FS.isFile(stream.node.mode)) stream.node.opens++; },   /* (fork, dup: each is closed on its own) */
             close: function (stream) {
                 var n = stream.node;
                 if (!FS.isFile(n.mode)) return;
@@ -227,7 +235,7 @@
                 }
                 push(new Uint8Array([t])); u32(node.mode); f64(node.mtime || 0); str(name);
                 if (t === 1) {
-                    var keys = Object.keys(node.contents);
+                    var keys = Object.keys(node.contents).filter(function (k) { return savable(node.contents[k]); });
                     u32(keys.length);
                     for (var i = 0; i < keys.length; i++) walk(node.contents[keys[i]], keys[i]);
                 } else if (t === 2) {
@@ -240,17 +248,21 @@
             for (var i = 0; i < parts.length; i++) { body.set(parts[i], o); o += parts[i].length; }
             var h = 0x811c9dc5;
             for (var j = 0; j < body.length; j++) h = Math.imul(h ^ body[j], 16777619);
-            gen++;
+            var g = gen + 1;                                       /* (counted once it is written: a failed save tries the same slot again, not the good one) */
             var head = new Uint8Array(20), dv = new DataView(head.buffer);
-            dv.setUint32(0, MAGIC, true); dv.setUint32(4, gen, true); dv.setUint32(8, body.length, true); dv.setUint32(12, h >>> 0, true); dv.setUint32(16, next, true);
-            var m = metas[gen % metas.length];
-            m.truncate(0); m.write(body, { at: 20 }); m.flush();
-            m.write(head, { at: 0 }); m.flush();                   /* the header last: a torn write leaves the other slot */
-            img.flush();
+            dv.setUint32(0, MAGIC, true); dv.setUint32(4, g, true); dv.setUint32(8, body.length, true); dv.setUint32(12, h >>> 0, true); dv.setUint32(16, next, true);
+            var m = metas[g % metas.length];
+            lastSave = now();                                      /* (also of a save that fails: not again at every turn) */
+            img.flush();                                           /* the contents first: the tree points at them */
+            m.truncate(0);
+            if (m.write(body, { at: 20 }) < body.length) throw err(51);
+            m.flush();
+            if (m.write(head, { at: 0 }) < head.length) throw err(51);
+            m.flush();                                             /* the header last: a torn write leaves the other slot */
+            gen = g;
             for (var k = 0; k < pendingFree.length; k++) free.push(pendingFree[k]);
             pendingFree = [];
             dirty = false;
-            lastSave = now();
             return true;
         },
         load: function (rootNode) {
@@ -281,7 +293,7 @@
                 node.mtime = mtime;
                 if (t === 1) {
                     var c = dvb.getUint32(o, true); o += 4;
-                    for (var i = 0; i < c; i++) walk(node);
+                    for (var i = 0; i < c && o < best.length; i++) walk(node);   /* (saves of before counted FIFOs that they did not hold) */
                 } else if (t === 2) {
                     node.size = dvb.getFloat64(o, true); o += 8;
                     var nb = dvb.getUint32(o, true); o += 4;

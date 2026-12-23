@@ -11,7 +11,6 @@ struct CodexChat: View {
     @State private var askKey = false
     @State private var key = ""
     @State private var photos: [PhotosPickerItem] = []
-    @State private var images: [String] = []                       // (paths inside Linux)
     @FocusState private var typing: Bool
     @State private var follow = true                               // (the end stays in sight until the reader scrolls up)
 
@@ -259,10 +258,10 @@ struct CodexChat: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !images.isEmpty {
+            if !agent.pictures.isEmpty {
                 HStack(spacing: 6) {
-                    ForEach(images, id: \.self) { p in
-                        Button { images.removeAll { $0 == p } } label: {
+                    ForEach(agent.pictures, id: \.self) { p in
+                        Button { agent.pictures.removeAll { $0 == p } } label: {
                             Label((p as NSString).lastPathComponent, systemImage: "xmark.circle.fill").font(.caption).lineLimit(1)
                         }
                         .buttonStyle(.bordered).controlSize(.small)
@@ -282,7 +281,7 @@ struct CodexChat: View {
                     button("stop.fill", "Stop", .red) { agent.interrupt() }
                 } else {
                     button("arrow.up", "Send", .green) { send() }
-                        .disabled(agent.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty)
+                        .disabled(agent.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && agent.pictures.isEmpty)
                 }
             }
         }
@@ -301,9 +300,9 @@ struct CodexChat: View {
     }
 
     private func send() {
-        guard !agent.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { return }
-        agent.send(agent.draft, images: images)
-        agent.draft = ""; images = []
+        guard !agent.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !agent.pictures.isEmpty else { return }
+        agent.send(agent.draft, images: agent.pictures)
+        agent.draft = ""; agent.pictures = []
         UINotificationFeedbackGenerator().prepare()
     }
 
@@ -318,7 +317,7 @@ struct CodexChat: View {
             let f = UIGraphicsImageRendererFormat(); f.scale = 1
             let small = UIGraphicsImageRenderer(size: size, format: f).jpegData(withCompressionQuality: 0.85) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
             let path = "/tmp/photo-\(UUID().uuidString.prefix(6)).jpg"
-            if (try? small.write(to: root.appendingPathComponent(String(path.dropFirst())))) != nil { images.append(path) }
+            if (try? small.write(to: root.appendingPathComponent(String(path.dropFirst())))) != nil { agent.pictures.append(path) }
         }
     }
 

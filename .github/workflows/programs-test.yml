@@ -38,7 +38,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: aot-debian
-          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/debug-symbols.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
       - uses: actions/cache/restore@v4
         with:
           path: aot-programs
@@ -65,6 +65,7 @@ jobs:
           fi
           echo "tables:$names"
       - name: Programs
+        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
           sudo cp /etc/resolv.conf "$RUNNER_TEMP/deb/etc/resolv.conf"

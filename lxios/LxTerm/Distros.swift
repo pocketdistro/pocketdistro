@@ -45,11 +45,22 @@ struct Distro: Identifiable, Hashable {
 
     func remove() {
         if builtIn { Distro.debianRemoved = true }
-        try? FileManager.default.removeItem(at: root)
-        try? FileManager.default.removeItem(at: tmpRoot)
-        try? FileManager.default.removeItem(at: aside("old"))
-        try? FileManager.default.removeItem(at: aside("gone"))
+        for u in [root, tmpRoot, aside("old"), aside("gone")] { Distro.discard(u) }
     }
+
+    /// Deleted: out of the way at once, its many files in the background (or at the next start).
+    static func discard(_ u: URL) {
+        let fm = FileManager.default
+        guard (try? fm.attributesOfItem(atPath: u.path)) != nil else { return }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let t = dir.appendingPathComponent(trash + UUID().uuidString, isDirectory: true)
+        do { try fm.moveItem(at: u, to: t) } catch { try? fm.removeItem(at: u); return }
+        bin.async { try? fm.removeItem(at: t) }
+    }
+    private static let trash = ".trash-"
+    private static let bin = DispatchQueue(label: "pocketdistro.bin", qos: .utility)
+    /// Waits until what was deleted has given its room back (not on the main thread).
+    static func binEmptied() { bin.sync(flags: []) {} }
 
     /// The copy that was replaced: "old" while its /root and /home are still to be moved over
     /// (Repair), "gone" when it only has to be deleted.
@@ -69,7 +80,11 @@ struct Distro: Identifiable, Hashable {
 
     /// Before anything looks at what is installed: a Repair that ended between its two moves
     /// left no distribution at its place, only the old one beside it.
-    static func finishRepairs() { for d in all { d.finishRepair() } }
+    static func finishRepairs() {
+        for d in all { d.finishRepair() }
+        let left = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(trash) }
+        if !left.isEmpty { bin.async { for n in left { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) } } }
+    }
 
     /// Where a new copy is put together before it replaces `root` (a half-done download never
     /// becomes the distribution).
@@ -118,6 +133,8 @@ struct Distro: Identifiable, Hashable {
     func install(keepUserFiles: Bool = false, progress: @escaping @Sendable (Double) -> Void) async throws {
         let fm = FileManager.default
         let tmpRoot = tmpRoot
+        let bg = await BackgroundTime("distribution")
+        defer { Task { @MainActor in bg.end() } }
         finishRepair()
         try? fm.removeItem(at: tmpRoot)
         try fm.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
@@ -132,9 +149,11 @@ struct Distro: Identifiable, Hashable {
             image = "archlinuxarm (packages from its repositories)\n"
         } else {
             let reg = Registry(repo: repo)
+            defer { reg.close() }
             try await reg.login()
             let manifest = try await reg.arm64Manifest(tag: tag)
             let total = max(1, manifest.layers.reduce(0) { $0 + $1.size })
+            try ProgramInstaller.needSpace(4 * total)
             var done: Int64 = 0
             for layer in manifest.layers {
                 guard layer.mediaType.hasSuffix("gzip") else { throw Failure.format(layer.mediaType) }
@@ -471,6 +490,7 @@ private final class Registry: NSObject, URLSessionDownloadDelegate {
     private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
 
     init(repo: String) { self.repo = repo }
+    func close() { session.finishTasksAndInvalidate() }            // (it keeps its delegate until then)
 
     private var base: String { "https://registry-1.docker.io/v2/\(repo)" }
 
@@ -566,12 +586,13 @@ final class DistroManager: ObservableObject {
     @Published var failure: String?
     @Published private(set) var sizes: [String: Int64] = [:]
 
-    private var tasks: [String: Task<Void, Never>] = [:]
+    private var tasks: [String: Task<Void, Never>] = [:]           // (also a stopped one, until the next waited for it)
+    private var runs: [String: UUID] = [:]                         // the one that counts
 
     /// Stops a download in progress (what was fetched so far is deleted).
     func cancel(_ d: Distro) {
         tasks[d.id]?.cancel()
-        tasks[d.id] = nil
+        runs[d.id] = nil
         progress[d.id] = nil
         let repair = repairing.remove(d.id) != nil                 // (never deleted then: it has the person's files)
         if !repair, !d.installed { d.remove(); if d.builtIn { Distro.debianRemoved = true } }
@@ -582,18 +603,28 @@ final class DistroManager: ObservableObject {
         guard progress[d.id] == nil else { return }
         progress[d.id] = 0
         if keepUserFiles { repairing.insert(d.id) }
+        let run = UUID(), before = tasks[d.id]
+        runs[d.id] = run
         tasks[d.id] = Task.detached(priority: .userInitiated) {
+            await before?.value                                    // (a stopped one works in the same folder until it notices)
             do {
-                try await d.install(keepUserFiles: keepUserFiles) { f in Task { @MainActor in if DistroManager.shared.progress[d.id] != nil { DistroManager.shared.progress[d.id] = f } } }
-                await MainActor.run { DistroManager.shared.finished(d, nil) }
+                try Task.checkCancellation()
+                try await d.install(keepUserFiles: keepUserFiles) { f in Task { @MainActor in if DistroManager.shared.runs[d.id] == run { DistroManager.shared.progress[d.id] = f } } }
+                await MainActor.run { DistroManager.shared.finished(d, nil, run) }
             } catch {
-                await MainActor.run { DistroManager.shared.finished(d, error) }
+                await MainActor.run { DistroManager.shared.finished(d, error, run) }
             }
         }
     }
 
-    private func finished(_ d: Distro, _ e: Error?) {
-        let cancelled = tasks[d.id] == nil || e is CancellationError || (e as? URLError)?.code == .cancelled
+    private func finished(_ d: Distro, _ e: Error?, _ run: UUID) {
+        guard runs[d.id] == run else {                             // (stopped; it may have been complete already)
+            refresh()
+            if runs[d.id] == nil { Store.shared?.distributionsChanged() }   // (a stopped Repair too: its tabs were closed)
+            return
+        }
+        let cancelled = e is CancellationError || (e as? URLError)?.code == .cancelled
+        runs[d.id] = nil
         tasks[d.id] = nil
         progress[d.id] = nil
         repairing.remove(d.id)
@@ -604,7 +635,7 @@ final class DistroManager: ObservableObject {
 
     func remove(_ d: Distro) {
         if progress[d.id] != nil { cancel(d) }
-        if d.builtIn { WebEngine.resetRoot(); UserDefaults.standard.set(false, forKey: "webEngine") }
+        if d.builtIn { WebEngine.resetRoot(); UserDefaults.standard.removeObject(forKey: "webEngine") }
         d.remove()
         refresh()
     }

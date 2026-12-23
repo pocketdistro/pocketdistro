@@ -32,7 +32,11 @@ final class VSCodeProxy: @unchecked Sendable {
         l.newConnectionHandler = { [weak self] c in self?.serve(c) }
         l.stateUpdateHandler = { [weak self] s in
             if case .ready = s { self?.ready = true }
-            if case .failed = s { self?.ready = false; self?.lock.lock(); self?.listener = nil; self?.lock.unlock() }
+            if case .failed = s {                                  // (iOS took it while the app was away: again, in a moment)
+                guard let self else { return }
+                self.ready = false; self.lock.lock(); self.listener?.cancel(); self.listener = nil; self.lock.unlock()
+                self.queue.asyncAfter(deadline: .now() + 1) { self.start() }
+            }
         }
         l.start(queue: queue)
         listener = l
@@ -103,9 +107,10 @@ final class VSCodeProxy: @unchecked Sendable {
         }
         var first = Data(h.utf8); first.append(rest)
         let up = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: VSCodeProxy.upstream)!, using: .tcp)
-        up.stateUpdateHandler = { s in
+        up.stateUpdateHandler = { [unowned up] s in
             if upgrade { VSCodeProxy.log("upstream ws state \(s)") }
             switch s {
+            case .waiting: up.cancel(); c.cancel()                 // (nobody listens: said at once, not waited for)
             case .failed, .cancelled: c.cancel()
             default: break
             }
