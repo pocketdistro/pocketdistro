@@ -203,11 +203,11 @@ struct Distro: Identifiable, Hashable {
             ("pbcopy", "#!/bin/sh\n# Pocket Distro: standard input to the iPhone's clipboard. echo hi | pbcopy\n"
                 + "d=$(base64 | tr -d '\\n')\nprintf '\\033]52;c;%s\\007' \"$d\" > /dev/tty 2>/dev/null || printf '\\033]52;c;%s\\007' \"$d\"\n"),
             ("pbpaste", "#!/bin/sh\n# Pocket Distro: the iPhone's clipboard to standard output. pbpaste > notes.txt\n"
-                + "[ -t 0 ] || exec < /dev/tty\nold=$(stty -g 2>/dev/null); stty -echo 2>/dev/null\n"
-                + "printf '\\033]777;pbpaste\\007' > /dev/tty\nIFS= read -r line\n{ [ -n \"$old\" ] && stty \"$old\" 2>/dev/null; } || stty echo 2>/dev/null\n"
+                + "[ -t 0 ] || exec < /dev/tty\nold=$(stty -g 2>/dev/null); stty -echo -icanon min 1 2>/dev/null\n"   // (-icanon: a line may be longer than 4 KB)
+                + ": > /tmp/.lxterm-asks\nprintf '\\033]777;pbpaste\\007' > /dev/tty\nIFS= read -r line\n{ [ -n \"$old\" ] && stty \"$old\" 2>/dev/null; } || stty echo 2>/dev/null\n"
                 + "printf '%s' \"$line\" | base64 -d\n"),
             ("xdg-open", "#!/bin/sh\n# Pocket Distro: a link opened on the iPhone (a server in Linux in the app, anything else in Safari)\n"
-                + "case \"$1\" in http://*|https://*) printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
+                + "case \"$1\" in http://*|https://*) : > /tmp/.lxterm-asks; printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
                 + "*) echo \"Pocket Distro opens web links (http, https): $1\" >&2; exit 1 ;; esac\n"),
         ]
         // graphical programs need a display, which iOS does not give: a word instead of a crash
@@ -407,6 +407,7 @@ struct Distro: Identifiable, Hashable {
     /// would pass for the service. Enabled services start again with the first tab.
     static func forgetServices(_ root: URL) {
         try? FileManager.default.removeItem(at: root.appendingPathComponent("run/lxterm/units", isDirectory: true))
+        try? FileManager.default.removeItem(at: root.appendingPathComponent("tmp/lxterm-setup.lock", isDirectory: true))   // (Pacstrap)
     }
 
     /// Repair: the user's own files (/root, with its dotfiles and history, and /home) go

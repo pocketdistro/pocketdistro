@@ -60,7 +60,17 @@ key() {
         }
         END { for (j = 1; j <= n; j++) print v[j] }'
 }
-first() { key "$@" | head -n 1; }
+# One value of a key: the last one counts (an override's), of commands the first.
+first() { case $3 in Exec*) key "$@" | head -n 1 ;; *) key "$@" | tail -n 1 ;; esac; }
+
+seconds() {   # seconds "1min 30s" -> 90; 90 when it says nothing; no end: an hour
+    case $1 in '') echo 90; return ;; infinity|0) echo 3600; return ;; esac
+    printf '%s\n' "$1" | sed -e 's/\([0-9]\)[ ]*\([a-z]\)/\1\2/g' | awk '{ t = 0
+        for (i = 1; i <= NF; i++) { n = $i + 0; u = $i; sub(/^[0-9.]+/, "", u)
+            if (u ~ /^ms/) n /= 1000; else if (u ~ /^(m|min|minutes?)$/) n *= 60; else if (u ~ /^h/) n *= 3600
+            t += n }
+        printf "%d\n", (t < 1 ? 1 : t) }'
+}
 
 spec() {   # systemd specifiers in a command line: %i %I %n %N %p %t %% (enough for packaged units)
     printf '%s' "$1" | sed -e 's/%%/@LXPCT@/g' -e "s|%i|$INST|g" -e "s|%I|$INST|g" -e "s|%n|$UNIT|g"         -e "s|%N|${UNIT%.*}|g" -e "s|%p|$PREFIX|g" -e 's|%t|/run|g' -e 's/@LXPCT@/%/g'
@@ -170,7 +180,7 @@ start() {
         if [ $tries -gt 100 ]; then rmdir "$lk" 2>/dev/null; tries=0; continue; fi
         sleep 0.3
     done
-    start_unlocked "$1"; src=$?
+    ( start_unlocked "$1" ); src=$?                                # (its own shell: the next unit does not get this one's Environment)
     rmdir "$lk" 2>/dev/null
     return $src
 }
@@ -213,7 +223,8 @@ start_unlocked() {
     return 0
 }
 
-stop() {
+stop() { ( stop_unit "$1" ); }
+stop_unit() {
     setup "$1" || { err "Failed to stop $(unitname "$1"): Unit $(unitname "$1") not loaded."; return 5; }
     load_env
     p=$(mainpid)
@@ -222,7 +233,11 @@ stop() {
         key "$F" Service ExecStop > "$ST/.stop.$$"
         if [ -s "$ST/.stop.$$" ]; then while IFS= read -r c; do run_cmd "$c" || true; done < "$ST/.stop.$$"; fi
         rm -f "$ST/.stop.$$"
-        n=0; while kill -0 "$p" 2>/dev/null && [ $n -lt 10 ]; do [ $n = 0 ] && kill -TERM "$p" 2>/dev/null; sleep 0.3; n=$((n + 1)); done
+        # its own signal (PostgreSQL: INT) and its own time: a database killed early has to repair itself
+        sig=$(first "$F" Service KillSignal); sig=${sig#SIG}
+        until=$(( $(date +%s) + $(seconds "$(first "$F" Service TimeoutStopSec)") ))
+        kill -0 "$p" 2>/dev/null && { kill -"${sig:-TERM}" "$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null; }
+        while kill -0 "$p" 2>/dev/null && [ "$(date +%s)" -lt "$until" ]; do sleep 0.3; done
         kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null
         kill -TERM -"$p" 2>/dev/null                               # (what is left of its session)
     elif [ -f "$ST/$UNIT.exited" ]; then
@@ -235,7 +250,8 @@ stop() {
     return 0
 }
 
-reload() {
+reload() { ( reload_unit "$1" ); }
+reload_unit() {
     setup "$1" || return 5
     running || { err "$UNIT is not active, cannot reload."; return 7; }
     load_env
@@ -272,7 +288,11 @@ autostart() {   # (a tab opened) enabled services that are not running yet
         [ -f "$f" ] || continue
         u=$(basename "$f")
         setup "$u" || continue
-        [ "$(state)" = active ] || start "$u" > /dev/null 2>&1
+        [ "$(state)" = active ] && continue
+        if [ "$TYPE" = oneshot ]; then                             # (once per start of the app, not at every new tab)
+            mkdir "$ST/$UNIT.ran" 2>/dev/null || continue
+        fi
+        start "$u" > /dev/null 2>&1
     done
 }
 

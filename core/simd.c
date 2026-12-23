@@ -376,6 +376,21 @@ static int fp_misc(int key, uint64_t x, int dbl, uint64_t *out, int scalar)
 
 /* ---------------- Advanced SIMD integer classes ---------------- */
 
+/* [su]rshl, [su]qshl, [su]qrshl: x shifted by the signed low byte y, rounded, saturated. */
+static uint64_t shift_reg(uint64_t x, uint64_t y, int esz, int u, int rnd, int sat)
+{
+    int sh = (int8_t)(y & 0xff), bits = 8 * esz;
+    __int128 v = u ? (__int128)x : (__int128)sx(x, esz);
+    if (sh >= 0) {
+        if (sat && v && (sh >= bits || (u ? x > (emask(esz) >> sh) : (v << sh >> (bits - 1)) != (v < 0 ? -1 : 0))))
+            return u ? emask(esz) : v < 0 ? 1ULL << (bits - 1) : emask(esz) >> 1;
+        return sh >= bits ? 0 : (x << sh) & emask(esz);
+    }
+    sh = -sh;
+    if (sh > bits) return rnd || u || v >= 0 ? 0 : emask(esz);
+    return (uint64_t)((v + (rnd ? (__int128)1 << (sh - 1) : 0)) >> sh) & emask(esz);
+}
+
 static __attribute__((noinline)) int three_same(struct aoi_cpu *c, uint32_t insn, int scalar)
 {
     int q = scalar ? 1 : insn >> 30 & 1, u = insn >> 29 & 1, size = insn >> 22 & 3, op = insn >> 11 & 0x1f;
@@ -475,7 +490,7 @@ static __attribute__((noinline)) int three_same(struct aoi_cpu *c, uint32_t insn
         return 1;
     }
     if (size == 3 && !q) return 0;
-    if (scalar && !(op == 0x01 || op == 0x05 || (op == 0x16 && (size == 1 || size == 2))
+    if (scalar && !(op == 0x01 || op == 0x05 || op == 0x09 || op == 0x0b || (op == 0x0a && size == 3) || (op == 0x16 && (size == 1 || size == 2))
                     || (size == 3 && (op == 0x06 || op == 0x07 || op == 0x08 || op == 0x10 || op == 0x11)))) return 0;
     for (i = 0; i < ne; i++) {
         uint64_t x = lane(a, i, esz), y = lane(b, i, esz), z;
@@ -490,7 +505,13 @@ static __attribute__((noinline)) int three_same(struct aoi_cpu *c, uint32_t insn
         case 0x11: z = (u ? x == y : (x & y) != 0) ? ~0ULL : 0; break;             /* cmeq/cmtst */
         case 0x0c: if (size == 3) return 0; z = u ? (x > y ? x : y) : (uint64_t)(sxv > syv ? sxv : syv); break;   /* max */
         case 0x0d: if (size == 3) return 0; z = u ? (x < y ? x : y) : (uint64_t)(sxv < syv ? sxv : syv); break;   /* min */
-        case 0x13: if (u || size == 3) return 0; z = x * y; break;                  /* mul */
+        case 0x09: z = shift_reg(x, y, esz, u, 0, 1); break;                       /* [su]qshl */
+        case 0x0a: z = shift_reg(x, y, esz, u, 1, 0); break;                       /* [su]rshl */
+        case 0x0b: z = shift_reg(x, y, esz, u, 1, 1); break;                       /* [su]qrshl */
+        case 0x13:                                                                   /* mul / pmul */
+            if (u ? size != 0 : size == 3) return 0;
+            if (u) { int k; for (k = 0, z = 0; k < 8; k++) if (y >> k & 1) z ^= x << k; } else z = x * y;
+            break;
         case 0x12: if (size == 3) return 0;                                          /* mla / mls */
                    z = u ? lane(c->vreg[d], i, esz) - x * y : lane(c->vreg[d], i, esz) + x * y; break;
         case 0x00: case 0x02:                                                        /* [su]hadd / [su]rhadd */
@@ -860,6 +881,12 @@ static __attribute__((noinline)) int three_diff(struct aoi_cpu *c, uint32_t insn
         case 0xc: z = x * y; break;                    /* [su]mull */
         case 0x8: z = acc + x * y; break;              /* [su]mlal */
         case 0xa: z = acc - x * y; break;              /* [su]mlsl */
+        case 0x9: case 0xb: case 0xd: {                /* sqdmlal / sqdmlsl / sqdmull */
+            int64_t p;
+            if (u || size == 0) return 0;
+            p = sx(sat_s(2 * (__int128)(int64_t)x * (int64_t)y, 2 * esz), 2 * esz);
+            z = op == 0xd ? (uint64_t)p : sat_s((__int128)sx(acc, 2 * esz) + (op == 9 ? (__int128)p : -(__int128)p), 2 * esz);
+            break; }
         case 0x5: case 0x7:                            /* [su]abal / [su]abdl */
             z = u ? (x > y ? x - y : y - x) : (uint64_t)((int64_t)x > (int64_t)y ? x - y : y - x);
             if (op == 5) z += acc;
@@ -972,6 +999,11 @@ static __attribute__((noinline)) int scalar_misc(struct aoi_cpu *c, uint32_t ins
     int u = insn >> 29 & 1, size = insn >> 22 & 3, op = insn >> 12 & 0x1f, n = insn >> 5 & 31, d = insn & 31;
     int dbl = size & 1, key = u << 6 | (size >> 1) << 5 | op;
     uint64_t z;
+    if (op == 0x03 || op == 0x07 || (op == 0x12 && u) || op == 0x14) {   /* suqadd/usqadd, sqabs/sqneg, sqxtun, [su]qxtn */
+        if (!two_misc(c, (insn & ~0x10000000u) & (op >= 0x12 ? ~0x40000000u : ~0u))) return 0;   /* as lane 0 of the vector */
+        c->vreg[d][0] &= emask(1 << size); c->vreg[d][1] = 0;
+        return 1;
+    }
     if (op >= 0x08 && op <= 0x0b) {                    /* cmgt/cmge/cmeq/cmle/cmlt #0, abs/neg: 64-bit only */
         int64_t v = (int64_t)c->vreg[n][0];
         if (size != 3 || (op == 0x0a && u)) return 0;
@@ -1330,6 +1362,7 @@ static int simd_class(uint32_t insn)
     if ((insn & 0xbfe08c00u) == 0x0e000000u) return 11;
     if ((insn & 0xbf000000u) == 0x0d000000u) return 12;
     if ((insn & 0xdf3e0c00u) == 0x5e200800u) return 13;
+    if ((insn & 0xff200c00u) == 0x5e200000u && (insn >> 12 & 9) == 9 && (insn >> 12 & 15) != 15) return 19;
     if ((insn & 0xffe0fc00u) == 0x5e000400u) return 14;
     if ((insn & 0xdf3e0c00u) == 0x5e300800u) return 15;
     if ((insn & 0x9f000400u) == 0x0f000000u) return 16;
@@ -1387,9 +1420,9 @@ static int crypto_step(struct aoi_cpu *c, uint32_t insn)
     if ((insn & 0xffffcc00u) == 0x4e284800u) {                     /* AESE AESD AESMC AESIMC */
         uint8_t s[16], t[16];
         int op = (insn >> 12) & 3;
-        if (!aes_inv_ready) {
+        if (!__atomic_load_n(&aes_inv_ready, __ATOMIC_ACQUIRE)) {   /* (two at once write the same bytes) */
             for (i = 0; i < 256; i++) aes_inv_sbox[aes_sbox[i]] = (uint8_t)i;
-            aes_inv_ready = 1;
+            __atomic_store_n(&aes_inv_ready, 1, __ATOMIC_RELEASE);
         }
         if (op < 2) {
             uint64_t x[2] = { c->vreg[d][0] ^ c->vreg[n][0], c->vreg[d][1] ^ c->vreg[n][1] };
@@ -1509,6 +1542,10 @@ int aoi_simd_step(struct aoi_cpu *c, uint32_t insn)
     case 11: ok = tbl(c, insn); break;
     case 12: ok = ldst_single(c, insn); break;
     case 13: ok = scalar_misc(c, insn); break;
+    case 19:                                                        /* sqdmlal, sqdmlsl, sqdmull (scalar) */
+        ok = three_diff(c, insn & ~0x50000000u);
+        if (ok) { c->vreg[insn & 31][0] &= emask(2 << (insn >> 22 & 3)); c->vreg[insn & 31][1] = 0; }
+        break;
     case 14: ok = scalar_dup(c, insn); break;
     case 15: ok = scalar_pairwise(c, insn); break;
     case 16: ok = fp_elem(c, insn, 0); break;
