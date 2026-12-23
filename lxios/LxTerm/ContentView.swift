@@ -423,7 +423,7 @@ struct TerminalHost: UIViewRepresentable {
         session.refreshKeyBar()
         DispatchQueue.main.async {
             session.start()
-            if focus { _ = v.becomeFirstResponder() }
+            if focus, v.window?.rootViewController?.presentedViewController == nil { _ = v.becomeFirstResponder() }   // (not over a sheet)
         }
         return v
     }
