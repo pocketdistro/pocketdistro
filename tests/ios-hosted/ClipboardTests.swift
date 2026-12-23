@@ -34,7 +34,9 @@ final class ClipboardTests: XCTestCase {
         try await waitUntil { session.tail(8192).contains(expected) }
         try await waitUntil {
             view.selectAll(nil)
-            return view.getSelection()?.contains(expected) == true
+            if view.getSelection()?.contains(expected) == true { return true }
+            view.copy(nil)                                         // (selected before it was drawn, and a selection stops the screen: undone, tried again)
+            return false
         }
         view.copy(nil)
         XCTAssertTrue(UIPasteboard.general.string?.contains(expected) == true)
