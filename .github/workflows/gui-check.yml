@@ -7,10 +7,13 @@ jobs:
   app:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { app: [thonny, gnumeric, abiword, writer, sqlitebrowser, mousepad, geany, meld, qalculate, librecad, filezilla, dia, ghex, mines, pcmanfm], way: [none] } }
+    strategy: { fail-fast: false, matrix: { app: [thonny], way: [new1, new2, new3, new4, new5, old1, old2, old3, old4, old5] } }
     name: ${{ matrix.app }} ${{ matrix.way }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: startsWith(matrix.way, 'old')
+        run: git checkout 0d25bae -- core && git status --short
       - uses: actions/cache/restore@v4
         with:
           path: rootfs-debian.tar.gz
