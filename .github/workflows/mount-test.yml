@@ -14,4 +14,5 @@ jobs:
       - run: make build/lxrun 2>&1 | grep -E "error|warning" || true; test -x build/lxrun
       - run: sh tests/linux/fetch-alpine.sh "$PWD/alpine"
       - run: sh tests/linux/run_mount.sh build/lxrun "$PWD/alpine"
-      - run: sh tests/linux/run_alpine.sh "$PWD/alpine" | grep -E "^(OK|FAIL)"
+      - run: set -o pipefail; sh tests/linux/run_alpine.sh "$PWD/alpine" | grep -E "^(OK|FAIL)"
+        shell: bash
