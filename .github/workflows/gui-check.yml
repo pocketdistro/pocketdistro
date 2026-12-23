@@ -7,7 +7,7 @@ jobs:
   app:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { app: [vscode], way: [new1, old1] } }
+    strategy: { fail-fast: false, matrix: { app: [vscode], way: [new1, new2, new3, old1, old2, old3] } }
     name: ${{ matrix.app }} ${{ matrix.way }}
     steps:
       - uses: actions/checkout@v4

@@ -9,11 +9,13 @@ for d in ("User", "Machine"):
 open(f"{ROOT}/root/hello.py", "w").write("from math import pi\n\ndef area(r):\n    return pi * r * r\n\nprint(area(2))\n")
 f = f"{ROOT}/opt/pocketdistro/code-server/out/node/wrapper.js"; s = open(f).read(); open(f, "w").write(s.replace("timeoutInterval = 10000;", "timeoutInterval = 600000;"))
 log = open("/tmp/cs.log", "w"); t0 = time.time()
-p = subprocess.Popen([LX, "-e", "HOME=/root", "-e", "VSCODE_CLI=1", "-e", "LANG=C.UTF-8", ROOT, "/opt/pocketdistro/code-server/bin/code-server", "--auth", "none", "--bind-addr", "127.0.0.1:8080",
-                      "--disable-telemetry", "--disable-update-check", "--disable-workspace-trust", "/root"], stdout=log, stderr=log, env=dict(os.environ, LXRUN_QUIET="1"))
+p = subprocess.Popen([LX, "-e", "HOME=/root", "-e", "VSCODE_CLI=1", "-e", "LANG=C.UTF-8", ROOT, "/bin/sh", "-c", "exec /opt/pocketdistro/code-server/bin/code-server --auth none --bind-addr 127.0.0.1:8080 --disable-telemetry --disable-update-check --disable-workspace-trust /root"], stdout=log, stderr=log, env=dict(os.environ, LXRUN_QUIET="1"))
 while time.time() - t0 < 300:
     try: socket.create_connection(("127.0.0.1", 8080), 1).close(); break
-    except OSError: time.sleep(.3)
+    except OSError:
+        if p.poll() is not None: break
+        time.sleep(.3)
+if p.poll() is not None or time.time() - t0 >= 300: print("NO SERVER, exit", p.poll(), open("/tmp/cs.log").read()[-3000:]); sys.exit(1)
 print(f"answers after {time.time() - t0:.1f} s", flush=True)
 ok = False
 with sync_playwright() as pw:
