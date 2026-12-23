@@ -138,8 +138,15 @@ enum ProgramInstaller {
     /// Before a download: room for it and for what comes out of it (cut off in the middle, files are left broken).
     static func needSpace(_ n: Int64) throws {
         let need = n + 300_000_000                                 // (iOS and Linux need some to work with)
-        let free = try? Store.rootDir.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
-        if let free, free > 0, free < need { throw Failure.space(need) }
+        func short() -> Bool {
+            var u = Store.rootDir.deletingLastPathComponent()
+            u.removeAllCachedResourceValues()
+            let free = try? u.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+            return free.map { $0 > 0 && $0 < need } ?? false
+        }
+        guard short() else { return }
+        if !Thread.isMainThread { Distro.binEmptied() }            // (what was just deleted gives its room back first)
+        if short() { throw Failure.space(need) }
     }
 
     static func recordURL(_ root: URL, _ id: String) -> URL {
@@ -510,12 +517,20 @@ final class ProgramManager: ObservableObject {
     }
 
     /// Its setup step (Program.Setup), in a new tab, unless it was done before.
+    private struct WeakTab { weak var tab: Session? }
+    private var setups: [String: (WeakTab, Date)] = [:]
     func needsSetup(_ p: Program, _ d: Distro) -> Bool { p.setup.map { !FileManager.default.fileExists(atPath: d.root.path + $0.creates) } ?? false }
     func setup(_ p: Program, _ d: Distro) {
         guard let s = p.setup, needsSetup(p, d) else { return }
+        // (asked again while it runs: not a second one beside it)
+        if let (w, at) = setups[key(p, d)], let tab = w.tab, Store.shared?.sessions.contains(where: { $0 === tab }) == true, tab.runningProgram || Date().timeIntervalSince(at) < 20 {
+            notice = String(localized: "\(p.name) is being set up in a new tab.")
+            return
+        }
         let intro = "echo '== Pocket Distro: setting up \(p.name). This downloads it and can take a few minutes.'"
         let outro = "echo '== \(p.name) is ready. New tabs have it on their PATH.'"
         Store.shared?.run("\(intro); \(s.command) && \(outro)", in: d)
+        setups[key(p, d)] = (WeakTab(tab: Store.shared?.current), Date())
         notice = String(localized: "\(p.name) is being set up in a new tab.")
     }
 

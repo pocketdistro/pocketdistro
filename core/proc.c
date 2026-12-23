@@ -2969,7 +2969,7 @@ static uint64_t tty_ioctl(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t re
         aoi_tty_set_fg(t, v);
         if (p->trace) fprintf(p->trace, "[tty] pts/%d foreground group %d\n", aoi_tty_index(t), v);
         return 0;
-    case 0x5429: v = p->sid; return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* TIOCGSID */
+    case 0x5429: v = p->vf && p->cur == p->vf->thread ? p->vf->sid : p->sid; return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* TIOCGSID */
     case 0x540e: p->ctty = aoi_tty_index(t) + 1;                   /* TIOCSCTTY */
         if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->vf && p->cur == p->vf->thread ? p->vf->pgid : p->pgid);
         return 0;
@@ -3012,9 +3012,12 @@ static uint64_t tty_open(struct aoi_proc *p, const char *g, uint64_t flags)
     p->fd[n].kind = master ? AOI_FD_PTM : AOI_FD_TTY;
     p->fd[n].nonblock = (flags & 04000) != 0;
     p->fd[n].cloexec = (flags & 02000000) != 0;
-    if (!master && !(flags & 0400) && p->ctty <= 0 && t != aoi_console && p->sid == p->pid) {   /* a session leader's */
-        p->ctty = aoi_tty_index(t) + 1;                            /* first terminal (not O_NOCTTY) */
-        if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->pgid);
+    if (!master && !(flags & 0400) && p->ctty <= 0 && t != aoi_console) {   /* a session leader's first terminal (not O_NOCTTY) */
+        int v = p->vf && p->cur == p->vf->thread;                  /* (a vfork child's own ids, not its parent's) */
+        if (v ? p->vf->sid == p->vf->pid : p->sid == p->pid) {
+            p->ctty = aoi_tty_index(t) + 1;
+            if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, v ? p->vf->pgid : p->pgid);
+        }
     }
     return (uint64_t)n;
 }

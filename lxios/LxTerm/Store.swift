@@ -72,6 +72,7 @@ final class Store: ObservableObject {
         phase = .unpacking(0)
         let root = Store.rootDir
         DispatchQueue.global(qos: .userInitiated).async {
+            if (try? ProgramInstaller.needSpace(700_000_000)) == nil { Distro.binEmptied() }   // (Reset on a full device: the old one goes first)
             try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             guard let tarball = Bundle.main.path(forResource: "rootfs-debian", ofType: "tar.gz") else {
                 DispatchQueue.main.async { self.phase = .failed(String(localized: "A part of the app is missing. Update or install Pocket Distro again from the App Store.")) }

@@ -321,6 +321,7 @@ def main():
         results.append(r)
     print("== summary: " + ", ".join(f"{v} {sum(1 for r in results if r['verdict'] == v)}" for v in ("ok", "SLOW", "FAILS")))
     json.dump(results, open("programs-test.json", "w"), indent=1)
+    sys.exit(any(r["verdict"] == "FAILS" for r in results))
 
 
 if __name__ == "__main__":

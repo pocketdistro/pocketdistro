@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       old:
-        description: 'Commit of the App Store version (1.0.4, build 90)'
-        default: '5d9188271eaf654caedf29ae44d016bbd7d04990'
+        description: 'Commit of the App Store version (1.0.5)'
+        default: 'b5752d9700b848c85d38193778eb108718885b75'
 
 jobs:
   roots:

@@ -60,6 +60,7 @@ struct FilesWindow: View {
     struct Item: Identifiable, Equatable { let name: String; let dir: Bool; let size: Int; var id: String { name } }
     private enum Naming { case folder, file, rename(Item) }
     @State private var items: [Item] = []
+    @State private var listed = ""                                // the folder they are in
     @State private var asked = 0                                   // (only the last look at the folder counts)
     @AppStorage("filesHidden") private var hidden = false
     @State private var naming: Naming?
@@ -186,8 +187,10 @@ struct FilesWindow: View {
     private func load() {
         asked += 1
         let n = asked, d = distro, p = path, all = hidden
+        // (never another folder's list under this one's name: Delete there would hit a file of the same name here)
+        if listed != place { items = []; listed = place }
         Task { @MainActor in
-            let list = (try? await Pause.work { FilesWindow.list(d, p, all) }) ?? []
+            let list = (try? await Pause.look { FilesWindow.list(d, p, all) }) ?? []
             if n == asked, list != items { items = list }
         }
     }

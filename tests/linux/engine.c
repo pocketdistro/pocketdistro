@@ -9,6 +9,7 @@
 #include <string.h>
 #include <poll.h>
 #include <signal.h>
+#include <spawn.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -277,6 +278,25 @@ static long since(const struct timespec *t)
 }
 
 /* What the third reading of the engine found: terminals of programs like tmux. */
+/* posix_spawn (a vfork child) with a session and terminal of its own: the terminal is the child's, not its parent's */
+static void spawned_session(void)
+{
+    extern char **environ;
+    char *av[] = { "/bin/sh", "-c", "echo hello > /dev/tty && sleep 1", NULL }, name[64], b[32];
+    posix_spawn_file_actions_t fa; posix_spawnattr_t at; pid_t c = 0; int m = posix_openpt(O_RDWR | O_NOCTTY), st = -1, fg = 0, n = 0;
+    struct pollfd pf = { m, POLLIN, 0 };
+    grantpt(m); unlockpt(m); ptsname_r(m, name, sizeof name);
+    posix_spawn_file_actions_init(&fa); posix_spawn_file_actions_addopen(&fa, 0, name, O_RDWR, 0);
+    posix_spawnattr_init(&at); posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSID);
+    if (!posix_spawn(&c, av[0], &fa, &at, av, environ)) {
+        if (poll(&pf, 1, 10000) == 1) n = (int)read(m, b, sizeof b);
+        ioctl(m, TIOCGPGRP, &fg);
+        waitpid(c, &st, 0);
+    }
+    ok("a spawned session's terminal is its own", n > 0 && !st && fg == c && c > 0);
+    close(m);
+}
+
 static void third_review(void)
 {
     int m, s, i, st, good, c, p[2];
@@ -455,5 +475,7 @@ int main(void)
     second_review();
     fflush(stdout);
     third_review();
+    fflush(stdout);
+    spawned_session();
     return bad;
 }

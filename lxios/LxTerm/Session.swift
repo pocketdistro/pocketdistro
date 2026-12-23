@@ -625,8 +625,9 @@ final class SessionLink: @unchecked Sendable {
     func waitForRoom() {
         if Thread.isMainThread { return }
         for _ in 0..<100 {
-            lock.lock(); let s = session; lock.unlock()
-            guard let s, s.full else { return }
+            var full = false                                      // (no Session held here: its last owner must be the main thread)
+            use { full = $0.full }
+            guard full else { return }
             usleep(2000)
         }
     }
