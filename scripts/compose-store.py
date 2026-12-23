@@ -16,7 +16,7 @@ spec.loader.exec_module(cs)
 SIZE = {'iphone': (1320, 2868), 'ipad': (2064, 2752)}
 # frame: ((iphone pictures), (ipad pictures), Pro?, {language: (headline, subline)})
 FRAMES = [
-    (('ipad:desk', 'iphone:shell'), ('ipad:desk', 'iphone:shell'), False,
+    (('ipad:desk', 'iphone:shell'), ('ipad:desk', 'iphone:shell'), {'en': 'Desktop: Pocket Distro Pro', 'tr': 'Masaüstü: Pocket Distro Pro'},
      {'en': ('Real Linux in your pocket', 'A terminal, and a desktop with windows'), 'tr': ('Cebinde gerçek Linux', 'Terminal ve pencereli bir masaüstü')}),
     (('iphone:sheet',), ('ipad:desk',), True,
      {'en': ('Linux programs in windows', 'Made for touch'), 'tr': ('Linux programları pencerelerde', 'Dokunmak için yapıldı')}),
@@ -70,7 +70,7 @@ def frame(kind, shots, pro, title, sub, dark):
     d.text((w / 2, y), sub, font=g, fill=(228, 231, 255), anchor='ma')
     y += round(g.size * 1.75)
     if pro:
-        t, p = 'Pocket Distro Pro', ImageFont.truetype(cs.BOLD, round(42 * k))
+        t, p = pro if isinstance(pro, str) else 'Pocket Distro Pro', ImageFont.truetype(cs.BOLD, round(42 * k))
         tw = d.textlength(t, font=p)
         d.rounded_rectangle((w / 2 - tw / 2 - 34 * k, y, w / 2 + tw / 2 + 34 * k, y + 78 * k), 39 * k, fill='white')
         d.text((w / 2, y + 39 * k), t, font=p, fill=(58, 48, 160), anchor='mm')
@@ -113,6 +113,8 @@ def main():
         if not p.exists():
             return None
         im = Image.open(p).convert('RGB')
+        if a == 'oldpad' and b in ('distros', 'programs'):   # the sheet itself: around it there is only the dimmed terminal
+            im = im.crop((456, 716, 1608, 2040))
         return im.rotate(90, expand=True) if a == 'ipad' and im.height > im.width else im
 
     for lang in ('en', 'tr'):
@@ -124,7 +126,7 @@ def main():
                 if None in shots:
                     print('missing', kind, n, ph if kind == 'iphone' else pd)
                     continue
-                im = frame(kind, shots, pro, *words[lang], dark=n % 2 == 1)
+                im = frame(kind, shots, pro[lang] if isinstance(pro, dict) else pro, *words[lang], dark=n % 2 == 1)
                 im.save(out / lang / f'{kind}-{n}.png', optimize=True)
                 done.append(im)
             if done:
