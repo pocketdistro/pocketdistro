@@ -7,10 +7,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <sys/eventfd.h>
 #include <sys/mman.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 static int bad;
@@ -33,8 +39,45 @@ static int says(int m, int s, char c)
     return 0;
 }
 
+/* A thread that waits for word on a descriptor and answers through a condition variable, as
+ * Tcl's notifier (Thonny). Milliseconds for 500 questions. */
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+static int ask, answers, by_poll;
+static void *notifier(void *a)
+{
+    uint64_t v;
+    int i;
+    (void)a;
+    for (i = 0; i < 500; i++) {
+        if (by_poll) { struct pollfd pf = { ask, POLLIN, 0 }; poll(&pf, 1, -1); }
+        else { fd_set r; FD_ZERO(&r); FD_SET(ask, &r); select(ask + 1, &r, NULL, NULL, NULL); }
+        if (read(ask, &v, by_poll ? 8 : 1) < 1) return NULL;
+        pthread_mutex_lock(&mu); answers++; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
+    }
+    return NULL;
+}
+static long asks(int rd, int wr, int poll_it)
+{
+    struct timespec a, b;
+    pthread_t t;
+    uint64_t one = 1;
+    int i;
+    ask = rd; by_poll = poll_it; answers = 0;
+    if (pthread_create(&t, NULL, notifier, NULL)) return -1;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    for (i = 0; i < 500; i++) {
+        if (write(wr, &one, poll_it ? 8 : 1) < 1) return -1;
+        pthread_mutex_lock(&mu); while (answers <= i) pthread_cond_wait(&cv, &mu); pthread_mutex_unlock(&mu);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    pthread_join(t, NULL);
+    return (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
+}
+
 int main(void)
 {
+    long ms;
     int m0, s0, m, s, i, good = 1, fd, p[2];
     struct timespec ts[2] = { { 1, 0 }, { 1, 0 } };
     char *a, b[16];
@@ -95,5 +138,10 @@ int main(void)
     good = 1;
     for (i = 1; i <= 1000; i++) if (((int *)a)[i % 1000] != i + 1000) good = 0;
     ok("syncing does not undo another process's writes", good);
+
+    ms = pipe(p) ? -1 : asks(p[0], p[1], 0); printf("     500 answers through a pipe: %ld ms\n", ms);
+    ok("a waiting thread hears at once (pipe, select)", ms >= 0 && ms < 400);
+    fd = eventfd(0, 0); ms = asks(fd, fd, 1); printf("     500 answers through an eventfd: %ld ms\n", ms);
+    ok("a waiting thread hears at once (eventfd, poll)", ms >= 0 && ms < 400);
     return bad;
 }
