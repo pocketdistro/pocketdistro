@@ -208,11 +208,11 @@ final class Store: ObservableObject {
         let app = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
         task = app.beginBackgroundTask { app.endBackgroundTask(task) }
-        let list = sessions
-        DispatchQueue.global(qos: .userInitiated).async {
-            for s in list { s.save() }
-            DispatchQueue.main.async { app.endBackgroundTask(task) }
-        }
+        let list = sessions, all = DispatchGroup()
+        all.enter()
+        WebEngine.shared.save { all.leave() }                      // (the ⚡ tabs share one engine)
+        DispatchQueue.global(qos: .userInitiated).async(group: all) { for s in list where !s.accelerated { s.save() } }
+        all.notify(queue: .main) { app.endBackgroundTask(task) }
     }
 
     /// A file shared with LxTerm (share sheet, Files' "Open in"): copied into the shared
@@ -245,7 +245,7 @@ final class Store: ObservableObject {
         for s in sessions { s.close() }
         endServices { $0.distro.builtIn }
         sessions = []
-        try? FileManager.default.removeItem(at: Store.rootDir)
+        Distro.discard(Store.rootDir)
         try? FileManager.default.removeItem(at: Store.sessionsDir)
         try? FileManager.default.createDirectory(at: Store.sessionsDir, withIntermediateDirectories: true)
         UserDefaults.standard.removeObject(forKey: Store.idsKey)
@@ -263,7 +263,6 @@ final class Store: ObservableObject {
         sessions.removeAll { $0.distro == d }
         selected = max(0, min(selected, sessions.count - 1))
         persist()
-        if d.builtIn { WebEngine.resetRoot() }                     // (the accelerated engine's saved copy)
         DistroManager.shared.download(d, keepUserFiles: true)
     }
 

@@ -49,6 +49,12 @@ size_t aoi_tty_write(struct aoi_tty *t, const void *buf, size_t n);
 int aoi_tty_readable(struct aoi_tty *t);
 long aoi_tty_master_read(struct aoi_tty *t, void *buf, size_t n);   /* -1: nothing yet */
 /* Every slave fd was closed (after one was opened): the master reads EIO, as Linux. */
+int aoi_tty_master_gone(struct aoi_tty *t);     /* a guest pty whose master nobody has any more */
+void aoi_tty_master_closed(struct aoi_tty *t); /* after a close of a master fd: the hang-up signal, if it was the last */
+size_t aoi_tty_unread(struct aoi_tty *t);      /* output the master has not read yet */
+int aoi_tty_out_room(struct aoi_tty *t);       /* a write to it would take something */
+int aoi_tty_vtime(struct aoi_tty *t);          /* raw with VMIN 0: VTIME, tenths of a second */
+int aoi_tty_is_signal(struct aoi_tty *t, char ch); /* ^C and the like, with ISIG */
 int aoi_tty_hungup(struct aoi_tty *t);
 int aoi_tty_master_readable(struct aoi_tty *t);
 /* termios as Linux's struct termios2 (44 bytes; struct termios is its first 36). */

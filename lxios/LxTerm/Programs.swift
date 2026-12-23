@@ -225,7 +225,7 @@ enum ProgramInstaller {
         defer { try? fm.removeItem(at: work) }
 
         guard let url = URL(string: v.url) else { throw Failure.http(0) }
-        try needSpace(v.size * 5)
+        try needSpace(v.format == "tar.gz" || v.format == "zip" ? v.size * 5 : v.size)
         let tmp = try await Downloader.shared.get(url, size: v.size) { progress(0.75 * $0) }
         let bg = await BackgroundTime("program")                    // (unpacking: a little time in the background)
         defer { Task { @MainActor in bg.end() } }
@@ -242,6 +242,7 @@ enum ProgramInstaller {
         default: try fm.moveItem(at: file, to: x.appendingPathComponent(v.bins.values.first ?? p.id))
         }
         progress(0.98)
+        try Task.checkCancellation()                               // (from here on it is not stopped)
 
         let root = d.root
         let kept = p.id == "node" ? npmPackages(root, work) : nil
@@ -308,7 +309,7 @@ enum ProgramInstaller {
     private static func npmPackages(_ root: URL, _ work: URL) -> URL? {
         let fm = FileManager.default, old = root.appendingPathComponent("opt/pocketdistro/node"), keep = work.appendingPathComponent("npm-kept")
         let mods = old.appendingPathComponent("lib/node_modules"), bin = old.appendingPathComponent("bin")
-        let own = ((try? fm.contentsOfDirectory(atPath: mods.path)) ?? []).filter { !["npm", "corepack"].contains($0) && !$0.hasPrefix(".") }
+        let own = ownPackages(root)
         guard !own.isEmpty else { return nil }
         for d in ["lib", "bin"] { try? fm.createDirectory(at: keep.appendingPathComponent(d), withIntermediateDirectories: true) }
         for n in own { try? fm.moveItem(at: mods.appendingPathComponent(n), to: keep.appendingPathComponent("lib/" + n)) }
@@ -317,6 +318,11 @@ enum ProgramInstaller {
             try? fm.moveItem(at: bin.appendingPathComponent(n), to: keep.appendingPathComponent("bin/" + n))
         }
         return keep
+    }
+
+    /// The packages the person installed with `npm install -g`.
+    static func ownPackages(_ root: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: root.path + "/opt/pocketdistro/node/lib/node_modules")) ?? []).filter { !["npm", "corepack"].contains($0) && !$0.hasPrefix(".") }
     }
 
     private static func putBack(_ kept: URL, _ node: URL) {
@@ -333,7 +339,7 @@ enum ProgramInstaller {
         guard let rec = installed(p, in: d) else { return }
         let fm = FileManager.default
         for f in rec.files where (f.hasPrefix("/usr/local/bin/") || f.hasPrefix("/opt/pocketdistro/")) && !f.contains("..") {
-            try? fm.removeItem(atPath: d.root.path + f)
+            if f.hasPrefix("/opt/") { Distro.discard(URL(fileURLWithPath: d.root.path + f)) } else { try? fm.removeItem(atPath: d.root.path + f) }
         }
         try fm.removeItem(at: recordURL(d.root, p.id))
     }
@@ -365,6 +371,13 @@ enum VSCodeExtensions {
         let tmp = try await ProgramInstaller.Downloader.shared.get(dl, size: 0) { progress(0.7 * $0) }
         let bg = await BackgroundTime("extension")                  // (unpacking: a little time in the background)
         defer { Task { @MainActor in bg.end() } }
+        do {
+            if let u = meta.files["sha256"].flatMap({ URL(string: $0) }) {
+                let sum = String(decoding: try await URLSession.shared.data(from: u).0.prefix(64), as: UTF8.self).lowercased()
+                if sum.count == 64, sum.allSatisfy(\.isHexDigit), try Distro.sha256(tmp) != "sha256:" + sum { throw ProgramInstaller.Failure.checksum }
+            }
+            try ProgramInstaller.needSpace(4 * Int64((try? tmp.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0))
+        } catch { try? fm.removeItem(at: tmp); throw error }
         let x = work.appendingPathComponent("x", isDirectory: true)
         try fm.createDirectory(at: x, withIntermediateDirectories: true)
         let failed = Archives.unzip(tmp.path, x.path) { progress(0.7 + 0.27 * $0) }
@@ -418,16 +431,18 @@ final class ProgramManager: ObservableObject {
     @Published var failure: String?
     @Published var notice: String?                                 // (libraries installed in a tab)
     @Published private(set) var revision = 0                       // (installed records changed)
-    private var tasks: [String: Task<Void, Never>] = [:]
+    private var tasks: [String: Task<Void, Never>] = [:]           // (also a stopped one, until the next waited for it)
+    private var runs: [String: UUID] = [:]                         // the one that counts
 
     func key(_ p: Program, _ d: Distro) -> String { d.id + "/" + p.id }
 
     /// Something was installed or taken away: the lists and the desktop's icons look again.
     func changed() { revision += 1 }
 
-    /// Every download with its progress, the programs with windows (LinuxAppStore) too.
+    /// Every download with its progress, the programs with windows (LinuxAppStore) and distributions too.
     var downloading: [String: Double] {
-        LinuxAppStore.shared.progress.reduce(into: progress) { $0["debian/x-" + $1.key] = $1.value }
+        let apps = LinuxAppStore.shared.progress.reduce(into: progress) { $0["debian/x-" + $1.key] = $1.value }
+        return DistroManager.shared.progress.reduce(into: apps) { $0["distro/" + $1.key] = $1.value }
     }
     func extKey(_ ext: String) -> String { "debian/ext:" + ext }
 
@@ -450,28 +465,33 @@ final class ProgramManager: ObservableObject {
     /// "Claude Code" for "debian/claude" (KeepRunning's Live Activity).
     nonisolated static func name(_ key: String) -> String {
         let id = key.split(separator: "/").last.map(String.init) ?? key
+        if key.hasPrefix("distro/") { return Distro.named(id).name }
         return Program.all.first { $0.id == id }?.name ?? Launcher.any(id)?.name ?? (id.hasPrefix("ext:") ? "VS Code" : id)
     }
 
     func install(_ p: Program, into d: Distro) {
         guard let v = p.variant(for: d), progress[key(p, d)] == nil else { return }
-        let k = key(p, d)
+        guard d.installed else { failure = String(localized: "Download a distribution first: Settings › Distributions.") + " (\(d.name))"; return }   // (VS Code goes into Debian)
+        let k = key(p, d), run = UUID(), before = tasks[k]
         progress[k] = 0
+        runs[k] = run
         tasks[k] = Task.detached(priority: .userInitiated) {
+            await before?.value                                    // (one that was stopped: until it noticed)
             do {
+                try Task.checkCancellation()
                 try await ProgramInstaller.install(p, v, into: d) { f in
-                    Task { @MainActor in if ProgramManager.shared.progress[k] != nil { ProgramManager.shared.progress[k] = f } }
+                    Task { @MainActor in if ProgramManager.shared.runs[k] == run { ProgramManager.shared.progress[k] = f } }
                 }
-                await MainActor.run { ProgramManager.shared.done(k, nil, p); ProgramManager.shared.deps(p, v, d); ProgramManager.shared.setup(p, d) }
+                await MainActor.run { guard ProgramManager.shared.done(k, nil, p, run) else { return }; ProgramManager.shared.deps(p, v, d); ProgramManager.shared.setup(p, d) }
             } catch {
-                await MainActor.run { ProgramManager.shared.done(k, error, p) }
+                await MainActor.run { _ = ProgramManager.shared.done(k, error, p, run) }
             }
         }
     }
 
     func cancel(_ p: Program, _ d: Distro) {
         let k = key(p, d)
-        tasks[k]?.cancel(); tasks[k] = nil; progress[k] = nil
+        tasks[k]?.cancel(); runs[k] = nil; progress[k] = nil
     }
 
     func remove(_ p: Program, from d: Distro) {
@@ -490,21 +510,26 @@ final class ProgramManager: ObservableObject {
     }
 
     /// Its setup step (Program.Setup), in a new tab, unless it was done before.
-    private func setup(_ p: Program, _ d: Distro) {
-        guard let s = p.setup, !FileManager.default.fileExists(atPath: d.root.path + s.creates) else { return }
+    func needsSetup(_ p: Program, _ d: Distro) -> Bool { p.setup.map { !FileManager.default.fileExists(atPath: d.root.path + $0.creates) } ?? false }
+    func setup(_ p: Program, _ d: Distro) {
+        guard let s = p.setup, needsSetup(p, d) else { return }
         let intro = "echo '== Pocket Distro: setting up \(p.name). This downloads it and can take a few minutes.'"
         let outro = "echo '== \(p.name) is ready. New tabs have it on their PATH.'"
         Store.shared?.run("\(intro); \(s.command) && \(outro)", in: d)
         notice = String(localized: "\(p.name) is being set up in a new tab.")
     }
 
-    private func done(_ k: String, _ e: Error?, _ p: Program) {
-        let cancelled = tasks[k] == nil || e is CancellationError || (e as? URLError)?.code == .cancelled
+    /// Whether it still counted (not stopped meanwhile).
+    private func done(_ k: String, _ e: Error?, _ p: Program, _ run: UUID) -> Bool {
+        revision += 1
+        guard runs[k] == run else { return false }
+        runs[k] = nil
+        let cancelled = e is CancellationError || (e as? URLError)?.code == .cancelled
         tasks[k] = nil
         progress[k] = nil
         if let e, !cancelled { failure = "\(p.name): \(e.localizedDescription)" }
-        revision += 1
         if e == nil, p.id == "code-server", let store = Store.shared { VSCode.shared.installedNow(store) }
+        return true
     }
 }
 
@@ -543,6 +568,8 @@ struct ProgramsView: View {
     /// The Pro screen, and the program that led there: it is installed once Pro is on.
     private struct Ask: Identifiable { let id = UUID(); var linux: Launcher?; var program: Program?; var name: String? { linux?.name ?? program?.name } }
     @State private var ask: Ask?
+    private struct Removing { let program: Program; let distro: Distro }
+    @State private var removing: Removing?
     @State private var query = ""
     @Environment(\.openURL) private var openURL
 
@@ -597,6 +624,9 @@ struct ProgramsView: View {
         .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(m.failure ?? "") }
+        .confirmationDialog(Text("Remove \(removing?.program.name ?? "")?"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { if let r = removing { m.remove(r.program, from: r.distro) } }
+        } message: { Text("What you installed with npm install -g goes with it: \(removing.map { ProgramInstaller.ownPackages($0.distro.root).joined(separator: ", ") } ?? "")") }
         .background {                                              // (a second alert on the same view would hide the first)
             Color.clear.alert("Could not install", isPresented: Binding(get: { apps.failure != nil }, set: { if !$0 { apps.failure = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -696,6 +726,10 @@ struct ProgramsView: View {
         .swipeActions { if have { Button("Remove", role: .destructive) { remove(l) } } }
     }
 
+    private func remove(_ p: Program, _ d: Distro) {
+        if p.id == "node", !ProgramInstaller.ownPackages(d.root).isEmpty { removing = Removing(program: p, distro: d) } else { m.remove(p, from: d) }
+    }
+
     private func remove(_ l: Launcher) { if let s = Store.shared { l.remove(s) } }
 
     // MARK: the catalog's programs
@@ -741,6 +775,7 @@ struct ProgramsView: View {
             if busy != nil { stop(busy) { m.cancel(p, d) } }
             else if v == nil { Text("Not for \(d.name)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
             else if let have, let v, !have.current(p, v) { small("Update") { m.install(p, into: d) } }
+            else if have != nil, m.needsSetup(p, d) { small("Install") { m.setup(p, d) } }   // (its second step failed or was closed)
             else if have != nil {
                 if let l = Launcher.any(p.id) { small("Open") { openProgram(l) } }
                 else { Label("Installed", systemImage: "checkmark").labelStyle(.iconOnly).foregroundStyle(.green) }   // (a command, for the terminal)
@@ -749,10 +784,10 @@ struct ProgramsView: View {
         .contextMenu {
             if let u = URL(string: p.homepage) { Button("Website", systemImage: "safari") { openURL(u) } }
             if let v, let u = URL(string: v.url) { Button("Download source", systemImage: "link") { openURL(u.deletingLastPathComponent()) } }
-            if have != nil { Button("Remove", systemImage: "trash", role: .destructive) { m.remove(p, from: d) } }
+            if have != nil { Button("Remove", systemImage: "trash", role: .destructive) { remove(p, d) } }
         }
         .swipeActions {
-            if have != nil { Button("Remove", role: .destructive) { m.remove(p, from: d) } }
+            if have != nil { Button("Remove", role: .destructive) { remove(p, d) } }
         }
     }
 }

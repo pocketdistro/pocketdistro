@@ -195,5 +195,6 @@ final class KeepRunning {
             t.setTaskCompleted(success: success)
         }
         task = nil
+        if UIApplication.shared.applicationState != .active { store?.saveAll() }   // (iOS pauses the app now, and may end it)
     }
 }
