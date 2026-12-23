@@ -52,6 +52,66 @@ static void ild(struct aoi_cpu *c, int t, uint64_t a, int bytes, int opc)
     t == 31 ? (void)0 : (void)(c->x[t] = v);
 }
 
+/* ---------- atomics ----------
+ * Each guest process runs on a host thread of its own, and MAP_SHARED pages really are the same
+ * memory: ldxr/stxr, cas and ldadd must be atomic between them (PostgreSQL's and Python's locks
+ * between processes). An aligned address in memory the guest may write: its host pointer. NULL:
+ * plain accesses do it (a fault, an odd address; the one-thread web build and the oracle). */
+static inline uint8_t *shared_at(struct aoi_cpu *c, uint64_t a, int len)
+{
+#if defined(AOI_JIT)
+    (void)c; (void)a; (void)len;                                   /* (the translator keeps its own monitor) */
+    return NULL;
+#else
+    if (c->trace || !c->mem->vm || (a & (uint64_t)(len - 1))) return NULL;
+    return gptr(c, a, len, AOI_PROT_R | AOI_PROT_W);
+#endif
+}
+
+/* *h: *was becomes v (1), or *was gets what is there (0). */
+static inline int cas_host(uint8_t *h, int len, uint64_t *was, uint64_t v)
+{
+#define CAS_(T) { T e = (T)*was; int ok = __atomic_compare_exchange_n((T *)(void *)h, &e, (T)v, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); \
+                  *was = e; return ok; }
+    switch (len) {
+    case 1: CAS_(uint8_t)
+    case 2: CAS_(uint16_t)
+    case 4: CAS_(uint32_t)
+    default: CAS_(uint64_t)
+    }
+#undef CAS_
+}
+
+static int cas_pair(uint8_t *h, int each, uint64_t was[2], uint64_t v1, uint64_t v2)
+{
+    if (each == 4) {
+        uint64_t e = (was[0] & 0xffffffffu) | was[1] << 32;
+        int ok = cas_host(h, 8, &e, (v1 & 0xffffffffu) | v2 << 32);
+        was[0] = e & 0xffffffffu; was[1] = e >> 32;
+        return ok;
+    } else {
+#if defined(__aarch64__)
+        uint64_t o1, o2;
+        uint32_t fail;
+        do {
+            __asm__ volatile("ldaxp %0, %1, [%2]" : "=&r"(o1), "=&r"(o2) : "r"(h) : "memory");
+            if (o1 != was[0] || o2 != was[1]) {
+                __asm__ volatile("clrex" : : : "memory");
+                was[0] = o1; was[1] = o2;
+                return 0;
+            }
+            __asm__ volatile("stlxp %w0, %2, %3, [%1]" : "=&r"(fail) : "r"(h), "r"(v1), "r"(v2) : "memory");
+        } while (fail);
+        return 1;
+#else
+        uint64_t *q = (uint64_t *)(void *)h;                       /* (a test host: not atomic) */
+        if (q[0] != was[0] || q[1] != was[1]) { was[0] = q[0]; was[1] = q[1]; return 0; }
+        q[0] = v1; q[1] = v2;
+        return 1;
+#endif
+    }
+}
+
 /* AArch64 bitmask immediate decode (N:immr:imms) for AND/ORR/EOR/ANDS immediate. */
 static int decode_bitmask(int n, int immr, int imms, int is64, uint64_t *out)
 {
@@ -173,65 +233,6 @@ static void aoi_ophist(uint32_t insn)
         else if (!oph_n[h]) { oph_key[h] = k; oph_n[h] = 1; return; }
 }
 
-/* ---------- atomics ----------
- * Each guest process runs on a host thread of its own, and MAP_SHARED pages really are the same
- * memory: ldxr/stxr, cas and ldadd must be atomic between them (PostgreSQL's and Python's locks
- * between processes). An aligned address in memory the guest may write: its host pointer. NULL:
- * plain accesses do it (a fault, an odd address; the one-thread web build and the oracle). */
-static inline uint8_t *shared_at(struct aoi_cpu *c, uint64_t a, int len)
-{
-#if defined(AOI_JIT)
-    (void)c; (void)a; (void)len;                                   /* (the translator keeps its own monitor) */
-    return NULL;
-#else
-    if (c->trace || !c->mem->vm || (a & (uint64_t)(len - 1))) return NULL;
-    return gptr(c, a, len, AOI_PROT_R | AOI_PROT_W);
-#endif
-}
-
-/* *h: *was becomes v (1), or *was gets what is there (0). */
-static inline int cas_host(uint8_t *h, int len, uint64_t *was, uint64_t v)
-{
-#define CAS_(T) { T e = (T)*was; int ok = __atomic_compare_exchange_n((T *)(void *)h, &e, (T)v, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); \
-                  *was = e; return ok; }
-    switch (len) {
-    case 1: CAS_(uint8_t)
-    case 2: CAS_(uint16_t)
-    case 4: CAS_(uint32_t)
-    default: CAS_(uint64_t)
-    }
-#undef CAS_
-}
-
-static int cas_pair(uint8_t *h, int each, uint64_t was[2], uint64_t v1, uint64_t v2)
-{
-    if (each == 4) {
-        uint64_t e = (was[0] & 0xffffffffu) | was[1] << 32;
-        int ok = cas_host(h, 8, &e, (v1 & 0xffffffffu) | v2 << 32);
-        was[0] = e & 0xffffffffu; was[1] = e >> 32;
-        return ok;
-    } else {
-#if defined(__aarch64__)
-        uint64_t o1, o2;
-        uint32_t fail;
-        do {
-            __asm__ volatile("ldaxp %0, %1, [%2]" : "=&r"(o1), "=&r"(o2) : "r"(h) : "memory");
-            if (o1 != was[0] || o2 != was[1]) {
-                __asm__ volatile("clrex" : : : "memory");
-                was[0] = o1; was[1] = o2;
-                return 0;
-            }
-            __asm__ volatile("stlxp %w0, %2, %3, [%1]" : "=&r"(fail) : "r"(h), "r"(v1), "r"(v2) : "memory");
-        } while (fail);
-        return 1;
-#else
-        uint64_t *q = (uint64_t *)(void *)h;                       /* (a test host: not atomic) */
-        if (q[0] != was[0] || q[1] != was[1]) { was[0] = q[0]; was[1] = q[1]; return 0; }
-        q[0] = v1; q[1] = v2;
-        return 1;
-#endif
-    }
-}
 #endif
 
 /* Decode cache: which branch of the chain below an instruction word takes, so a word

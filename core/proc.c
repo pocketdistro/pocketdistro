@@ -74,6 +74,7 @@ static void zyg_saved(struct aoi_proc *p, const char *snap);   /* (fast start, b
 #define PID(p)      ((p)->pid ? (p)->pid : GUEST_PID)
 #define AOI_ARGS    131072                       /* argv / envp entries an execve takes */
 
+static int64_t now_ns(void);
 static int lx_newpid(void);                     /* Linux mode: processes (see lx_fork) */
 static int lx_take(struct aoi_proc *p);
 static void lx_unregister(struct aoi_proc *p);
