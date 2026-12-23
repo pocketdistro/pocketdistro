@@ -997,6 +997,7 @@ struct Launcher: Identifiable {
     var linuxAppInstalled: Bool {
         guard let prog = xprog, Distro.debian.installed else { return false }
         let root = Distro.debian.root
+        if FileManager.default.fileExists(atPath: LinuxAppStore.partialFile(root, short).path) { return false }   // (its install was cut off)
         let path = prog.hasPrefix("/") ? String(prog.dropFirst()) : "usr/bin/" + prog
         return FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
     }
@@ -1401,6 +1402,7 @@ struct Taskbar: View {
     @State private var restoring = false
     @State private var restoreReady = false
     @State private var backupFailed = false
+    @State private var unsaved: URL?
 
     private func backUp() {
         guard let d = Distro.preferred else { return }
@@ -1409,7 +1411,7 @@ struct Taskbar: View {
         let done = d.root.appendingPathComponent("tmp/" + name)
         runInWindow("echo 'Backing up the home folder…'; cd / && tar czf /tmp/\(name).part --exclude=root/.cache --exclude=root/.npm "
                     + "--exclude=root/.local/share/code-server/extensions --exclude=root/.bun/install/cache --exclude='root/Files/pocketdistro-home-*' root; "
-                    + "if [ $? -le 1 ]; then mv /tmp/\(name).part /tmp/\(name); echo \"Done: $(du -h /tmp/\(name) | cut -f1). Choose where to save it.\"; "   // (1: a file changed while it was read)
+                    + "r=$?; if [ $r = 1 ] && tar --version 2>/dev/null | grep -q GNU; then r=0; fi; if [ $r = 0 ]; then mv /tmp/\(name).part /tmp/\(name); echo \"Done: $(du -h /tmp/\(name) | cut -f1). Choose where to save it.\"; "   // (GNU tar's 1: a file changed while it was read)
                     + "else rm -f /tmp/\(name).part; echo 'The backup failed.'; fi")
         Task { @MainActor in
             for _ in 0..<3600 {
@@ -1419,12 +1421,16 @@ struct Taskbar: View {
         }
     }
 
+    /// Offered again until it is saved, or the person says to delete it.
     private func share(_ url: URL) {
+        guard UIApplication.shared.applicationState == .active else { Pause.after(1) { share(url) }; return }
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
-              var top = scene.keyWindow?.rootViewController else { return }
+              var top = scene.keyWindow?.rootViewController else { unsaved = url; return }
         while let p = top.presentedViewController { top = p }
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        vc.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url) }
+        vc.completionWithItemsHandler = { _, saved, _, e in
+            if saved, e == nil { try? FileManager.default.removeItem(at: url) } else { unsaved = url }
+        }
         vc.popoverPresentationController?.sourceView = top.view
         vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
         top.present(vc, animated: true)
@@ -1477,11 +1483,16 @@ struct Taskbar: View {
                 .fileImporter(isPresented: $restoring, allowedContentTypes: [.gzip, .data]) { picked($0) }
                 .alert("Restore the Home Folder?", isPresented: $restoreReady) {
                     Button("Restore", role: .destructive) {
-                        runInWindow("cd / && tar xzf /tmp/pocketdistro-restore.tar.gz && rm -f /tmp/pocketdistro-restore.tar.gz && echo 'The home folder is restored.'")
+                        runInWindow("cd / && f=/tmp/pocketdistro-restore.tar.gz; echo 'Checking the backup…'; if ! tar tzf $f > /dev/null 2>&1; then echo 'This backup is damaged or incomplete. Nothing was changed.'; "
+                                    + "elif tar xzf $f root; then echo 'The home folder is restored.'; else echo 'Not everything could be restored.'; fi; rm -f $f")
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: { Text("Files from the backup replace the ones with the same name in /root. Other files stay.") }
-                .alert("The backup could not be read.", isPresented: $backupFailed) { Button("OK", role: .cancel) {} }
+                .alert("The backup is not saved yet", isPresented: Binding(get: { unsaved != nil }, set: { if !$0 { unsaved = nil } })) {
+                    Button("Save…") { if let u = unsaved { Pause.after(0.4) { share(u) } } }
+                    Button("Delete the Backup", role: .destructive) { if let u = unsaved { try? FileManager.default.removeItem(at: u) } }
+                }
+                .alert("The backup could not be read. Choose a file named pocketdistro-home-….tar.gz.", isPresented: $backupFailed) { Button("OK", role: .cancel) {} }
                 .alert("Add Server", isPresented: $addingServer) {
                     TextField("user@host or user@host:port", text: $serverAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Add") { ssh.add(serverAddress); serverAddress = "" }

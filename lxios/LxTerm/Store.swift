@@ -105,6 +105,7 @@ final class Store: ObservableObject {
             lx_engine_init(rootDir.path)
             lx_engine_bind_files(SharedFiles.shared.root.path)
             for d in Distro.installed {
+                d.finishRepair()
                 Distro.installServiceTools(d.root)                 // (new in this version of LxTerm, or changed)
                 Distro.forgetServices(d.root)
                 lx_engine_prepare_root(d.root.path)                // (resolv.conf: this network's DNS servers)

@@ -14,7 +14,7 @@ struct LxTermApp: App {
                 .onAppear { Diagnostics.shared.start(); store.boot() }
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
-                    if p == .active { KeepRunning.shared.back() }
+                    if p == .active { KeepRunning.shared.back(); LinkedFolders.shared.lookAgain() }
                     if p == .background { store.saveAll(); Diagnostics.note("to background, footprint \(Diagnostics.footprintMB()) MB") }
                     if p == .active { Diagnostics.note("active") }
                 }

@@ -29,7 +29,7 @@ enum LinuxPath {
             if done == ["root", "Files"] {
                 return todo.reversed().reduce(SharedFiles.shared.root) { $0.appendingPathComponent($1) }
             }
-            if done.count == 2, done[0] == "mnt", let u = LinkedFolders.url(c) {   // (a folder linked from outside)
+            if done.count == 2, done[0] == "mnt", let u = LinkedFolders.place(c) {   // (a folder linked from outside)
                 return todo.reversed().reduce(u) { $0.appendingPathComponent($1) }
             }
             guard followLast || !todo.isEmpty, hops < 40 else { continue }
@@ -87,7 +87,7 @@ struct FilesWindow: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu { actions(it) }
-                .swipeActions { Button("Delete", role: .destructive) { deleting = it } }
+                .swipeActions { if !top(it) { Button("Delete", role: .destructive) { deleting = it } } }
             }
             .listStyle(.plain)
             .overlay { if items.isEmpty { Text("Nothing here").font(.footnote).foregroundStyle(.secondary) } }
@@ -109,7 +109,7 @@ struct FilesWindow: View {
             Button("Cancel", role: .cancel) {}
         }
         .alert(Text("Delete \(deleting?.name ?? "")?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Delete", role: .destructive) { if let it = deleting { attempt { try FileManager.default.removeItem(at: LinuxPath.host(full(it.name), followLast: false)) } } }
+            Button("Delete", role: .destructive) { if let it = deleting, !top(it) { attempt { try FileManager.default.removeItem(at: LinuxPath.host(full(it.name), followLast: false)) } } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("It is deleted for good.") }
         .alert(Text(verbatim: problem ?? ""), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK", role: .cancel) {} }
@@ -154,11 +154,14 @@ struct FilesWindow: View {
 
     @ViewBuilder private func actions(_ it: Item) -> some View {
         if !it.dir { Button { desk.open(.editor(full(it.name))) } label: { Label("Open as Text", systemImage: "doc.text") } }
-        Button { name = it.name; naming = .rename(it) } label: { Label("Rename", systemImage: "pencil") }
+        if !top(it) { Button { name = it.name; naming = .rename(it) } label: { Label("Rename", systemImage: "pencil") } }
         if !it.dir { ShareLink(item: LinuxPath.host(full(it.name))) { Label("Share", systemImage: "square.and.arrow.up") } }
         Button { UIPasteboard.general.string = (path == "/" ? "" : path) + "/" + it.name } label: { Label("Copy the Path", systemImage: "doc.on.doc") }
-        Button(role: .destructive) { deleting = it } label: { Label("Delete", systemImage: "trash") }
+        if !top(it) { Button(role: .destructive) { deleting = it } label: { Label("Delete", systemImage: "trash") } }
     }
+
+    /// A linked folder, or the one shared with the Files app: these stay (Settings › Linked Folders unlinks).
+    private func top(_ it: Item) -> Bool { LinkedFolders.isTop(LinuxPath.host(full(it.name), followLast: false)) }
 
     private func type(_ n: String) -> UTType? { UTType(filenameExtension: (n as NSString).pathExtension) }
 
@@ -193,8 +196,8 @@ struct FilesWindow: View {
     }
 
     private func writable() -> Bool {
-        guard LinkedFolders.isReadOnly(path) else { return true }
-        problem = String(localized: "\(path) is linked read only.")
+        guard LinkedFolders.isReadOnly(LinuxPath.host(place)) else { return true }
+        problem = String(localized: "\(path) is linked read only. Change it in Settings › Linked Folders.")
         return false
     }
 
@@ -214,7 +217,9 @@ struct FilesWindow: View {
             switch what {
             case .folder: try fm.createDirectory(at: to, withIntermediateDirectories: false)
             case .file: try Data().write(to: to); desk.open(.editor(full(n)))
-            case .rename(let it): try fm.moveItem(at: LinuxPath.host(full(it.name), followLast: false), to: to)
+            case .rename(let it):
+                guard !top(it) else { return }
+                try fm.moveItem(at: LinuxPath.host(full(it.name), followLast: false), to: to)
             }
         }
     }
@@ -273,7 +278,7 @@ struct FilesWindow: View {
     @discardableResult func save() -> Bool {
         guard readable else { return false }
         let path = LinuxPath.split(place).path
-        if LinkedFolders.isReadOnly(path) { problem = String(localized: "\(path) is linked read only."); return false }
+        if LinkedFolders.isReadOnly(url) { problem = String(localized: "\(path) is linked read only. Change it in Settings › Linked Folders."); return false }
         do { try Data(text.utf8).write(to: url); saved = text; stamp = modified; problem = nil; changedOutside = false; return true }
         catch { problem = error.localizedDescription; return false }
     }

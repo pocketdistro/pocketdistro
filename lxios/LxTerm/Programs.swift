@@ -225,9 +225,8 @@ enum ProgramInstaller {
         guard let url = URL(string: v.url) else { throw Failure.http(0) }
         try needSpace(v.size * 5)
         let tmp = try await Downloader.shared.get(url, size: v.size) { progress(0.75 * $0) }
-        let app = await UIApplication.shared                       // (unpacking: a little time in the background)
-        let bg = await app.beginBackgroundTask(withName: "program", expirationHandler: nil)
-        defer { Task { @MainActor in app.endBackgroundTask(bg) } }
+        let bg = await BackgroundTime("program")                    // (unpacking: a little time in the background)
+        defer { Task { @MainActor in bg.end() } }
         let file = work.appendingPathComponent("download")
         try fm.moveItem(at: tmp, to: file)
         guard try Distro.sha256(file) == "sha256:" + v.sha256 else { throw Failure.checksum }
@@ -243,6 +242,7 @@ enum ProgramInstaller {
         progress(0.98)
 
         let root = d.root
+        let kept = p.id == "node" ? npmPackages(root, work) : nil
         try? remove(p, from: d)                                    // (an update replaces the old files)
         let bin = root.appendingPathComponent("usr/local/bin", isDirectory: true)
         try fm.createDirectory(at: bin, withIntermediateDirectories: true)
@@ -254,6 +254,7 @@ enum ProgramInstaller {
             try? fm.removeItem(at: dest)
             try fm.moveItem(at: v.treeTop.isEmpty ? x : x.appendingPathComponent(v.treeTop), to: dest)
             files.append("/opt/pocketdistro/\(p.id)")
+            if let kept { putBack(kept, dest) }
             for (cmd, rel) in v.bins.sorted(by: { $0.key < $1.key }) {
                 let inside = v.treeTop.isEmpty ? rel : String(rel.dropFirst(v.treeTop.count + 1))
                 guard fm.fileExists(atPath: dest.appendingPathComponent(inside).path) else { continue }
@@ -298,6 +299,31 @@ enum ProgramInstaller {
         try fm.createDirectory(at: rec.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(InstalledProgram(version: v.version, files: files, wrapped: p.env?.isEmpty == false ? true : nil, rev: p.rev)).write(to: rec)
         progress(1)
+    }
+
+    /// What the person installed with `npm install -g` is inside Node.js's own folder: out of it
+    /// before an update, and into the new one (npm and corepack come with Node.js).
+    private static func npmPackages(_ root: URL, _ work: URL) -> URL? {
+        let fm = FileManager.default, old = root.appendingPathComponent("opt/pocketdistro/node"), keep = work.appendingPathComponent("npm-kept")
+        let mods = old.appendingPathComponent("lib/node_modules"), bin = old.appendingPathComponent("bin")
+        let own = ((try? fm.contentsOfDirectory(atPath: mods.path)) ?? []).filter { !["npm", "corepack"].contains($0) && !$0.hasPrefix(".") }
+        guard !own.isEmpty else { return nil }
+        for d in ["lib", "bin"] { try? fm.createDirectory(at: keep.appendingPathComponent(d), withIntermediateDirectories: true) }
+        for n in own { try? fm.moveItem(at: mods.appendingPathComponent(n), to: keep.appendingPathComponent("lib/" + n)) }
+        for n in (try? fm.contentsOfDirectory(atPath: bin.path)) ?? [] {
+            guard let to = try? fm.destinationOfSymbolicLink(atPath: bin.path + "/" + n), own.contains(where: { to.hasPrefix("../lib/node_modules/\($0)/") }) else { continue }
+            try? fm.moveItem(at: bin.appendingPathComponent(n), to: keep.appendingPathComponent("bin/" + n))
+        }
+        return keep
+    }
+
+    private static func putBack(_ kept: URL, _ node: URL) {
+        let fm = FileManager.default
+        for (from, to) in [("lib", "lib/node_modules"), ("bin", "bin")] {
+            for n in (try? fm.contentsOfDirectory(atPath: kept.appendingPathComponent(from).path)) ?? [] {
+                try? fm.moveItem(at: kept.appendingPathComponent(from + "/" + n), to: node.appendingPathComponent(to + "/" + n))
+            }
+        }
     }
 
     /// Takes away what install put there (only under /usr/local/bin and /opt/pocketdistro).

@@ -129,8 +129,8 @@ extension Session {
     func dropped(_ providers: [NSItemProvider], done: (() -> Void)? = nil) {
         guard !exited else { done?(); return }
         let (path, host) = dropFolder()
-        if LinkedFolders.isReadOnly(path), providers.contains(where: { FileDrop.fileType($0) != nil }) {
-            notice(String(localized: "\(path) is linked read only.")); done?(); return
+        if LinkedFolders.isReadOnly(host), providers.contains(where: { FileDrop.fileType($0) != nil }) {
+            notice(String(localized: "\(path) is linked read only. Change it in Settings › Linked Folders.")); done?(); return
         }
         FileDrop.take(providers, into: host) { [weak self] r in
             defer { done?() }
