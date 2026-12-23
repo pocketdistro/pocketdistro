@@ -55,9 +55,12 @@ struct Distro: Identifiable, Hashable {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let t = dir.appendingPathComponent(trash + UUID().uuidString, isDirectory: true)
         do { try fm.moveItem(at: u, to: t) } catch { try? fm.removeItem(at: u); return }
-        DispatchQueue.global(qos: .utility).async { try? fm.removeItem(at: t) }
+        bin.async { try? fm.removeItem(at: t) }
     }
     private static let trash = ".trash-"
+    private static let bin = DispatchQueue(label: "pocketdistro.bin", qos: .utility)
+    /// Waits until what was deleted has given its room back (not on the main thread).
+    static func binEmptied() { bin.sync(flags: []) {} }
 
     /// The copy that was replaced: "old" while its /root and /home are still to be moved over
     /// (Repair), "gone" when it only has to be deleted.
@@ -80,7 +83,7 @@ struct Distro: Identifiable, Hashable {
     static func finishRepairs() {
         for d in all { d.finishRepair() }
         let left = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(trash) }
-        if !left.isEmpty { DispatchQueue.global(qos: .utility).async { for n in left { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) } } }
+        if !left.isEmpty { bin.async { for n in left { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) } } }
     }
 
     /// Where a new copy is put together before it replaces `root` (a half-done download never
@@ -617,7 +620,7 @@ final class DistroManager: ObservableObject {
     private func finished(_ d: Distro, _ e: Error?, _ run: UUID) {
         guard runs[d.id] == run else {                             // (stopped; it may have been complete already)
             refresh()
-            if e == nil { Store.shared?.distributionsChanged() }
+            if runs[d.id] == nil { Store.shared?.distributionsChanged() }   // (a stopped Repair too: its tabs were closed)
             return
         }
         let cancelled = e is CancellationError || (e as? URLError)?.code == .cancelled

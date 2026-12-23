@@ -7,9 +7,18 @@ on:
     branches: [main]
     paths-ignore: ['**.md', 'docs/**', 'store/**', 'scripts/icon.py', '.github/workflows/ci.yml', '.gitignore', '.github/workflows/programs-test.yml', 'tools/test-programs.py', '.github/workflows/desktop-preview.yml']
   workflow_dispatch:
+    inputs:
+      without_tables:
+        description: 'Upload even if a group of speed-up tables is missing'
+        type: boolean
+        default: false
+      tables_only:
+        description: 'Only make (and cache) the speed-up tables, upload nothing'
+        type: boolean
+        default: false
 
 concurrency:
-  group: testflight
+  group: testflight${{ inputs.tables_only && '-tables' || '' }}
   cancel-in-progress: false
 
 env:
@@ -80,12 +89,13 @@ jobs:
         id: cache
         with:
           path: aot-debian
-          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/debug-symbols.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bc > /dev/null
           mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
           sudo sh tools/aot-build-debian.sh "$RUNNER_TEMP/deb" aot-debian
+      - run: python3 tools/check-tables.py --list aot-debian rootfs-debian.tar.gz
       - uses: actions/upload-artifact@v4
         with: { name: aot-debian, path: aot-debian, retention-days: 7 }
 
@@ -126,7 +136,7 @@ jobs:
         id: cache
         with:
           path: aot-linuxapps
-          key: aot-linuxapps-${{ hashFiles('lxios/LxTerm/linuxapps.json', 'rootfs-debian.tar.gz', 'tools/aot-build-linuxapps.sh', 'tools/aot-train-linuxapps.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+          key: aot-linuxapps-${{ hashFiles('lxios/LxTerm/linuxapps.json', 'rootfs-debian.tar.gz', 'tools/aot-build-linuxapps.sh', 'tools/debug-symbols.py', 'tools/aot-train-linuxapps.py', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p la
@@ -142,6 +152,7 @@ jobs:
           PY
           mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
           sudo sh tools/aot-build-linuxapps.sh "$RUNNER_TEMP/deb" la aot-linuxapps
+          python3 tools/check-tables.py --list aot-linuxapps la/*.tar.gz rootfs-debian.tar.gz
       - uses: actions/upload-artifact@v4
         with: { name: aot-linuxapps, path: aot-linuxapps, retention-days: 7 }
 
@@ -158,6 +169,7 @@ jobs:
         with: { name: aot-arch, path: aot-arch, retention-days: 7 }
 
   prepare:
+    if: ${{ !inputs.tables_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -212,6 +224,14 @@ jobs:
       - name: AOT tables together (AlmaLinux's, Debian's, Arch's and Programs')
         run: |
           mkdir -p aot aot-programs
+          # (each group's job may fail; a build without them is slow, and nothing else would say so)
+          n() { ls $1 2>/dev/null | grep -vc aot_table || true; }   # (no match is exit 1: the step would end here without a word)
+          short=""
+          for g in "AlmaLinux:aot/aot_*.c:5" "Debian:aot-debian/aot_*.c:8" "Arch:aot-arch/aot_*.c:3" "Claude Code:aot-programs/aot_*claude*.c:1" "VS Code:aot-programs/aot_*code*.c:1" "windowed programs:aot-linuxapps/aot_*.c:15"; do
+            c=$(n "$(echo "$g" | cut -d: -f2)"); echo "- ${g%%:*}: $c tables" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$c" -ge "${g##*:}" ] || short="$short ${g%%:*},"
+          done
+          if [ -n "$short" ] && [ "${{ inputs.without_tables }}" != true ]; then echo "::error::too few tables:$short run the job again, or dispatch with without_tables"; exit 1; fi
           cp aot-linuxapps/aot_*.c aot-programs/ 2>/dev/null || true   # (the Linux apps' libraries: -Os, as Programs')
           cp aot-debian/aot_*.c aot/ 2>/dev/null || true
           cp aot-arch/aot_*.c aot/ 2>/dev/null || true

@@ -13,7 +13,7 @@ let M = null, ttySeq = 0, handles = null;
 // tar entries from a stream of chunks, written into the file system as they come
 async function untarStream(FS, reader, root) {
     const dec = new TextDecoder();
-    let buf = new Uint8Array(0), longName = null, longLink = null, files = 0, whole = false;
+    let buf = new Uint8Array(0), longName = null, longLink = null, files = 0, whole = false, begun = false;
     const links = [];
     const need = async n => {                                      /* at least n bytes in buf, or false at the end */
         while (buf.length < n) {
@@ -29,6 +29,7 @@ async function untarStream(FS, reader, root) {
     for (;;) {
         if (!(await need(512))) break;
         const h = buf.subarray(0, 512);
+        begun = true;
         if (h[0] === 0 && h[1] === 0) { whole = true; break; }
         let name = str(h, 0, 100);
         const prefix = str(h, 345, 155);
@@ -71,6 +72,7 @@ async function untarStream(FS, reader, root) {
         } catch (e) {}
     }
     for (const [from, to] of links) { try { FS.writeFile(to, FS.readFile(from)); FS.chmod(to, FS.stat(from).mode); } catch (e) {} }
+    if (!begun) return 0;                                          /* nothing there: the next source */
     if (!whole) throw new Error('the copy ended early (is there enough free space?)');   /* (never kept as the system) */
     return files;
 }
