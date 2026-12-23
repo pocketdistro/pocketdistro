@@ -152,7 +152,7 @@ struct SettingsView: View {
                 }
                 Section("Colours") {
                     Picker("Theme", selection: $theme) {
-                        Text("Automatic (light or dark, as the iPhone)").tag("auto")
+                        Text("Automatic (light or dark, as the device)").tag("auto")
                         ForEach(Theme.all) { t in Text(t.name).tag(t.id) }
                     }
                     .pickerStyle(.inline)
@@ -206,7 +206,7 @@ struct SettingsView: View {
                     Text("Erases everything installed or changed in the chosen distribution and puts a fresh copy in its place: Debian from the app, the others downloaded again. Use it if a system no longer starts.")
                 }
                 Section("About") {
-                    Text("Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this iPhone in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.")
+                    Text("Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this device in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.")
                         .font(.footnote)
                     Link(destination: URL(string: "https://apps.apple.com/developer/id6820301575")!) {
                         Label("Enjoying Pocket Distro? See my other apps", systemImage: "app.badge.checkmark")
@@ -245,7 +245,7 @@ struct SettingsView: View {
                     }
                 }
             } message: {
-                Text("Installed packages, your files in it (not those in /root/Files) and its open tabs are deleted.")
+                Text("Repair keeps your files in /root and /home. Erase deletes them, the installed packages and its open tabs; only /root/Files stays.")
             }
         }
     }

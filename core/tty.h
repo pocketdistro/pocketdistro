@@ -18,7 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define AOI_TTYS 32
+#define AOI_TTYS 64
 
 struct aoi_tty;
 extern struct aoi_tty *aoi_console;
@@ -28,6 +28,8 @@ extern struct aoi_tty *aoi_console;
 struct aoi_tty *aoi_tty_new(void (*out)(void *ctx, const char *s, size_t n), void *ctx, int cols, int rows);
 /* A terminal whose master is a guest fd (/dev/ptmx), or NULL if all are in use. */
 struct aoi_tty *aoi_tty_new_pty(void);
+/* Its session is over: its place may go to a new terminal once no program has it open. */
+void aoi_tty_retire(struct aoi_tty *t);
 /* Keys typed by the user, or what a guest writes to the master side. Any host thread. */
 void aoi_tty_input(struct aoi_tty *t, const char *s, size_t n);
 /* A new window size: TIOCGWINSZ answers it, the foreground group gets SIGWINCH. */
@@ -55,6 +57,7 @@ void aoi_tty_set(struct aoi_tty *t, const uint8_t *tio, size_t n, int flush);
 void aoi_tty_winsize(struct aoi_tty *t, uint16_t ws[4]);
 void aoi_tty_set_winsize(struct aoi_tty *t, const uint16_t ws[4]);
 size_t aoi_tty_pending(struct aoi_tty *t);
+size_t aoi_tty_room(struct aoi_tty *t);             /* bytes aoi_tty_input takes now without losing any */
 void aoi_tty_flush(struct aoi_tty *t);
 /* The foreground process group (TIOCGPGRP/TIOCSPGRP; ISIG signals go to it). */
 int aoi_tty_fg(struct aoi_tty *t);

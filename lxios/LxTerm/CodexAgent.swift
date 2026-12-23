@@ -124,13 +124,15 @@ import UserNotifications
         let log = distro.flatMap { try? String(contentsOf: $0.root.appendingPathComponent("tmp/pocket-codex.log"), encoding: .utf8) } ?? ""
         let last = Headless.plain(log).split(separator: "\n").suffix(4).joined(separator: "\n")
         reset()
+        lost = threadID != nil
         phase = .stopped(last)
     }
 
     private func hello() {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1"
-        ask("initialize", ["clientInfo": ["name": "pocket_distro", "title": "Pocket Distro", "version": v]]) { [weak self] r, _ in
-            guard let self, r != nil else { return }
+        ask("initialize", ["clientInfo": ["name": "pocket_distro", "title": "Pocket Distro", "version": v]]) { [weak self] r, e in
+            guard let self else { return }
+            guard r != nil else { if let e, !e.isEmpty { self.phase = .stopped(e) }; return }
             self.pipe?.send(["method": "initialized"])
             self.readAccount()
         }
@@ -144,6 +146,12 @@ import UserNotifications
             self.account = a?["email"] as? String ?? ((a?["type"] as? String) == "apiKey" ? "API key" : "")
             if a == nil, r["requiresOpenaiAuth"] as? Bool ?? true { self.phase = .signIn; return }
             self.code = nil
+            if self.lost, let id = self.threadID {                 // (a Codex started again does not know the open chat until it is told)
+                self.lost = false
+                self.ask("thread/resume", self.rules.merging(["threadId": id]) { $1 }) { [weak self] r, _ in
+                    if let self, r == nil, self.threadID == id { self.threadID = nil }   // (then the next message begins a new one)
+                }
+            }
             self.phase = .ready
             self.readModels()
             self.readChats()
@@ -213,7 +221,10 @@ import UserNotifications
 
     // MARK: chats
 
+    private var lost = false                                       // the open chat is one of a Codex that ended
+    private var era = 0                                            // raised by newChat: what was asked for the chat before is late
     func newChat(in dir: String? = nil) {
+        era += 1; lost = false
         if busy { interrupt() }
         if let old = threadID { ask("thread/unsubscribe", ["threadId": old]) { _, _ in } }
         held = []; stopSoon = false
@@ -269,8 +280,13 @@ import UserNotifications
         var p = rules
         p["cwd"] = folder
         if !model.isEmpty { p["model"] = model }
+        let mine = era
         ask("thread/start", p) { [weak self] r, e in
             guard let self else { return }
+            guard self.era == mine else {                          // (another chat was opened meanwhile: its message is not sent into that one)
+                if let id = (r?["thread"] as? [String: Any])?["id"] as? String { self.ask("thread/unsubscribe", ["threadId": id]) { _, _ in } }
+                return
+            }
             guard let id = (r?["thread"] as? [String: Any])?["id"] as? String else { self.busy = false; self.fail(e ?? ""); return }
             self.threadID = id
             self.turn(id, input)
@@ -439,10 +455,11 @@ import UserNotifications
         } else { items.append(it) }
     }
 
-    /// "/bin/bash -lc 'ls -l'" as "ls -l".
-    private static func plainCommand(_ d: [String: Any]) -> String {
+    /// "/bin/bash -lc 'ls -l'" as "ls -l". For the chat, Codex's own short form (commandActions);
+    /// for a permission the command itself: the short form leaves out parts ("| tee FILE").
+    private static func plainCommand(_ d: [String: Any], exact: Bool = false) -> String {
         let whole = d["command"] as? String ?? ""
-        let acts = (d["commandActions"] as? [[String: Any]] ?? []).compactMap { $0["command"] as? String }
+        let acts = exact ? [] : (d["commandActions"] as? [[String: Any]] ?? []).compactMap { $0["command"] as? String }
         if acts.count == 1, !acts[0].isEmpty { return acts[0] }
         for shell in ["/bin/bash -lc ", "/usr/bin/bash -lc ", "bash -lc ", "/bin/sh -c "] where whole.hasPrefix(shell) {
             var s = String(whole.dropFirst(shell.count))
@@ -459,7 +476,7 @@ import UserNotifications
         case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
             let offered = p["availableDecisions"] as? [Any]
             let names = offered?.compactMap { $0 as? String }
-            let command = method.hasPrefix("item/command") ? CodexAgent.plainCommand(p) : nil
+            let command = method.hasPrefix("item/command") ? CodexAgent.plainCommand(p, exact: true) : nil
             if let command, CodexAgent.onlyLooks(command) { pipe?.send(["id": raw, "result": ["decision": "accept"]]); return }
             let rule = offered?.compactMap { (($0 as? [String: Any])?["acceptWithExecpolicyAmendment"] as? [String: Any])?["execpolicy_amendment"] as? [String] }.first ?? []
             approvals.append(Approval(id: key, raw: raw, command: command, reason: p["reason"] as? String ?? "", itemID: p["itemId"] as? String ?? "",

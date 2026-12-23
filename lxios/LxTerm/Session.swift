@@ -149,8 +149,31 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if ctrlArmed, b.count == 1 { b = [Session.ctrl(b[0])]; ctrlArmed = false; keyBar?.updateCtrl() }
         if webRunning { WebEngine.shared.input(self, b); return }
         guard let handle else { return }
-        b.withUnsafeBufferPointer { p in
-            p.baseAddress?.withMemoryRebound(to: CChar.self, capacity: p.count) { lx_session_input(handle, $0, p.count) }
+        feed(handle, b[...])
+    }
+
+    /// Keys and pastes to the terminal, which holds 64 KB not read yet and drops the rest: a long
+    /// paste goes in pieces, as it is read. Ctrl-C drops what has not gone in yet.
+    private var unsent: [UInt8] = []
+    private func feed(_ h: OpaquePointer, _ data: ArraySlice<UInt8>) {
+        if data.count == 1, data.first == 3 { unsent = [] }
+        if unsent.isEmpty, data.count <= 16_384 { Session.input(h, data); return }
+        let going = !unsent.isEmpty
+        unsent += data
+        if !going { pump(h) }
+    }
+    private func pump(_ h: OpaquePointer) {
+        guard handle == h, !exited else { unsent = []; return }
+        let room = 32_768 - Int(lx_session_pending(h))
+        if room > 0 {
+            Session.input(h, unsent.prefix(room))
+            unsent.removeFirst(min(room, unsent.count))
+        }
+        if !unsent.isEmpty { Pause.after(0.02) { [weak self] in self?.pump(h) } }
+    }
+    private static func input(_ h: OpaquePointer, _ data: ArraySlice<UInt8>) {
+        data.withUnsafeBufferPointer { b in
+            b.baseAddress?.withMemoryRebound(to: CChar.self, capacity: b.count) { lx_session_input(h, $0, b.count) }
         }
     }
 
@@ -246,7 +269,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         }, { ctx in
             guard let ctx else { return }
             Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { me in DispatchQueue.main.async { me.shellEnded() } }
-        }, ctx, &res)
+        }, ctx, service != nil ? 1 : 0, &res)
         if service != nil { lx_session_whole(handle) }
         resumed = res != 0
         if handle == nil {                                         // (no blank tab: say why)
@@ -366,6 +389,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     }
 
     func shellEnded() {
+        if service != nil, let handle { lx_session_close(handle) }   // (what the program left running goes too)
         handle = nil
         webID = nil
         exited = true
@@ -433,17 +457,28 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             if body.hasPrefix("9;"), !body.hasPrefix("9;4;") { notify(nil, String(body.dropFirst(2))) }   // (9;4: progress, not a note)
             else if body == "777;pbpaste" {                                       // pbpaste: the clipboard as one line of base64
                 DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    guard self.askedHere() else { if self.webRunning { self.sendKeys([13]) }; return }
                     let text = UIPasteboard.general.string ?? ""
-                    self?.sendKeys(Array((Data(text.utf8).base64EncodedString() + "\r").utf8))
+                    self.sendKeys(Array((Data(text.utf8).base64EncodedString() + "\r").utf8))
                 }
             }
-            else if body.hasPrefix("777;open;") { let link = String(body.dropFirst(9)); DispatchQueue.main.async { Session.openLink(link) } }   // xdg-open
+            else if body.hasPrefix("777;open;") { let link = String(body.dropFirst(9)); DispatchQueue.main.async { [weak self] in if self?.webRunning == true || self?.askedHere() == true { Session.openLink(link) } } }   // xdg-open
             else if body.hasPrefix("777;notify;") {
                 let f = body.dropFirst(11).split(separator: ";", maxSplits: 1).map(String.init)
                 notify(f.first, f.count > 1 ? f[1] : "")
             }
             i = end + 1
         }
+    }
+
+    /// Whether pbpaste or xdg-open of this distribution asked, not a text that only looks like it (a
+    /// file shown with cat, a server reached with ssh): those two leave a mark first, used up here.
+    private func askedHere() -> Bool {
+        let f = distro.root.appendingPathComponent("tmp/.lxterm-asks")
+        guard let d = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date else { return false }
+        try? FileManager.default.removeItem(at: f)
+        return abs(d.timeIntervalSinceNow) < 20
     }
 
     /// (from the engine's thread: the tab's title is read on the main one)
@@ -489,9 +524,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if !isPaste, ctrlArmed, data.count == 1 { sendKeys([data[data.startIndex]]); return }
         if webRunning { WebEngine.shared.input(self, Array(data)); return }
         guard let handle else { return }
-        data.withUnsafeBufferPointer { b in
-            b.baseAddress?.withMemoryRebound(to: CChar.self, capacity: b.count) { lx_session_input(handle, $0, b.count) }
-        }
+        feed(handle, data)
     }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {

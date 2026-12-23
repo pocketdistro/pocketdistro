@@ -173,7 +173,7 @@ struct CodexChat: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "folder")
-                    Text(verbatim: (agent.folder as NSString).lastPathComponent == "root" ? String(localized: "Home") : (agent.folder as NSString).lastPathComponent).lineLimit(1)
+                    Text(verbatim: (agent.folder as NSString).lastPathComponent == "root" ? String(localized: "Home Folder") : (agent.folder as NSString).lastPathComponent).lineLimit(1)
                     Image(systemName: "chevron.down").font(.caption2)
                 }
                 .font(.footnote.weight(.medium)).foregroundStyle(.primary)
@@ -192,7 +192,7 @@ struct CodexChat: View {
                     let efforts = agent.models.first { $0.id == agent.model }?.efforts ?? agent.models.first?.efforts ?? []
                     Picker("Thinking", selection: $agent.effort) {
                         Text("Default").tag("")
-                        ForEach(efforts, id: \.self) { Text(verbatim: $0.capitalized).tag($0) }
+                        ForEach(efforts, id: \.self) { Text(verbatim: effortName($0)).tag($0) }
                     }
                     .pickerStyle(.menu)
                 }
@@ -647,5 +647,17 @@ private struct ChatsList: View {
             .navigationTitle("Earlier chats").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+/// Codex's thinking levels, in the person's language (one it adds later: its own word).
+private func effortName(_ e: String) -> String {
+    switch e {
+    case "minimal": return String(localized: "Minimal")
+    case "low": return String(localized: "Low")
+    case "medium": return String(localized: "Medium")
+    case "high": return String(localized: "High")
+    case "xhigh": return String(localized: "Very high")
+    default: return e.capitalized
     }
 }

@@ -24,7 +24,11 @@ final class LinkedFolders: ObservableObject {
 
     private init() {
         folders = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([Folder].self, from: $0) } ?? []
+        names = Set(folders.map(\.name))
     }
+
+    private var names = Set<String>()                              // every linked one, there or not (under the lock)
+    private func folders(have n: String) -> Bool { lock.lock(); defer { lock.unlock() }; return names.contains(n) }
 
     private func store() { UserDefaults.standard.set(try? JSONEncoder().encode(folders), forKey: Self.key) }
 
@@ -33,6 +37,7 @@ final class LinkedFolders: ObservableObject {
     func mountAll() {
         let list = folders
         guard !list.isEmpty else { return }
+        for f in list { away(f.name) }                             // (until it is there: never an ordinary folder in the distribution)
         let done = DispatchSemaphore(value: 0)
         work.async {
             for f in list { self.mount(f) }
@@ -41,8 +46,29 @@ final class LinkedFolders: ObservableObject {
         _ = done.wait(timeout: .now() + 1.5)
     }
 
+    /// Back in the app: a folder moved or deleted meanwhile, or one that is there again.
+    func lookAgain() {
+        let list = folders
+        guard !list.isEmpty else { return }
+        work.async { for f in list { self.mount(f) } }
+    }
+
+    /// What /mnt/NAME is while its folder cannot be reached: nothing. (Without this, what a program
+    /// wrote there went into the distribution, out of sight once the folder was linked again.)
+    private static func nowhere(_ name: String) -> URL { Store.support.appendingPathComponent("not-linked/" + name) }
+    private func away(_ name: String) {
+        _ = lx_engine_link("/mnt/" + name, Self.nowhere(name).path, 1)
+        lock.lock(); open[name] = nil; lock.unlock()
+    }
+
+    private static func reachable(_ u: URL) -> Bool {              // (a bookmark follows a deleted folder into Recently Deleted)
+        !u.path.contains("/.Trash") && (try? FileManager.default.contentsOfDirectory(atPath: u.path)) != nil
+    }
+
     private func mount(_ f: Folder) {
-        lock.lock(); let known = open[f.name]?.url; lock.unlock()
+        guard folders(have: f.name) else { return }
+        lock.lock(); var known = open[f.name]?.url; lock.unlock()
+        if let u = known, !Self.reachable(u) { away(f.name); u.stopAccessingSecurityScopedResource(); known = nil }
         var url = known, fresh: Data?
         if url == nil {
             var stale = false
@@ -52,10 +78,10 @@ final class LinkedFolders: ObservableObject {
                 if stale { fresh = try? u.bookmarkData() }
             }
         }
-        let there = url.map { (try? FileManager.default.contentsOfDirectory(atPath: $0.path)) != nil } ?? false
+        let there = url.map(Self.reachable) ?? false
         if let url, there, lx_engine_link(f.path, url.path, f.readOnly ? 1 : 0) == 0 {
             lock.lock(); open[f.name] = (url, f.readOnly); lock.unlock()
-        } else if known == nil { url?.stopAccessingSecurityScopedResource() }
+        } else if known == nil { url?.stopAccessingSecurityScopedResource(); away(f.name) }
         DispatchQueue.main.async {
             if there { self.missing.remove(f.name) } else { self.missing.insert(f.name) }
             if let fresh, let i = self.folders.firstIndex(where: { $0.name == f.name }) { self.folders[i].bookmark = fresh; self.store() }
@@ -70,12 +96,21 @@ final class LinkedFolders: ObservableObject {
         let shown = (try? url.resourceValues(forKeys: [.localizedNameKey]))?.localizedName ?? url.lastPathComponent
         var base = shown.components(separatedBy: CharacterSet(charactersIn: "/\0").union(.newlines)).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         if base.isEmpty || base == "." || base == ".." { base = "Folder" }
+        base = base.precomposedStringWithCanonicalMapping          // (as a keyboard types it: Linux compares bytes)
         var name = base, n = 2
-        while folders.contains(where: { $0.name == name }) { name = "\(base) \(n)"; n += 1 }
+        func used(_ name: String) -> Bool {                        // (files of the person's own in a distribution's /mnt: not hidden)
+            folders.contains { $0.name == name } || Distro.installed.contains { !((try? FileManager.default.contentsOfDirectory(atPath: $0.root.path + "/mnt/" + name)) ?? []).isEmpty }
+        }
+        while used(name) { name = "\(base) \(n)"; n += 1 }
         do {
             let f = Folder(name: name, bookmark: try url.bookmarkData(), readOnly: readOnly)
+            lock.lock(); names.insert(name); lock.unlock()
             work.sync { mount(f) }
-            guard Self.url(name) != nil else { return String(localized: "This folder could not be linked.") }
+            guard Self.url(name) != nil else {
+                lock.lock(); names.remove(name); lock.unlock()
+                _ = lx_engine_link(f.path, nil, 0)
+                return String(localized: "This folder could not be linked. Choose it again, or another folder.")
+            }
             folders.append(f)
             store()
             for d in Distro.installed { lx_engine_prepare_root(d.root.path) }   // (its place in /mnt)
@@ -96,6 +131,7 @@ final class LinkedFolders: ObservableObject {
         folders.removeAll { $0.name == f.name }
         missing.remove(f.name)
         store()
+        lock.lock(); names.remove(f.name); lock.unlock()
         work.sync {
             _ = lx_engine_link(f.path, nil, 0)
             lock.lock(); let was = open.removeValue(forKey: f.name); lock.unlock()
@@ -104,15 +140,26 @@ final class LinkedFolders: ObservableObject {
         for d in Distro.installed { rmdir(d.root.path + f.path) }  // (its empty place in /mnt; never what is in a folder)
     }
 
-    /// Where the linked folder of this name is, for the Desktop's own windows.
+    /// Where the linked folder of this name is; nil when it is not linked now.
     static func url(_ name: String) -> URL? { shared.lock.lock(); defer { shared.lock.unlock() }; return shared.open[name]?.url }
 
-    /// Whether a Linux path is in a folder linked read only.
-    static func isReadOnly(_ path: String) -> Bool {
-        let c = path.split(separator: "/")
-        guard c.count >= 2, c[0] == "mnt" else { return false }
+    /// The same for the Desktop's own windows: one that cannot be reached leads nowhere, as in Linux.
+    static func place(_ name: String) -> URL? { url(name) ?? (shared.folders(have: name) ? nowhere(name) : nil) }
+
+    /// The linked folder itself, or the one shared with the Files app: not to be renamed or deleted
+    /// from a window (that would be the real one, with everything in it).
+    static func isTop(_ host: URL) -> Bool {
+        let p = host.path
+        if p == SharedFiles.shared.root.path { return true }
         shared.lock.lock(); defer { shared.lock.unlock() }
-        return shared.open[String(c[1])]?.readOnly ?? false
+        return shared.open.values.contains { $0.url.path == p } || shared.names.contains { nowhere($0).path == p }
+    }
+
+    /// Whether a place (LinuxPath.host: symbolic links followed) is in a folder linked read only.
+    static func isReadOnly(_ host: URL) -> Bool {
+        let p = host.path
+        shared.lock.lock(); defer { shared.lock.unlock() }
+        return shared.open.values.contains { $0.readOnly && (p == $0.url.path || p.hasPrefix($0.url.path + "/")) }
     }
 }
 
