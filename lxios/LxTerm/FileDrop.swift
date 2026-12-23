@@ -33,17 +33,27 @@ enum FileDrop {
 
     private static let one = NSLock()                              // (two pictures of one name, at once)
 
-    private static func copy(_ u: URL, into dir: URL) throws -> URL {
+    private static func copy(_ u: URL, named name: String, into dir: URL) throws -> URL {
         // under a name of its own first: a half-copied file is never seen under the real one
         let fm = FileManager.default
         let part = dir.appendingPathComponent(".drop-" + UUID().uuidString)
         do {
             try fm.copyItem(at: u, to: part)
             one.lock(); defer { one.unlock() }
-            let to = free(u.lastPathComponent, in: dir)
+            let to = free(name, in: dir)
             try fm.moveItem(at: part, to: to)
             return to
         } catch { try? fm.removeItem(at: part); throw error }
+    }
+
+    /// The file's own name where only its address tells it: iOS 26 calls such a copy "Markdown content.md".
+    private static func named(_ p: NSItemProvider, then: @escaping (String?) -> Void) {
+        guard p.suggestedName == nil, p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+              p.canLoadObject(ofClass: NSURL.self) else { return then(nil) }
+        p.loadObject(ofClass: NSURL.self) { o, _ in
+            let u = o as? URL
+            then(u?.isFileURL == true && u?.lastPathComponent.isEmpty == false ? u?.lastPathComponent : nil)
+        }
     }
 
     static func take(_ providers: [NSItemProvider], into dir: URL, done: @escaping (Result) -> Void) {
@@ -54,13 +64,15 @@ enum FileDrop {
         for (i, p) in providers.enumerated() {
             group.enter()
             if let type = fileType(p) {
-                p.loadFileRepresentation(forTypeIdentifier: type) { u, e in   // (u is gone after this block)
-                    do {
-                        guard let u else { throw e ?? (CocoaError(.fileReadUnknown) as Error) }
-                        let to = try copy(u, into: dir)
-                        put { files[i] = to }
-                    } catch { put { problem = error.localizedDescription } }
-                    group.leave()
+                named(p) { own in
+                    p.loadFileRepresentation(forTypeIdentifier: type) { u, e in   // (u is gone after this block)
+                        do {
+                            guard let u else { throw e ?? (CocoaError(.fileReadUnknown) as Error) }
+                            let to = try copy(u, named: own ?? u.lastPathComponent, into: dir)
+                            put { files[i] = to }
+                        } catch { put { problem = error.localizedDescription } }
+                        group.leave()
+                    }
                 }
             } else if p.canLoadObject(ofClass: NSURL.self) {
                 p.loadObject(ofClass: NSURL.self) { o, _ in put { text[i] = (o as? URL)?.absoluteString }; group.leave() }

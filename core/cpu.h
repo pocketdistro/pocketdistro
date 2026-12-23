@@ -44,7 +44,6 @@ struct aoi_cpu {
     uint32_t fpcr, fpsr;
     uint64_t excl_addr;         /* exclusive monitor for ldxr/stxr */
     int excl_valid;
-    uint64_t excl_val[2];       /* what ldxr / ldxp read: stxr stores only over that (cpu.c) */
     uint64_t tpidr;             /* guest thread pointer, never the host's */
     struct aoi_mem *mem;
     enum aoi_stop stop;
