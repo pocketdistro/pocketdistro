@@ -108,7 +108,7 @@ jobs:
   terminal:                                                        # selecting, copying, pasting: by function and by finger
     needs: roots
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -126,7 +126,7 @@ jobs:
           echo "built $(date -u +%T)"
           for i in $(seq 30); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
           set +e
-          for t in TerminalTests/ClipboardTests TerminalTests/FolderTests TerminalTests/SessionTests TerminalUITests/ClipboardUITests TerminalTests/ProTests; do
+          for t in TerminalTests/ClipboardTests TerminalTests/FolderTests TerminalTests/SessionTests TerminalUITests/ClipboardUITests TerminalTests/ProTests TerminalTests/ReviewTests TerminalTests/KeyBarTests TerminalTests/TerminalPinchTests TerminalTests/ChineseLocalizationTests TerminalUITests/KeyBarUITests TerminalUITests/TerminalPinchUITests TerminalUITests/ChineseLocalizationUITests; do
             n=${t#*/}; echo "== $n $(date -u +%T)"
             (sleep 420; echo "== $n: no end after 7 minutes"; sample LxTerm 2 -file "shots/$n-stuck.txt" > /dev/null 2>&1; xcrun simctl io "$UDID" screenshot "shots/$n-stuck.png" > /dev/null 2>&1; pkill -INT xcodebuild) & w=$!
             xcodebuild test-without-building $A -parallel-testing-enabled NO -only-testing:$t -resultBundlePath $n.xcresult 2>&1 | tee -a test.log | grep --line-buffered -E "error: -|^DROP|skipped|Test Case.*(started|passed|failed)"
