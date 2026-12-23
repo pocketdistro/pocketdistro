@@ -635,7 +635,7 @@ final class DistroManager: ObservableObject {
 
     func remove(_ d: Distro) {
         if progress[d.id] != nil { cancel(d) }
-        if d.builtIn { WebEngine.resetRoot(); UserDefaults.standard.set(false, forKey: "webEngine") }
+        if d.builtIn { WebEngine.resetRoot(); UserDefaults.standard.removeObject(forKey: "webEngine") }
         d.remove()
         refresh()
     }

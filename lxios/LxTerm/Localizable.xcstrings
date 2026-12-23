@@ -7046,13 +7046,6 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "從「檔案」App 中選擇一個檔案夾，例如 iCloud 雲碟中的筆記。Linux 會在每個發行版的 /mnt 中看到它，並保持連結。這些是真實檔案：你在那裡更改或刪除的內容會在檔案夾本身中改變。" } }
       }
     },
-    "For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded. Linked folders are not in the accelerated engine's tabs (⚡).": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "iCloud Drive'daki bir klasör için, Dosyalar uygulamasında klasöre basılı tutup İndirilmiş Olarak Tut'u seçin. Bağlı klasörler hızlandırılmış motorun sekmelerinde (⚡) görünmez." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "对于 iCloud 云盘中的文件夹，请在“文件”App 中按住它并选取“保持下载”。已链接的文件夹不会出现在加速引擎的标签页（⚡）中。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "對於 iCloud 雲碟中的檔案夾，請在「檔案」App 中按住它並選擇「保留下載項目」。已連結的檔案夾不會出現在加速引擎的分頁（⚡）中。" } }
-      }
-    },
     "This folder cannot be found now. Unlink it and link it again if it was moved.": {
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Bu klasör şu an bulunamıyor. Taşındıysa bağlantısını kaldırıp yeniden bağlayın." } },
@@ -7668,6 +7661,20 @@
         "tr": { "stringUnit": { "state": "translated", "value": "npm install -g ile kurdukların da silinir: %@" } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "用 npm install -g 安装的内容也会一并删除：%@" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "用 npm install -g 安裝的內容也會一併刪除：%@" } }
+      }
+    },
+    "For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "iCloud Drive'daki bir klasör için, Dosyalar uygulamasında klasöre basılı tutup İndirilmiş Olarak Tut'u seçin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "对于 iCloud 云盘中的文件夹，请在“文件”App 中按住它并选取“保持下载”。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "對於 iCloud 雲碟中的檔案夾，請在「檔案」App 中按住它並選擇「保留下載項目」。" } }
+      }
+    },
+    "Linked folders are not in the accelerated engine's tabs (⚡).": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bağlı klasörler hızlandırılmış motorun sekmelerinde (⚡) görünmez." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已链接的文件夹不会出现在加速引擎的标签页（⚡）中。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已連結的檔案夾不會出現在加速引擎的分頁（⚡）中。" } }
       }
     },
     "Website": {
