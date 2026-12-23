@@ -22,7 +22,7 @@ final class KeyBarUITests: XCTestCase {
         launch(extraArguments: ["-keyBarHomeEnd", "NO", "-keyBarStacked", "NO"])
         showKeyboard()
         app.typeText("=1234567890")
-        app.buttons["Left arrow"].press(forDuration: 2)
+        app.buttons["Left arrow"].press(forDuration: 4)   // (stops at the start of the line; a busy simulator repeats slowly)
         app.typeText("v\nv=${v}.")
         app.buttons["Left arrow"].tap()
         app.typeText("X\necho RESULT=$v\n")

@@ -155,6 +155,16 @@ final class Desktop: ObservableObject {
             v.content='width=device-width, initial-scale=\(scale), minimum-scale=\(scale), maximum-scale=\(scale), user-scalable=no';})();
             """
             m.web.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            // Until its extensions run (a minute or more at the first start) VS Code does not know the
+            // chosen theme and shows a light one: told here that it is dark, unless a light one was chosen.
+            if VSCode.dark {
+                let first = """
+                (function(){function go(){var m=document.getElementById('vscode-workbench-web-configuration');if(!m)return false;
+                try{var c=JSON.parse(m.getAttribute('data-settings'));c.initialColorTheme={themeType:'dark'};m.setAttribute('data-settings',JSON.stringify(c));}catch(e){}return true;}
+                if(go())return;var o=new MutationObserver(function(){if(go())o.disconnect();});o.observe(document,{childList:true,subtree:true});})();
+                """
+                m.web.configuration.userContentController.addUserScript(WKUserScript(source: first, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
         }
         if case .page(let u) = w.kind, Desktop.isLinuxApp(u) {
             m.web.configuration.userContentController.addUserScript(WKUserScript(source: LinuxAppPage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -650,6 +660,14 @@ final class VSCode: ObservableObject {
     }
 
     @Published var startedAt: Date?
+
+    /// The chosen theme is a dark one (the app's own default is), as far as its name says.
+    static var dark: Bool {
+        let file = Distro.debian.root.appendingPathComponent("root/.local/share/code-server/User/settings.json")
+        guard let d = try? Data(contentsOf: file), let s = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let name = s["workbench.colorTheme"] as? String else { return true }
+        return !["light", "quiet", "white", "day"].contains { name.lowercased().contains($0) }
+    }
 
     /// VS Code's user settings for a phone or tablet, each only if the person has not set it:
     /// dark, its AI chat off (it wants a GitHub sign-in; Claude Code is in the terminal),
