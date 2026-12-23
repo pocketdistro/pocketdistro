@@ -289,7 +289,7 @@ struct Distro: Identifiable, Hashable {
         try? fm.createDirectory(at: profile, withIntermediateDirectories: true)
         let hook = profile.appendingPathComponent("lxterm-services.sh")
         let text = "# Pocket Distro: services enabled with systemctl start again when a tab opens (/usr/local/bin/systemctl)\n"
-            + "[ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
+            + "[ -z \"$LXTERM_SERVICE\" ] && [ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
         if (try? String(contentsOf: hook, encoding: .utf8)) != text { try? Data(text.utf8).write(to: hook) }
         // ~/.local/bin first in PATH even before it exists: `claude install` (Claude Code),
         // `pip install --user` and `npm` put programs there, and Debian's ~/.profile adds it
