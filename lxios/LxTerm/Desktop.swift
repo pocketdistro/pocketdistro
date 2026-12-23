@@ -1456,6 +1456,38 @@ struct DesktopWeb: UIViewRepresentable {
 }
 
 /// VS Code's window: its page once the server answers; before that, install or start it.
+/// VS Code's server answers, its page has not drawn yet (it was an empty white one meanwhile).
+private struct VSCodeOpening: View {
+    @ObservedObject var model: BrowserModel
+    @State private var drawn = false
+    @State private var began = Date()
+
+    var body: some View {
+        Group {
+            if !drawn, model.failed == nil {
+                VStack(spacing: 14) {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
+                    Text("Opening \("VS Code")…").font(.headline)
+                    OpeningBar(id: "vscode-page", began: began)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(white: 0.08))
+            }
+        }
+        .task {
+            let start = Date()
+            began = start
+            while !Task.isCancelled, Date().timeIntervalSince(start) < 90 {   // (never for good: whatever the page says is seen then)
+                if (try? await model.web.evaluateJavaScript("!!document.querySelector('.monaco-workbench .part.activitybar, .monaco-workbench .part.editor')")) as? Bool == true { break }
+                await Pause.main(0.3)
+            }
+            guard !Task.isCancelled else { return }
+            OpeningTimes.learn("vscode-page", Date().timeIntervalSince(start))
+            drawn = true
+        }
+    }
+}
+
 struct VSCodeWindow: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var v = VSCode.shared
@@ -1467,7 +1499,7 @@ struct VSCodeWindow: View {
     var body: some View {
         let _ = programs.revision
         if v.running {
-            DesktopPage(model: desk.page(window))
+            DesktopPage(model: desk.page(window)).overlay { VSCodeOpening(model: desk.page(window)) }
         } else {
             VStack(spacing: 14) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
