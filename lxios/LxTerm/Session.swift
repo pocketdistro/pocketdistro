@@ -366,7 +366,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         let more = flushQueued
         held = view.selectionActive
         lock.unlock()
-        if !data.isEmpty { view.feed(byteArray: data) }
+        if !data.isEmpty { view.feed(byteArray: data); (view as? ShellTerminalView)?.followClear() }
         updateTitle()
         if more { DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in self?.flush() } }
     }
