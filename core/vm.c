@@ -4,6 +4,8 @@
 #include "jit.h"
 
 #include <errno.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -118,7 +120,7 @@ static void set_shared(struct aoi_vm *vm, uint64_t a, int on)
 /* The host pages under [addr, addr+len) (one chunk) that are a shared file mapping
  * become private memory with the same bytes: what the caller then clears is no
  * longer the file (another mapping of it keeps its bytes). */
-static void unshare(struct aoi_vm *vm, uint64_t addr, uint64_t len)
+static void unshare_pages(struct aoi_vm *vm, uint64_t addr, uint64_t len)
 {
     static _Thread_local uint8_t keep[HOST_PAGE];
     uint64_t hp;
@@ -141,7 +143,7 @@ static void chunk_clear(struct aoi_vm *vm, uint64_t addr, uint64_t len)
     uint8_t *base = vm->chunk[CI(addr)];
     uint64_t off = addr & (AOI_VM_CHUNK - 1), end = off + len;
     uint64_t ia = up(off, HOST_PAGE), ie = down(end, HOST_PAGE);
-    unshare(vm, addr, len);
+    unshare_pages(vm, addr, len);
     if (ie > ia) {
         if (mmap(base + ia, ie - ia, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == MAP_FAILED)
             memset(base + ia, 0, ie - ia);
@@ -176,6 +178,7 @@ uint64_t aoi_vm_map(struct aoi_vm *vm, uint64_t addr, uint64_t len, int prot, in
     uint64_t n, a, e;
     if (!len) return (uint64_t)-EINVAL;
     len = up(len, AOI_VM_PAGE);
+    if (!len || len > vm->size) return (uint64_t)-ENOMEM;          /* (a negative size, say) */
     if (fixed) {
         if (addr % AOI_VM_PAGE || !range_ok(vm, addr, len)) return (uint64_t)-EINVAL;
     } else {
@@ -209,6 +212,48 @@ uint64_t aoi_vm_map(struct aoi_vm *vm, uint64_t addr, uint64_t len, int prot, in
     memset(vm->prot + PG(addr), prot | 0x80, PG(len));
     return addr;
 }
+
+#ifndef __EMSCRIPTEN__
+static _Thread_local struct aoi_vm *guarded;
+static struct sigaction bus_before;
+static long bus_page;
+
+static void on_bus(int sig, siginfo_t *si, void *uc)
+{
+    struct aoi_vm *vm = guarded;
+    uint8_t *a = si ? (uint8_t *)si->si_addr : NULL;
+    uint64_t c, n = vm ? CI(vm->size) : 0;
+    int e = errno;
+    (void)uc;
+    for (c = 0; a && c < n; c++)
+        if (vm->filemap[c] && vm->chunk[c] && a >= vm->chunk[c] && a < vm->chunk[c] + AOI_VM_CHUNK) {
+            if (mmap((void *)((uintptr_t)a & ~(uintptr_t)(bus_page - 1)), (size_t)bus_page, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == MAP_FAILED) break;
+            errno = e;
+            return;                                                /* the instruction runs again */
+        }
+    sigaction(sig, &bus_before, NULL);                             /* not ours: as before (it faults again) */
+}
+
+static void bus_setup(void)
+{
+    struct sigaction sa;
+    bus_page = sysconf(_SC_PAGESIZE);
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = on_bus;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGBUS, &sa, &bus_before);
+}
+
+void aoi_vm_guard(struct aoi_vm *vm)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, bus_setup);
+    guarded = vm;
+}
+#else
+void aoi_vm_guard(struct aoi_vm *vm) { (void)vm; }
+#endif
 
 int aoi_vm_unmap(struct aoi_vm *vm, uint64_t addr, uint64_t len)
 {

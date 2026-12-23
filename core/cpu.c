@@ -52,6 +52,71 @@ static void ild(struct aoi_cpu *c, int t, uint64_t a, int bytes, int opc)
     t == 31 ? (void)0 : (void)(c->x[t] = v);
 }
 
+/* ---------- atomics ----------
+ * Each guest process runs on a host thread of its own, and MAP_SHARED pages really are the same
+ * memory: ldxr/stxr, cas and ldadd must be atomic between them (PostgreSQL's and Python's locks
+ * between processes). An aligned address in memory the guest may write: its host pointer. NULL:
+ * plain accesses do it (a fault, an odd address; the one-thread web build and the oracle). */
+static inline uint8_t *shared_at(struct aoi_cpu *c, uint64_t a, int len)
+{
+#if defined(AOI_JIT)
+    (void)c; (void)a; (void)len;                                   /* (the translator keeps its own monitor) */
+    return NULL;
+#else
+    if (c->trace || !c->mem->vm || (a & (uint64_t)(len - 1))) return NULL;
+    return gptr(c, a, len, AOI_PROT_R | AOI_PROT_W);
+#endif
+}
+
+/* What the running guest thread's last ldxr or ldxp read: stxr stores only over that. (Its host
+ * thread's: the monitor ends at every switch. Not in struct aoi_cpu, whose layout the compiled
+ * tables know.) */
+static _Thread_local uint64_t excl_val[2];
+
+/* *h: *was becomes v (1), or *was gets what is there (0). */
+static inline int cas_host(uint8_t *h, int len, uint64_t *was, uint64_t v)
+{
+#define CAS_(T) { T e = (T)*was; int ok = __atomic_compare_exchange_n((T *)(void *)h, &e, (T)v, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); \
+                  *was = e; return ok; }
+    switch (len) {
+    case 1: CAS_(uint8_t)
+    case 2: CAS_(uint16_t)
+    case 4: CAS_(uint32_t)
+    default: CAS_(uint64_t)
+    }
+#undef CAS_
+}
+
+static int cas_pair(uint8_t *h, int each, uint64_t was[2], uint64_t v1, uint64_t v2)
+{
+    if (each == 4) {
+        uint64_t e = (was[0] & 0xffffffffu) | was[1] << 32;
+        int ok = cas_host(h, 8, &e, (v1 & 0xffffffffu) | v2 << 32);
+        was[0] = e & 0xffffffffu; was[1] = e >> 32;
+        return ok;
+    } else {
+#if defined(__aarch64__)
+        uint64_t o1, o2;
+        uint32_t fail;
+        do {
+            __asm__ volatile("ldaxp %0, %1, [%2]" : "=&r"(o1), "=&r"(o2) : "r"(h) : "memory");
+            if (o1 != was[0] || o2 != was[1]) {
+                __asm__ volatile("clrex" : : : "memory");
+                was[0] = o1; was[1] = o2;
+                return 0;
+            }
+            __asm__ volatile("stlxp %w0, %2, %3, [%1]" : "=&r"(fail) : "r"(h), "r"(v1), "r"(v2) : "memory");
+        } while (fail);
+        return 1;
+#else
+        uint64_t *q = (uint64_t *)(void *)h;                       /* (a test host: not atomic) */
+        if (q[0] != was[0] || q[1] != was[1]) { was[0] = q[0]; was[1] = q[1]; return 0; }
+        q[0] = v1; q[1] = v2;
+        return 1;
+#endif
+    }
+}
+
 /* AArch64 bitmask immediate decode (N:immr:imms) for AND/ORR/EOR/ANDS immediate. */
 static int decode_bitmask(int n, int immr, int imms, int is64, uint64_t *out)
 {
@@ -172,6 +237,7 @@ static void aoi_ophist(uint32_t insn)
         if (oph_key[h] == k && oph_n[h]) { oph_n[h]++; return; }
         else if (!oph_n[h]) { oph_key[h] = k; oph_n[h] = 1; return; }
 }
+
 #endif
 
 /* Decode cache: which branch of the chain below an instruction word takes, so a word
@@ -384,10 +450,14 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             c->tpidr = X(c, insn & 31);
         } else if (insn == 0xd503201fu || (insn & 0xfffff01fu) == 0xd503201fu) { BODY(18)
             /* nop / hint */
-        } else if ((insn & 0xfffff09fu) == 0xd503309fu) { BODY(19)          /* dsb / dmb / isb: one thread, in order */
+        } else if ((insn & 0xfffff09fu) == 0xd503309fu) { BODY(19)          /* dsb / dmb / isb */
+            __atomic_thread_fence(__ATOMIC_SEQ_CST);               /* (other processes share memory with this one) */
         } else if ((insn & 0xfffff0ffu) == 0xd503305fu) { BODY(20)          /* clrex */
             c->excl_valid = 0;
         } else if ((insn & 0xfffff000u) == 0xd50b7000u) { BODY(21)          /* dc / ic (EL0): no caches here */
+#if defined(AOI_JIT)
+            if ((insn & 0xffffffe0u) == 0xd50b7520u) aoi_jit_flush();   /* ic ivau: code was written (a guest's JIT) */
+#endif
             if (((insn >> 8) & 15) == 4 && ((insn >> 5) & 7) == 1) { /* dc zva: zero a 64-byte block */
                 uint64_t a = X(c, insn & 31) & ~(uint64_t)63;
                 int k;
@@ -465,8 +535,8 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             int64_t off = (int64_t)sextn((insn >> 15) & 0x7f, 7) * bytes;
             uint64_t base = (rn == 31) ? c->sp : c->x[rn], a = (mode == 1) ? base : base + off;
             if (opc == 3) { c->stop = AOI_STOP_UNDEF; c->fault_insn = insn; break; }
-            if (load) { vld(c, rt, a, bytes); vld(c, rt2, a + bytes, bytes); }
-            else { vst(c, rt, a, bytes); vst(c, rt2, a + bytes, bytes); }
+            if (load) { vld(c, rt, a, bytes); if (c->stop == AOI_RUN) vld(c, rt2, a + bytes, bytes); }
+            else { vst(c, rt, a, bytes); if (c->stop == AOI_RUN) vst(c, rt2, a + bytes, bytes); }
             if ((mode == 1 || mode == 3) && c->stop == AOI_RUN) { uint64_t nb = base + off; if (rn == 31) c->sp = nb; else c->x[rn] = nb; }
         } else if ((insn & 0x3f000000u) == 0x3d000000u) { BODY(28)          /* ldr/str b..q [Xn, #uimm] */
             int size = insn >> 30, opc = (insn >> 22) & 3, rn = (insn >> 5) & 31, rt = insn & 31;
@@ -595,10 +665,10 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             uint64_t base = (rn == 31) ? c->sp : c->x[rn];
             uint64_t a = (mode == 1) ? base : base + off;
             int sw = (insn >> 30) == 1;                            /* ldpsw */
-            if (load) { uint64_t v1 = rd(c, a, bytes), v2 = rd(c, a + bytes, bytes);
+            if (load) { uint64_t v1 = rd(c, a, bytes), v2 = c->stop == AOI_RUN ? rd(c, a + bytes, bytes) : 0;
                         if (sw) { v1 = sextn(v1, 32); v2 = sextn(v2, 32); }
                         if (c->stop == AOI_RUN) { setX(c, rt, v1); setX(c, rt2, v2); } }
-            else { wr(c, a, X(c, rt), bytes); wr(c, a + bytes, X(c, rt2), bytes); }
+            else { wr(c, a, X(c, rt), bytes); if (c->stop == AOI_RUN) wr(c, a + bytes, X(c, rt2), bytes); }
             if ((mode == 1 || mode == 3) && c->stop == AOI_RUN) { uint64_t nb = base + off; if (rn == 31) c->sp = nb; else c->x[rn] = nb; }
         /* ---- conditional select (csel/csinc/csinv/csneg, incl cset/csetm) ---- */
         } else if ((insn & 0x1fe00000u) == 0x1a800000u) { BODY(38)
@@ -789,12 +859,23 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             uint64_t a = rn == 31 ? c->sp : c->x[rn], old;
             (void)rt2;
             if (o2 && !o1) {                                       /* ldar / stlr (and ldlar / stllr) */
-                if (L) ild(c, rt, a, bytes, 1); else wr(c, a, X(c, rt), bytes);
-            } else if (!o2 && !o1) {                               /* ldxr / ldaxr / stxr / stlxr */
-                if (L) { ild(c, rt, a, bytes, 1); c->excl_addr = a; c->excl_valid = 1; }
+                if (L) { ild(c, rt, a, bytes, 1); __atomic_thread_fence(__ATOMIC_ACQUIRE); }
                 else {
+                    __atomic_thread_fence(__ATOMIC_RELEASE);
+                    wr(c, a, X(c, rt), bytes);
+                    __atomic_thread_fence(__ATOMIC_SEQ_CST);       /* (a later ldar is not seen before it) */
+                }
+            } else if (!o2 && !o1) {                               /* ldxr / ldaxr / stxr / stlxr */
+                if (L) {
+                    uint64_t v = rd(c, a, bytes);
+                    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+                    if (c->stop == AOI_RUN) setX(c, rt, v);
+                    c->excl_addr = a; c->excl_valid = 1; excl_val[0] = v;
+                } else {
                     int ok = c->excl_valid && c->excl_addr == a;
-                    if (ok) wr(c, a, X(c, rt), bytes);
+                    uint8_t *h = ok ? shared_at(c, a, bytes) : NULL;
+                    if (h) ok = cas_host(h, bytes, &excl_val[0], X(c, rt));
+                    else if (ok) wr(c, a, X(c, rt), bytes);
                     if (c->stop == AOI_RUN) setX(c, rs, ok ? 0 : 1);
                     c->excl_valid = 0;
                 }
@@ -802,16 +883,28 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                 int eb = insn >> 30 & 1 ? 8 : 4;
                 if (L) {
                     uint64_t v1 = rd(c, a, eb), v2 = rd(c, a + (uint64_t)eb, eb);
+                    __atomic_thread_fence(__ATOMIC_ACQUIRE);
                     if (c->stop == AOI_RUN) { setX(c, rt, v1); setX(c, rt2, v2); c->excl_addr = a; c->excl_valid = 1; }
+                    excl_val[0] = v1; excl_val[1] = v2;
                 } else {
                     int ok = c->excl_valid && c->excl_addr == a;
-                    if (ok) { wr(c, a, X(c, rt), eb); wr(c, a + (uint64_t)eb, X(c, rt2), eb); }
+                    uint8_t *h = ok ? shared_at(c, a, 2 * eb) : NULL;
+                    if (h) ok = cas_pair(h, eb, excl_val, X(c, rt), X(c, rt2));
+                    else if (ok) { wr(c, a, X(c, rt), eb); wr(c, a + (uint64_t)eb, X(c, rt2), eb); }
                     if (c->stop == AOI_RUN) setX(c, rs, ok ? 0 : 1);
                     c->excl_valid = 0;
                 }
             } else if (!o2 && o1 && !(insn >> 31) && rt2 == 31 && !(rs & 1) && !(rt & 1)) {   /* casp{a,l,al} */
                 int eb = insn >> 30 & 1 ? 8 : 4;
-                uint64_t m = eb == 8 ? ~0ULL : 0xffffffffu, o1v = rd(c, a, eb), o2v = rd(c, a + (uint64_t)eb, eb);
+                uint64_t m = eb == 8 ? ~0ULL : 0xffffffffu, o1v, o2v;
+                uint8_t *h = shared_at(c, a, 2 * eb);
+                if (h) {
+                    uint64_t was[2] = { X(c, rs) & m, X(c, rs + 1) & m };
+                    cas_pair(h, eb, was, X(c, rt), X(c, rt + 1));
+                    setX(c, rs, was[0]); setX(c, rs + 1, was[1]);
+                    goto atomic_done;
+                }
+                o1v = rd(c, a, eb); o2v = rd(c, a + (uint64_t)eb, eb);
                 if (c->stop == AOI_RUN) {
                     if (o1v == (X(c, rs) & m) && o2v == (X(c, rs + 1) & m)) {
                         wr(c, a, X(c, rt), eb);
@@ -821,25 +914,37 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                 }
             } else if (o2 && o1 && rt2 == 31) {                    /* cas{a,l,al}{b,h} */
                 uint64_t m = bytes == 8 ? ~0ULL : ((uint64_t)1 << (8 * bytes)) - 1;
+                uint8_t *h = shared_at(c, a, bytes);
+                if (h) {
+                    old = X(c, rs) & m;
+                    cas_host(h, bytes, &old, X(c, rt));
+                    setX(c, rs, old);
+                    goto atomic_done;
+                }
                 old = rd(c, a, bytes);
                 if (c->stop == AOI_RUN) {
                     if (old == (X(c, rs) & m)) wr(c, a, X(c, rt), bytes);
                     if (c->stop == AOI_RUN) setX(c, rs, old);
                 }
             } else { c->stop = AOI_STOP_UNDEF; c->fault_insn = insn; break; }
+            atomic_done: ;
         } else if ((insn & 0x3f20fc00u) == 0x3820c000u && ((insn >> 16) & 31) == 31 && !(insn >> 26 & 1)) { BODY(49)
-            /* ldapr / ldaprb / ldaprh (RCpc load-acquire): a plain load here */
+            /* ldapr / ldaprb / ldaprh (RCpc load-acquire) */
             int bytes = 1 << (insn >> 30), rn = insn >> 5 & 31;
             uint64_t v = rd(c, rn == 31 ? c->sp : c->x[rn], bytes);
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
             if (c->stop == AOI_RUN) setX(c, insn & 31, v);
         } else if ((insn & 0x3f200c00u) == 0x38200000u && !(insn >> 26 & 1)) { BODY(50)
-            /* LSE: ldadd/ldclr/ldeor/ldset/ld[su]max/ld[su]min, swp (single-threaded: plain RMW) */
+            /* LSE: ldadd/ldclr/ldeor/ldset/ld[su]max/ld[su]min, swp */
             int size = insn >> 30, o3 = insn >> 15 & 1, opc = insn >> 12 & 7;
             int rs = insn >> 16 & 31, rn = insn >> 5 & 31, rt = insn & 31, bytes = 1 << size;
             uint64_t a = rn == 31 ? c->sp : c->x[rn], m = bytes == 8 ? ~0ULL : ((uint64_t)1 << (8 * bytes)) - 1;
+            uint8_t *h = shared_at(c, a, bytes);
             uint64_t old = rd(c, a, bytes), v = X(c, rs) & m, nv;
-            int64_t so = (int64_t)sextn(old, 8 * bytes), sv = (int64_t)sextn(v, 8 * bytes);
+            int64_t so, sv = (int64_t)sextn(v, 8 * bytes);
             if (c->stop != AOI_RUN) break;
+            again:
+            so = (int64_t)sextn(old, 8 * bytes);
             if (o3) { if (opc) { c->stop = AOI_STOP_UNDEF; c->fault_insn = insn; break; } nv = v; }
             else switch (opc) {
             case 0: nv = old + v; break;        case 1: nv = old & ~v; break;
@@ -847,7 +952,8 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             case 4: nv = so > sv ? old : v; break;  case 5: nv = so < sv ? old : v; break;
             case 6: nv = old > v ? old : v; break;  default: nv = old < v ? old : v; break;
             }
-            wr(c, a, nv, bytes);
+            if (h) { if (!cas_host(h, bytes, &old, nv)) goto again; }   /* (another process was quicker) */
+            else wr(c, a, nv, bytes);
             if (c->stop == AOI_RUN) setX(c, rt, old);
         /* ---- pc-relative ---- */
         } else if ((insn & 0x9f000000u) == 0x90000000u) { BODY(51)          /* adrp */

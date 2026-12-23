@@ -16,9 +16,9 @@ want "read only"         "$(ls "$W/ro" | tr '\n' ,)$(cat "$W/ro/k.md")" "k.md,ke
 want "says why"          "$(run 'echo n > /mnt/ro/new' | grep -c "Read-only file system")" "1"
 want "read only is read" "$(run 'cat /mnt/ro/k.md; mkdir -p /mnt/ro && echo ok')" "keep
 ok"
-if gcc -static -O1 -o "$R/root/engine" "$(dirname "$0")/engine.c" 2> "$W/cc"; then
+if gcc -static -O1 -pthread -o "$R/root/engine" "$(dirname "$0")/engine.c" 2> "$W/cc"; then
     run /root/engine > "$W/engine"; rc=$?
-    grep -E "^(OK|FAIL)" "$W/engine"; [ $rc = 0 ] || { echo "FAIL engine: ended with $rc"; tail -n 5 "$W/engine"; fail=1; }
+    grep -E "^(OK|FAIL|     )" "$W/engine"; [ $rc = 0 ] || { echo "FAIL engine: ended with $rc"; tail -n 5 "$W/engine"; fail=1; }
     rm -f "$W/engine"
 else echo "FAIL engine: not built"; cat "$W/cc"; fail=1; fi
 rm -f "$W/cc"

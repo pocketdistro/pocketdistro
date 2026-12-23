@@ -35,7 +35,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define SNAP_MAGIC "AOISNAP1"
+#define SNAP_MAGIC "AOISNAP2"
 #define AOI_SNAP_BUILD __DATE__ " " __TIME__
 #define PAGE AOI_VM_PAGE
 #define PER_CHUNK (AOI_VM_CHUNK / AOI_VM_PAGE)
@@ -83,6 +83,16 @@ static int all_zero(const uint8_t *b)
     return 1;
 }
 
+static void file_id(const struct stat *st, int64_t id[2])
+{
+    id[0] = (int64_t)st->st_size;
+#ifdef __APPLE__
+    id[1] = (int64_t)st->st_mtimespec.tv_sec * 1000000000 + st->st_mtimespec.tv_nsec;
+#else
+    id[1] = (int64_t)st->st_mtim.tv_sec * 1000000000 + st->st_mtim.tv_nsec;
+#endif
+}
+
 static const char *save_memory(struct aoi_proc *p, FILE *f)
 {
     struct aoi_vm *vm = &p->vm;
@@ -113,6 +123,16 @@ static const char *save_memory(struct aoi_proc *p, FILE *f)
     for (ci = 0; ci < nci; ci++) if (vm->chunk[ci]) w(f, &ci, 8);
     if (!(pm = page_maps(p, pos, nch)) || !(mfd = malloc(sizeof *mfd * (size_t)(p->nmaps + 1)))) { e = "out of memory"; goto out; }
     for (i = 0; i <= (uint64_t)p->nmaps; i++) mfd[i] = -2;   /* not opened yet */
+    for (i = 0; i < (uint64_t)p->nmaps; i++) {               /* the files as they are now: load_memory compares */
+        struct stat st;
+        int64_t id[2] = { -1, -1 };
+        if (file_name(p->maps[i].path) && (mfd[i + 1] = aoi_proc_open_host(p, p->maps[i].path, O_RDONLY)) >= 0) {
+            if (!fstat(mfd[i + 1], &st)) file_id(&st, id);
+            close(mfd[i + 1]);
+        }
+        mfd[i + 1] = -2;
+        w(f, id, sizeof id);
+    }
 
     for (ci = 0; ci < nci; ci++) {
         long hp = sysconf(_SC_PAGESIZE);
@@ -163,7 +183,17 @@ out:
     return e;
 }
 
+static const char *load_pages(struct aoi_proc *p, FILE *f, int64_t (*ids)[2]);
+
 static const char *load_memory(struct aoi_proc *p, FILE *f)
+{
+    int64_t (*ids)[2] = malloc(sizeof *ids * AOI_PROC_MAPS);
+    const char *e = ids ? load_pages(p, f, ids) : "out of memory";
+    free(ids);
+    return e;
+}
+
+static const char *load_pages(struct aoi_proc *p, FILE *f, int64_t (*ids)[2])
 {
     struct aoi_vm *vm = &p->vm;
     uint64_t size, hint, np, i, nch, ci;
@@ -181,6 +211,7 @@ static const char *load_memory(struct aoi_proc *p, FILE *f)
     if (!r(f, &nch, 8)) return "truncated";
     for (i = 0; i < nch; i++)
         if (!r(f, &ci, 8) || !aoi_vm_chunk_alloc(vm, ci)) return "no host memory for a chunk";
+    if (p->nmaps < 0 || p->nmaps > AOI_PROC_MAPS || !r(f, ids, sizeof *ids * (size_t)p->nmaps)) return "truncated";
     for (;;) {
         uint8_t kind; uint64_t pg; uint32_t n;
         if (!r(f, &kind, 1)) return "truncated";
@@ -208,6 +239,11 @@ static const char *load_memory(struct aoi_proc *p, FILE *f)
                 end++; fend += PAGE;
             }
             if ((fd = aoi_proc_open_host(p, p->maps[idx].path, O_RDONLY)) < 0) return "a mapped file is gone";
+            if (!fstat(fd, &st)) {                          /* (an upgrade since then: the old registers and data */
+                int64_t id[2];                               /* do not go with the new libc's code) */
+                file_id(&st, id);
+                if (id[0] != ids[idx][0] || id[1] != ids[idx][1]) { close(fd); return "a mapped file has changed"; }
+            }
             if (fstat(fd, &st) || aoi_vm_map_file(vm, pg * PAGE, (end - pg) * PAGE, fd, fo, (uint64_t)st.st_size, 0) < 0) {
                 close(fd);
                 return "cannot map a file again";
@@ -529,9 +565,8 @@ static const char *snap_load(struct aoi_proc *p, const char *path, const char *r
     fclose(f);
     for (j = 0; j < nep; j++) if (!eps[j]->refs) { free(eps[j]->e); free(eps[j]); }
     free(eps);
-    aoi_mono_offset = 0;                                     /* guest time never goes back */
-    now = aoi_mono_ns();
-    if (now < mono) aoi_mono_offset = mono - now;
+    now = aoi_mono_ns();                                     /* guest time never goes back, nor for those that run */
+    if (now < mono) __atomic_add_fetch(&aoi_mono_offset, mono - now, __ATOMIC_SEQ_CST);
     aoi_proc_linux_resume(p);                                /* (Linux userland mode only) */
     return NULL;
 fail:
