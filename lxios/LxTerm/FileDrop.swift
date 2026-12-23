@@ -13,8 +13,8 @@ enum FileDrop {
             guard let t = UTType(id) else { return false }
             return (t.conforms(to: .data) || t.conforms(to: .directory)) && !t.conforms(to: .url)
         }
-        // (text selected in an app has no name; a text file has one)
-        if p.suggestedName == nil, let f = types.first, let t = UTType(f), t.conforms(to: .text), p.canLoadObject(ofClass: NSString.self) { return nil }
+        // (text selected in an app has no name; a text file has one, or says where it is)
+        if p.suggestedName == nil, !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier), let f = types.first, let t = UTType(f), t.conforms(to: .text), p.canLoadObject(ofClass: NSString.self) { return nil }
         return types.first
     }
 

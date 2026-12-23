@@ -263,13 +263,22 @@ struct LinuxAppPage: View {
       var c='width=device-width, initial-scale='+k+', minimum-scale='+k+', maximum-scale='+k+', user-scalable=no';if(v.content!==c)v.content=c;};
     document.addEventListener('pointerdown',function(e){window.pocketTap=e.clientY/Math.max(1,window.innerHeight);},true);
     function canvas(){return document.querySelector('#noVNC_container canvas');}
+    // The display hears of a new size once it has stayed for 0.7 s. A phone being turned gives several
+    // soon after each other, and the window manager (JWM) can miss the last one: the program stayed
+    // small, with a black strip (50 of 88 turns in CI; none of 88 with this).
+    var still=0,was=null;(function(){var b=document.getElementById('noVNC_container');if(!b||!window.ResizeObserver)return;
+      new ResizeObserver(function(){if(!still)was=b.getBoundingClientRect();}).observe(b);
+      window.addEventListener('resize',function(){
+        if(!still){if(!was||was.width<40||was.height<40)return;b.style.flex='none';b.style.width=was.width+'px';b.style.height=was.height+'px';}
+        clearTimeout(still);still=setTimeout(function(){still=0;b.style.flex=b.style.width=b.style.height='';},700);},true);})();
     window.pocketFit=function(){window.scrollTo(0,0);var c=canvas(),b=document.getElementById('noVNC_container');if(!c||!b)return;
-      if(asking)return;var r=b.getBoundingClientRect();
+      if(asking||still)return;var r=b.getBoundingClientRect();
       if(Math.abs(c.width-Math.floor(r.width))<2&&Math.abs(c.height-Math.floor(r.height))<2){
         // The display is right: is the program's window? Two sizes soon after each other (a phone turned)
-        // and it can miss the second: a black strip stays. Another size for a moment, then this one again.
+        // and it can miss the second: a black strip stays. Another size for a moment, then this one again
+        // (one pixel: it may stay one size behind).
         var k=c.width+'x'+c.height;if(!strip(c)){told='';return;}if(told===k+k)return;told=told===k?k+k:k;
-        asking=true;b.style.height=(r.height-8)+'px';setTimeout(function(){b.style.height='';setTimeout(function(){asking=false;},900);},1500);return;}
+        asking=true;b.style.height=(r.height-1)+'px';setTimeout(function(){b.style.height='';setTimeout(function(){asking=false;},900);},1500);return;}
       b.style.height=(r.height-1)+'px';setTimeout(function(){b.style.height='';},250);};
     var asking=false,told='';
     function strip(c){var x=c.getContext('2d'),w=c.width,h=c.height;if(w<40||h<40)return false;

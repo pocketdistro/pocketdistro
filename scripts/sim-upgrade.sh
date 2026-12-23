@@ -12,7 +12,7 @@ xcrun simctl boot "$DEV" 2>/dev/null || true
 xcrun simctl bootstatus "$DEV" -b > /dev/null
 xcrun simctl uninstall "$DEV" "$BUNDLE" 2>/dev/null || true
 fail=0; check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi; }
-running() { xcrun simctl spawn "$DEV" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BUNDLE"; }
+running() { xcrun simctl spawn "$DEV" launchctl list 2>/dev/null | grep "UIKitApplication:$BUNDLE" > /dev/null; }   # (not -q: it stops reading, launchctl fails, pipefail says "not running")
 
 echo "== old: $(defaults read "$PWD/$OLD/Info.plist" CFBundleShortVersionString) ($(defaults read "$PWD/$OLD/Info.plist" CFBundleVersion))"
 xcrun simctl install "$DEV" "$OLD"
