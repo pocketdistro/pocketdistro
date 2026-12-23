@@ -260,7 +260,8 @@ struct LinuxAppPage: View {
     (document.head||document.documentElement).appendChild(s);
     window.pocketScale=function(k){var v=document.querySelector('meta[name=viewport]');
       if(!v){v=document.createElement('meta');v.name='viewport';document.head.appendChild(v);}
-      var c='width=device-width, initial-scale='+k+', minimum-scale='+k+', maximum-scale='+k+', user-scalable=no';if(v.content!==c)v.content=c;};
+      var c='width=device-width, initial-scale='+k+', minimum-scale='+k+', maximum-scale='+k+', user-scalable=no';if(v.content!==c){scaled=Date.now();v.content=c;}};
+    var scaled=0;   // (a page that scales itself hears of a new size too: that is no turn of the phone)
     document.addEventListener('pointerdown',function(e){window.pocketTap=e.clientY/Math.max(1,window.innerHeight);},true);
     function canvas(){return document.querySelector('#noVNC_container canvas');}
     // The display hears of a new size once it has stayed for 0.7 s. A phone being turned gives several
@@ -269,6 +270,7 @@ struct LinuxAppPage: View {
     var still=0,was=null;(function(){var b=document.getElementById('noVNC_container');if(!b||!window.ResizeObserver)return;
       new ResizeObserver(function(){if(!still)was=b.getBoundingClientRect();}).observe(b);
       window.addEventListener('resize',function(){
+        if(!still&&Date.now()-scaled<300)return;
         if(!still){if(!was||was.width<40||was.height<40)return;b.style.flex='none';b.style.width=was.width+'px';b.style.height=was.height+'px';}
         clearTimeout(still);still=setTimeout(function(){still=0;b.style.flex=b.style.width=b.style.height='';},700);},true);})();
     window.pocketFit=function(){window.scrollTo(0,0);var c=canvas(),b=document.getElementById('noVNC_container');if(!c||!b)return;
@@ -278,8 +280,8 @@ struct LinuxAppPage: View {
         // and it can miss the second: a black strip stays. Another size for a moment, then this one again
         // (one pixel: it may stay one size behind).
         var k=c.width+'x'+c.height;if(!strip(c)){told='';return;}if(told===k+k)return;told=told===k?k+k:k;
-        asking=true;b.style.height=(r.height-1)+'px';setTimeout(function(){b.style.height='';setTimeout(function(){asking=false;},900);},1500);return;}
-      b.style.height=(r.height-1)+'px';setTimeout(function(){b.style.height='';},250);};
+        asking=true;b.style.height=(r.height-1)+'px';setTimeout(function(){if(!still)b.style.height='';setTimeout(function(){asking=false;},900);},1500);return;}
+      b.style.height=(r.height-1)+'px';setTimeout(function(){if(!still)b.style.height='';},250);};
     var asking=false,told='';
     function strip(c){var x=c.getContext('2d'),w=c.width,h=c.height;if(w<40||h<40)return false;
       function black(d){for(var i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2])return false;return true;}
@@ -457,11 +459,11 @@ final class LinuxKeyboard: UITextView, UITextViewDelegate {
         add(plain(), "Esc", nil, "Escape") { [weak self] in self?.key("Escape", "Escape") }
         add(ctrlButton, "Ctrl", nil, "Control") { [weak self] in self?.ctrl.toggle() }
         add(plain(), "", "arrow.right.to.line", "Tab") { [weak self] in self?.key("Tab", "Tab") }
-        add(plain(), "", "arrow.left", "Left") { [weak self] in self?.key("ArrowLeft", "ArrowLeft") }
-        add(plain(), "", "arrow.up", "Up") { [weak self] in self?.key("ArrowUp", "ArrowUp") }
-        add(plain(), "", "arrow.down", "Down") { [weak self] in self?.key("ArrowDown", "ArrowDown") }
-        add(plain(), "", "arrow.right", "Right") { [weak self] in self?.key("ArrowRight", "ArrowRight") }
-        add(plain(), "", "keyboard.chevron.compact.down", "Hide keyboard") { [weak self] in self?.hide() }
+        add(plain(), "", "arrow.left", String(localized: "Left arrow")) { [weak self] in self?.key("ArrowLeft", "ArrowLeft") }
+        add(plain(), "", "arrow.up", String(localized: "Up arrow")) { [weak self] in self?.key("ArrowUp", "ArrowUp") }
+        add(plain(), "", "arrow.down", String(localized: "Down arrow")) { [weak self] in self?.key("ArrowDown", "ArrowDown") }
+        add(plain(), "", "arrow.right", String(localized: "Right arrow")) { [weak self] in self?.key("ArrowRight", "ArrowRight") }
+        add(plain(), "", "keyboard.chevron.compact.down", String(localized: "Hide keyboard")) { [weak self] in self?.hide() }
         v.addSubview(row)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 6),

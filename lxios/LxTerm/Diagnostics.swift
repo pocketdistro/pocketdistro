@@ -27,8 +27,9 @@ final class Diagnostics: NSObject, MXMetricManagerSubscriber {
         queue.async {
             let f = events
             if let h = try? FileHandle(forWritingTo: f) {
-                h.seekToEndOfFile(); h.write(Data(line.utf8))
-                let size = h.offsetInFile; try? h.close()
+                // (the throwing calls: the old ones end the app when the storage is full)
+                _ = try? h.seekToEnd(); try? h.write(contentsOf: Data(line.utf8))
+                let size = (try? h.offset()) ?? 0; try? h.close()
                 if size > 400_000, let d = try? Data(contentsOf: f) { try? d.suffix(200_000).write(to: f) }
             } else {
                 try? Data(line.utf8).write(to: f)

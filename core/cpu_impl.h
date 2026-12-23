@@ -24,7 +24,7 @@ static inline uint8_t *gptr(struct aoi_cpu *c, uint64_t a, int len, int need)
         /* Top Byte Ignore: Linux runs EL0 with TBI0 on, so data accesses ignore
          * bits 56-63 (Android tags heap pointers there). */
         if (need != AOI_PROT_X) a = AOI_TBI(a);
-        if (a + (uint64_t)len <= vm->size && (a ^ (a + (uint64_t)len - 1)) < AOI_VM_PAGE) {
+        if (a < vm->size && (a ^ (a + (uint64_t)len - 1)) < AOI_VM_PAGE) {
             uint8_t f = vm->prot[a / AOI_VM_PAGE], *h = vm->chunk[a >> AOI_VM_CHUNK_SHIFT];
             if (!f || (f & (need | AOI_PROT_MISSING)) != need) return NULL;
             if (h) return h + (a & (AOI_VM_CHUNK - 1));

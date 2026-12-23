@@ -24,28 +24,6 @@
         }
       }
     },
-    "Debian 13 is unpacked onto this iPhone once. It takes a few seconds.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Debian 13 bu iPhone'a bir kez açılır. Birkaç saniye sürer."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "首次启动时会将 Debian 13 解包到这台 iPhone，约需几秒钟。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "首次啟動時會將 Debian 13 解壓縮到這部 iPhone，約需幾秒鐘。"
-          }
-        }
-      }
-    },
     "Debian could not be prepared": {
       "localizations": {
         "tr": {
@@ -64,50 +42,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法準備 Debian"
-          }
-        }
-      }
-    },
-    "Second shell": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İkinci kabuk"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "第二个终端"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "第二個終端機"
-          }
-        }
-      }
-    },
-    "New shell": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni kabuk"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新建终端"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新增終端機"
           }
         }
       }
@@ -218,28 +152,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seçme ve kopyalama seçenekleri için basılı tutun."
-          }
-        }
-      }
-    },
-    "Close shell": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kabuğu kapat"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭终端"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "關閉終端機"
           }
         }
       }
@@ -464,28 +376,6 @@
         }
       }
     },
-    "Reset Debian…": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Debian'ı sıfırla…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置 Debian…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置 Debian⋯"
-          }
-        }
-      }
-    },
     "About": {
       "localizations": {
         "tr": {
@@ -596,72 +486,6 @@
         }
       }
     },
-    "Reset Debian?": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Debian sıfırlansın mı?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置 Debian？"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "要重置 Debian 嗎？"
-          }
-        }
-      }
-    },
-    "Erase and unpack again": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sil ve yeniden aç"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "抹掉并重新解包"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除並重新解壓縮"
-          }
-        }
-      }
-    },
-    "Installed packages, your files in Debian and open shells are deleted.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kurulu paketler, Debian'daki dosyalarınız ve açık kabuklar silinir."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安装的软件包和 Debian 中的个人文件将被删除，已打开的终端将被关闭。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安裝的套件與 Debian 中的個人檔案將被刪除，已開啟的終端機將會關閉。"
-          }
-        }
-      }
-    },
     "Hide keyboard": {
       "localizations": {
         "tr": {
@@ -680,28 +504,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "收起鍵盤"
-          }
-        }
-      }
-    },
-    "Show or hide the keyboard": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Klavyeyi göster ya da gizle"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示或收起键盘"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "顯示或收起鍵盤"
           }
         }
       }
@@ -812,28 +614,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已接收檔案：/root/Files/%@"
-          }
-        }
-      }
-    },
-    "Browser for servers in Debian": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Debian'daki sunucular için tarayıcı"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "浏览 Debian 中的服务器"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "瀏覽 Debian 中的伺服器"
           }
         }
       }
@@ -1080,28 +860,6 @@
         }
       }
     },
-    "Everything installed or changed in it is deleted, and its tabs are closed.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İçinde kurulan ya da değiştirilen her şey silinir, sekmeleri kapanır."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此发行版中安装的内容和所有更改都将被删除，其标签页也将关闭。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此發行版中安裝的內容與所有更動都將被刪除，其分頁也將關閉。"
-          }
-        }
-      }
-    },
     "%@ · included": {
       "localizations": {
         "tr": {
@@ -1190,50 +948,6 @@
         }
       }
     },
-    "Ports: servers running in the shells": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Portlar: kabuklarda çalışan sunucular"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "端口：终端中运行的服务器"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "連接埠：終端機中執行的伺服器"
-          }
-        }
-      }
-    },
-    "Get more…": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Başka dağıtım indir…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "获取更多发行版…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取得更多發行版⋯"
-          }
-        }
-      }
-    },
     "No servers are running.": {
       "localizations": {
         "tr": {
@@ -1283,7 +997,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kabuklarınızda dinleyen sunucular. Pocket Distro açık kaldıkça çalışmaya devam ederler."
+            "value": "Kabuklarınızda çalışan sunucular. Pocket Distro açık kaldıkça çalışmaya devam ederler."
           }
         },
         "zh-Hans": {
@@ -1328,28 +1042,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Port"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "端口"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "連接埠"
-          }
-        }
-      }
-    },
-    "Ports": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Portlar"
           }
         },
         "zh-Hans": {
@@ -1516,28 +1208,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下一頁"
-          }
-        }
-      }
-    },
-    "Automatic (light or dark, as the iPhone)": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Otomatik (iPhone'a göre açık ya da koyu)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动（跟随 iPhone 的浅色或深色外观）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動（配合 iPhone 的淺色或深色外觀）"
           }
         }
       }
@@ -1723,7 +1393,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ok tuşunu basılı tutarak yineleyin."
+            "value": "Yinelemek için ok tuşunu basılı tutun."
           }
         },
         "zh-Hans": {
@@ -1868,50 +1538,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "要重置 %@ 嗎？"
-          }
-        }
-      }
-    },
-    "Erase and download again": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sil ve yeniden indir"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "抹掉并重新下载"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除並重新下載"
-          }
-        }
-      }
-    },
-    "Everything installed or changed in it is deleted and a fresh copy is downloaded. Its tabs are closed.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İçinde kurulan ya da değiştirilen her şey silinir ve temiz bir kopya indirilir. Sekmeleri kapanır."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此发行版中安装的内容和所有更改都将被删除，标签页将关闭，并重新下载一份系统。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此發行版中安裝的內容與所有更動都將被刪除，分頁將關閉，並會重新下載一份系統。"
           }
         }
       }
@@ -3077,7 +2703,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "打開「捷徑」，點一下「自動化」，再點 + 來新增自動化操作。"
+            "value": "開啟「捷徑」，點一下「自動化」，再點 + 來新增自動化操作。"
           }
         }
       }
@@ -3148,28 +2774,6 @@
         }
       }
     },
-    "Example": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Örnek"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "示例"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "範例"
-          }
-        }
-      }
-    },
     "Run Every Day": {
       "localizations": {
         "tr": {
@@ -3219,7 +2823,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pocket Distro'yu beğendin mi? Diğer uygulamalarıma göz at"
+            "value": "Pocket Distro'yu beğendiniz mi? Diğer uygulamalarıma göz atın"
           }
         },
         "zh-Hans": {
@@ -3276,28 +2880,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "這些發行版使用各專案未經修改的官方 arm64 映像檔，從 Docker Hub 下載並核對 SHA-256 摘要。Arch Linux ARM 則如同 pacstrap，從自己的套件庫逐一安裝套件。下載後，點一下 + 即可選擇發行版並開啟分頁。本 App 為非官方專案，與上述專案無隸屬關係，也未獲其背書。"
-          }
-        }
-      }
-    },
-    "Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this iPhone in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linux dağıtımlarının kendi arm64 programları (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM) değiştirilmeden, bu iPhone'da JIT'siz bir AArch64 yorumlayıcısı ve Linux sistem çağrısı katmanıyla çalışır. Bu projelerle bağlantılı değildir, onlarca desteklenmez."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此 iPhone 通过无 JIT 的 AArch64 解释器和 Linux 系统调用层，运行各发行版未经修改的 arm64 程序（Debian、Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE、Arch Linux ARM）。本 App 与这些项目无隶属关系，也未获其背书。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這部 iPhone 透過不使用 JIT 的 AArch64 直譯器與 Linux 系統呼叫層，執行各發行版未經修改的 arm64 程式（Debian、Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE、Arch Linux ARM）。本 App 與這些專案無隸屬關係，也未獲其背書。"
           }
         }
       }
@@ -3430,28 +3012,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除並重新開始"
-          }
-        }
-      }
-    },
-    "Installed packages, your files in it (not those in /root/Files) and its open tabs are deleted.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kurulu paketler, içindeki dosyalarınız (/root/Files'takiler hariç) ve açık sekmeleri silinir."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安装的软件包和发行版中的个人文件将被删除，已打开的标签页将关闭。/root/Files 中的文件会保留。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已安裝的套件與發行版中的個人檔案將被刪除，已開啟的分頁將關閉。/root/Files 中的檔案會保留。"
           }
         }
       }
@@ -4341,7 +3901,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu cihazdaki Linux'ta çalışan hazır araçlar: bulunduğun yerde hava, bir sitenin ayakta olup olmadığı, ağın, döviz kurları, güçlü şifre, kelime tanımı, Hacker News."
+            "value": "Bu cihazdaki Linux'ta çalışan hazır araçlar: bulunduğunuz yerde hava, bir sitenin ayakta olup olmadığı, ağınız, döviz kurları, güçlü şifre, kelime tanımı, Hacker News."
           }
         },
         "zh-Hans": {
@@ -4649,7 +4209,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "AlmaLinux'un paket araçları kısmen önceden çevrilmiş kodla çalışır; dnf de her komutta Python'u baştan başlatmak yerine kaydedilmiş bir açılıştan devam eder. Bir program beklenmedik davranırsa karşılaştırmak için kapatın; Pocket Distro bir sonraki açılışında geçerli olur."
+            "value": "AlmaLinux'un paket araçları kısmen önceden çevrilmiş kodla çalışır; dnf de her komutta Python'u baştan başlatmak yerine kaydedilmiş bir açılıştan devam eder. Bir program beklenmedik davranırsa karşılaştırmak için kapatın; değişiklik, Pocket Distro'nun bir sonraki açılışında geçerli olur."
           }
         },
         "zh-Hans": {
@@ -4693,7 +4253,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bir komut çalışırken (kurulum, indirme, derleme) Pocket Distro'dan çıkarsan çalışmaya devam eder; ilerlemesi kilit ekranında ve Dynamic Island'da görünür. Telefonun kaynağa ihtiyacı olursa iOS yine de durdurabilir; sen de oradan durdurabilirsin."
+            "value": "Bir komut çalışırken (kurulum, indirme, derleme) Pocket Distro'dan çıkarsanız komut çalışmaya devam eder; ilerlemesi Kilitli Ekran'da ve Dynamic Island'da görünür. Telefonun kaynağa ihtiyacı olursa iOS yine de durdurabilir; siz de oradan durdurabilirsiniz."
           }
         },
         "zh-Hans": {
@@ -4754,28 +4314,6 @@
         }
       }
     },
-    "The app is missing rootfs-debian.tar.gz.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App 中缺少 rootfs-debian.tar.gz。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App 中缺少 rootfs-debian.tar.gz。"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uygulamada rootfs-debian.tar.gz eksik."
-          }
-        }
-      }
-    },
     "Paused in the background": {
       "localizations": {
         "tr": {
@@ -4815,7 +4353,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 將等待你再次打開 Pocket Distro。"
+            "value": "%@ 將等待你再次開啟 Pocket Distro。"
           }
         }
       }
@@ -4974,34 +4512,12 @@
         }
       }
     },
-    "Each program comes unchanged from its project's official site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Her program, projesinin resmî sitesinden ya da GitHub sürüm sayfasından değiştirilmeden indirilir, SHA-256 değeriyle doğrulanır ve seçtiğin dağıtımın /usr/local/bin klasörüne konur. İstersen yine npm, pip ya da apt ile kendin kurabilirsin."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每个程序都原样来自其项目的官方网站或 GitHub 发布页，经 SHA-256 校验后放入你所选发行版的 /usr/local/bin。你仍可以自己用 npm、pip 或 apt 安装。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每個程式都原封不動地來自其專案的官方網站或 GitHub 發佈頁，經 SHA-256 驗證後放入你所選發行版的 /usr/local/bin。你仍可自行用 npm、pip 或 apt 安裝。"
-          }
-        }
-      }
-    },
     "Download a distribution first: Settings › Distributions.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Önce bir dağıtım indir: Ayarlar › Dağıtımlar."
+            "value": "Önce bir dağıtım indirin: Ayarlar › Dağıtımlar."
           }
         },
         "zh-Hans": {
@@ -5124,28 +4640,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已安裝"
-          }
-        }
-      }
-    },
-    "Web Apps": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Web Uygulamaları"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "网页应用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "網頁應用"
           }
         }
       }
@@ -5287,7 +4781,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Açık pencereler ve yerleri. Pocket menüsündeki Çalışma alanları'ndan yeniden açabilirsin."
+            "value": "Açık pencereler ve yerleri. Pocket menüsündeki Çalışma alanları'ndan yeniden açabilirsiniz."
           }
         },
         "zh-Hans": {
@@ -5453,7 +4947,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "要回復主資料夾嗎？"
+            "value": "要回復主檔案夾嗎？"
           }
         }
       }
@@ -5502,28 +4996,6 @@
         }
       }
     },
-    "The backup could not be read.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yedek okunamadı."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法读取备份。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法讀取備份。"
-          }
-        }
-      }
-    },
     "Back Up the Home Folder": {
       "localizations": {
         "tr": {
@@ -5541,7 +5013,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "備份主資料夾"
+            "value": "備份主檔案夾"
           }
         }
       }
@@ -5588,94 +5060,6 @@
             "value": "備份"
           }
         }
-      }
-    },
-    "Linux Apps": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linux uygulamaları"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linux 应用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linux 應用程式"
-          }
-        }
-      }
-    },
-    "Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Linux Apps in the Pocket menu opens Linux programs with windows, each in a window of its own; the first open installs it.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal programları (Claude Code, Codex, Python, git…) ve web sayfası olan her şey (VS Code, Jupyter, kendi siteleriniz) pencerelerde açılır. Pocket menüsündeki Linux uygulamaları, pencereli Linux programlarını her biri kendi penceresinde açar; ilk açılışta kurulur."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "终端程序（Claude Code、Codex、Python、git…）以及任何带网页的程序（VS Code、Jupyter、你自己的网站）都在窗口中打开。Pocket 菜单中的 Linux 应用会在各自的窗口中打开带窗口的 Linux 程序；首次打开时会自动安装。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "終端機程式（Claude Code、Codex、Python、git…）以及任何有網頁的程式（VS Code、Jupyter、你自己的網站）都會在視窗中開啟。Pocket 選單中的 Linux 應用程式會在各自的視窗中開啟有視窗的 Linux 程式；第一次開啟時會自動安裝。"
-          }
-        }
-      }
-    },
-    "Get": {
-      "localizations": {
-        "tr": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "İndir"
-            }
-          },
-        "zh-Hans": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "获取"
-            }
-          },
-        "zh-Hant": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "取得"
-            }
-          }
-      }
-    },
-    "Linux programs with windows, ready-made: Get downloads one (a minute or two on Wi-Fi) and opens it as a window on the Desktop.": {
-      "localizations": {
-        "tr": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Pencereli Linux programları, hazır: İndir'e dokununca program iner (Wi-Fi'da bir iki dakika) ve masaüstünde bir pencere olarak açılır."
-            }
-          },
-        "zh-Hans": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "带窗口的 Linux 程序，已预先准备好：点“获取”即可下载（Wi-Fi 下一两分钟），并在桌面上以窗口打开。"
-            }
-          },
-        "zh-Hant": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "具視窗的 Linux 程式，已預先準備好：點「取得」即可下載（Wi-Fi 下一兩分鐘），並在桌面上以視窗開啟。"
-            }
-          }
       }
     },
     "Getting %@…": {
@@ -5727,7 +5111,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex senden izin istiyor."
+            "value": "Codex sizden izin istiyor."
           }
         },
         "zh-Hans": {
@@ -6167,7 +5551,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu kodu kopyala, sonra sayfaya gir:"
+            "value": "Bu kodu kopyalayın, sonra sayfaya girin:"
           }
         },
         "zh-Hans": {
@@ -6399,7 +5783,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在終端機中打開"
+            "value": "在終端機中開啟"
           }
         }
       }
@@ -6421,7 +5805,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "打開檔案"
+            "value": "開啟檔案"
           }
         }
       }
@@ -6443,7 +5827,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "打開頁面"
+            "value": "開啟頁面"
           }
         }
       }
@@ -6607,7 +5991,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kendi hesabınla bir kez giriş yap. Girişi Codex'in kendisi, OpenAI'ın sayfasında yapar."
+            "value": "Kendi hesabınızla bir kez giriş yapın. Girişi Codex'in kendisi, OpenAI'ın sayfasında yapar."
           }
         },
         "zh-Hans": {
@@ -6695,7 +6079,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Düşünme"
+            "value": "Düşünme düzeyi"
           }
         },
         "zh-Hans": {
@@ -6783,7 +6167,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kodla"
+            "value": "Kod ile"
           }
         },
         "zh-Hans": {
@@ -6910,34 +6294,12 @@
         }
       }
     },
-    "Still starting. What it prints is in its terminal window.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hâlâ açılıyor. Yazdıkları terminal penceresinde."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "仍在启动。它的输出在其终端窗口中。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "仍在啟動。它的輸出在其終端機視窗中。"
-          }
-        }
-      }
-    },
     "Tap the keyboard button above to type.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yazmak için yukarıdaki klavye düğmesine dokun."
+            "value": "Yazmak için yukarıdaki klavye düğmesine dokunun."
           }
         },
         "zh-Hans": {
@@ -6971,7 +6333,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在打開 %@…"
+            "value": "正在開啟 %@…"
           }
         }
       }
@@ -7042,56 +6404,12 @@
         }
       }
     },
-    "Linux programs with windows": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pencereli Linux programları"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "带窗口的 Linux 程序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有視窗的 Linux 程式"
-          }
-        }
-      }
-    },
-    "LibreOffice Writer, Gnumeric, Thonny and more, ready-made: downloaded once, each in a window of its own.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LibreOffice Writer, Gnumeric, Thonny ve dahası hazır gelir: bir kez indirilir, her biri kendi penceresinde açılır."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LibreOffice Writer、Gnumeric、Thonny 等现成程序：下载一次，各自在自己的窗口中打开。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LibreOffice Writer、Gnumeric、Thonny 等現成程式：下載一次，各自在自己的視窗中打開。"
-          }
-        }
-      }
-    },
     "Codex as a chat": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sohbet olarak Codex"
+            "value": "Codex ile sohbet"
           }
         },
         "zh-Hans": {
@@ -7113,7 +6431,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex ile dokunmaya uygun bir pencerede konuş: değişiklikleri, komutları ve soruları düğmelerle. Kendi OpenAI hesabınla."
+            "value": "Codex ile dokunmaya uygun bir pencerede konuşun; değişiklikleri, komutları ve soruları düğmelerle yanıtlayın. Kendi OpenAI hesabınızla çalışır."
           }
         },
         "zh-Hans": {
@@ -7154,7 +6472,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "重新打開"
+            "value": "重新開啟"
           }
         }
       }
@@ -7176,29 +6494,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 未能打開。"
-          }
-        }
-      }
-    },
-    "What it printed is in its terminal window.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yazdıkları terminal penceresinde."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "其输出在终端窗口中。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "其輸出在終端機視窗中。"
+            "value": "%@ 未能開啟。"
           }
         }
       }
@@ -7267,13 +6563,6 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機程式（Claude Code、Codex、Python、git…）以及任何有網頁的內容（VS Code、Jupyter、你自己的網站）都在視窗中開啟。帶視窗的 Linux 程式（LibreOffice Writer、Thonny…）各自在自己的視窗中開啟。它們都在「程式」裡。" } }
       }
     },
-    "Get More Programs…": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Daha Fazla Program…" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "获取更多程序…" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "取得更多程式…" } }
-      }
-    },
     "Show the Terminal": {
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Terminalini Göster" } },
@@ -7332,7 +6621,7 @@
     },
     "Write Python, made for learning": {
       "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Python yazın, öğrenmek için" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Python öğrenmek ve yazmak için" } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "编写 Python，适合学习" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "撰寫 Python，適合學習" } }
       }
@@ -7582,20 +6871,6 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "免費試用 %lld 天" } }
       }
     },
-    "Trial: %lld days left": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Deneme: %lld gün kaldı" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "试用：还剩 %lld 天" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "試用：還剩 %lld 天" } }
-      }
-    },
-    "Everything in Pro for %lld days, free. Then the Desktop, VS Code and programs with windows lock unless you buy Pro once. Nothing is charged by itself, and your files stay.": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "%lld gün boyunca Pro'daki her şey ücretsiz. Sonra Masaüstü, VS Code ve pencereli programlar, Pro'yu bir kez satın almazsanız kilitlenir. Kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 天内免费使用 Pro 的全部功能。之后，除非一次性购买 Pro，否则桌面、VS Code 和带窗口的程序将被锁定。不会自动扣费，你的文件会保留。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 天內免費使用 Pro 的全部功能。之後，除非一次性購買 Pro，否則桌面、VS Code 和帶視窗的程式將被鎖定。不會自動扣款，你的檔案會保留。" } }
-      }
-    },
     "Your free trial has ended. Your files and programs are still here: buy Pro once to go on.": {
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Ücretsiz denemeniz bitti. Dosyalarınız ve programlarınız duruyor: devam etmek için Pro'yu bir kez satın alın." } },
@@ -7610,25 +6885,11 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "此裝置的可用空間不足：需要 %@。" } }
       }
     },
-    "%@ opens in a window on the Desktop, which is part of Pro.": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "%@, Pro'nun bir parçası olan Masaüstü'nde pencerede açılır." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 在桌面的窗口中打开，桌面是 Pro 的一部分。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 在桌面的視窗中打開，桌面是 Pro 的一部分。" } }
-      }
-    },
     "Linux programs in windows": {
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Pencerelerde Linux programları" } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "窗口中的 Linux 程序" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "視窗中的 Linux 程式" } }
-      }
-    },
-    "Writing, spreadsheets, drawing, Python: they open here by touch, with the iPhone's keyboard.": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Yazı, tablo, çizim, Python: burada dokunarak ve iPhone klavyesiyle kullanılır." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "写作、表格、绘图、Python：在这里用触控和 iPhone 键盘操作。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "寫作、表格、繪圖、Python：在這裡用觸控和 iPhone 鍵盤操作。" } }
       }
     },
     "A code editor": {
@@ -7663,14 +6924,7 @@
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Masaüstü'nde açılan programlar kendi projelerinin özgür yazılımlarıdır. Pro'nun ücreti onlar için değil, Masaüstü içindir." } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "在桌面上打开的程序是各自项目的自由软件。Pro 的费用用于桌面，而不是这些程序。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在桌面上打開的程式是各自專案的自由軟體。Pro 的費用用於桌面，而不是這些程式。" } }
-      }
-    },
-    "Everything in Pro for %lld days. Then the Desktop and the windows on it close unless you buy Pro, once, for %@. No subscription, nothing is charged by itself, and your files stay.": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "%1$lld gün boyunca Pro'daki her şey açık. Sonra Pro'yu bir kez %2$@ karşılığında satın almazsanız Masaüstü ve üzerindeki pencereler kapanır. Abonelik yok, kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%1$lld 天内可使用 Pro 的全部功能。之后，除非以 %2$@ 一次性购买 Pro，否则桌面及其窗口将关闭。无订阅，不会自动扣费，你的文件会保留。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%1$lld 天內可使用 Pro 的全部功能。之後，除非以 %2$@ 一次性購買 Pro，否則桌面及其視窗將關閉。無訂閱，不會自動扣款，你的檔案會保留。" } }
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在桌面上開啟的程式是各自專案的自由軟體。Pro 的費用用於桌面，而不是這些程式。" } }
       }
     },
     "One purchase, yours for good, also on your other devices with the same Apple Account.": {
@@ -7698,7 +6952,7 @@
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Üzerinde neler açılır" } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "可以打开什么" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "可以打開什麼" } }
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "可以開啟什麼" } }
       }
     },
     "On Pocket Distro Desktop": {
@@ -7773,51 +7027,37 @@
     },
     "These are your real files": {
       "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Bunlar gerçek dosyaların" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bunlar gerçek dosyalarınız" } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "这些是你的真实文件" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "這些是你的真實檔案" } }
       }
     },
     "What a command or program changes or deletes in a linked folder is changed or deleted in the folder itself, and on your other devices if it syncs. You can make a linked folder read only.": {
       "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Bir komutun ya da programın bağlı klasörde değiştirdiği veya sildiği dosya, klasörün kendisinde de değişir veya silinir; klasör eşitleniyorsa diğer cihazlarında da. Bağlı klasörü salt okunur yapabilirsin." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "命令或程序在链接的文件夹中更改或删除的内容，会在该文件夹本身中更改或删除；如果文件夹会同步，你的其他设备上也一样。你可以将链接的文件夹设为只读。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "指令或程式在連結的檔案夾中更改或刪除的內容，會在該檔案夾本身中更改或刪除；如果檔案夾會同步，你的其他裝置上也一樣。你可以將連結的檔案夾設為唯讀。" } }
+        "tr": { "stringUnit": { "state": "translated", "value": "Bir komutun ya da programın bağlı klasörde değiştirdiği veya sildiği dosya, klasörün kendisinde de değişir veya silinir; klasör eşitleniyorsa diğer cihazlarınızda da. Bağlı klasörü salt okunur yapabilirsiniz." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "命令或程序在已链接的文件夹中更改或删除的内容，会在该文件夹本身中更改或删除；如果文件夹会同步，你的其他设备上也一样。你可以将已链接的文件夹设为只读。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "指令或程式在已連結的檔案夾中更改或刪除的內容，會在該檔案夾本身中更改或刪除；如果檔案夾會同步，你的其他裝置上也一樣。你可以將已連結的檔案夾設為唯讀。" } }
       }
     },
     "Choose a folder from the Files app, such as your notes in iCloud Drive. Linux sees it in /mnt, in every distribution, and it stays linked. These are the real files: what you change or delete there changes in the folder itself.": {
       "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Dosyalar uygulamasından bir klasör seç, örneğin iCloud Drive'daki notların. Linux onu her dağıtımda /mnt içinde görür ve bağlantı kalıcıdır. Bunlar gerçek dosyalardır: orada değiştirdiğin veya sildiğin şey klasörün kendisinde de değişir." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyalar uygulamasından bir klasör seçin, örneğin iCloud Drive'daki notlarınız. Linux onu her dağıtımda /mnt içinde görür ve bağlantı kalıcıdır. Bunlar gerçek dosyalardır: orada değiştirdiğiniz veya sildiğiniz şey klasörün kendisinde de değişir." } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "从“文件”App 中选择一个文件夹，例如 iCloud 云盘中的笔记。Linux 会在每个发行版的 /mnt 中看到它，并保持链接。这些是真实文件：你在那里更改或删除的内容会在文件夹本身中改变。" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "從「檔案」App 中選擇一個檔案夾，例如 iCloud 雲碟中的筆記。Linux 會在每個發行版的 /mnt 中看到它，並保持連結。這些是真實檔案：你在那裡更改或刪除的內容會在檔案夾本身中改變。" } }
       }
     },
     "For a folder in iCloud Drive, touch and hold it in the Files app and choose Keep Downloaded. Linked folders are not in the accelerated engine's tabs (⚡).": {
       "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "iCloud Drive'daki bir klasör için, Dosyalar uygulamasında klasöre basılı tutup İndirilmiş Olarak Tut'u seç. Bağlı klasörler hızlandırılmış motorun sekmelerinde (⚡) görünmez." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "对于 iCloud 云盘中的文件夹，请在“文件”App 中按住它并选取“保持下载”。链接的文件夹不会出现在加速引擎的标签页（⚡）中。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "對於 iCloud 雲碟中的檔案夾，請在「檔案」App 中按住它並選擇「保留下載項目」。連結的檔案夾不會出現在加速引擎的分頁（⚡）中。" } }
+        "tr": { "stringUnit": { "state": "translated", "value": "iCloud Drive'daki bir klasör için, Dosyalar uygulamasında klasöre basılı tutup İndirilmiş Olarak Tut'u seçin. Bağlı klasörler hızlandırılmış motorun sekmelerinde (⚡) görünmez." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "对于 iCloud 云盘中的文件夹，请在“文件”App 中按住它并选取“保持下载”。已链接的文件夹不会出现在加速引擎的标签页（⚡）中。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "對於 iCloud 雲碟中的檔案夾，請在「檔案」App 中按住它並選擇「保留下載項目」。已連結的檔案夾不會出現在加速引擎的分頁（⚡）中。" } }
       }
     },
     "This folder cannot be found now. Unlink it and link it again if it was moved.": {
       "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Bu klasör şu an bulunamıyor. Taşındıysa bağlantısını kaldırıp yeniden bağla." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu klasör şu an bulunamıyor. Taşındıysa bağlantısını kaldırıp yeniden bağlayın." } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "目前找不到此文件夹。如果它已被移动，请取消链接后重新链接。" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前找不到此檔案夾。如果它已被移動，請取消連結後重新連結。" } }
-      }
-    },
-    "This folder could not be linked.": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Bu klasör bağlanamadı." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法链接此文件夹。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法連結此檔案夾。" } }
-      }
-    },
-    "%@ is linked read only.": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "%@ salt okunur olarak bağlı." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 以只读方式链接。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 以唯讀方式連結。" } }
       }
     },
     "Added: %@": {
@@ -7825,6 +7065,595 @@
         "tr": { "stringUnit": { "state": "translated", "value": "Eklendi: %@" } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "已添加：%@" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "已加入：%@" } }
+      }
+    },
+    "Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this device in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Linux dağıtımlarının kendi arm64 programları (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM) değiştirilmeden, bu cihazda JIT'siz bir AArch64 yorumlayıcısı ve Linux sistem çağrısı katmanıyla çalışır. Bu projelerle bağlantılı değildir, onlarca desteklenmez." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此设备 通过无 JIT 的 AArch64 解释器和 Linux 系统调用层，运行各发行版未经修改的 arm64 程序（Debian、Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE、Arch Linux ARM）。本 App 与这些项目无隶属关系，也未获其背书。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "此裝置 透過不使用 JIT 的 AArch64 直譯器與 Linux 系統呼叫層，執行各發行版未經修改的 arm64 程式（Debian、Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE、Arch Linux ARM）。本 App 與這些專案無隸屬關係，也未獲其背書。" } }
+      }
+    },
+    "Each program comes unchanged from its project's own site or GitHub release, is checked against its SHA-256, and goes into /usr/local/bin of the distribution you pick. You can still install them yourself with npm, pip or apt.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Her program, projesinin kendi sitesinden ya da GitHub sürüm sayfasından değiştirilmeden indirilir, SHA-256 değeriyle doğrulanır ve seçtiğiniz dağıtımın /usr/local/bin klasörüne konur. İsterseniz yine npm, pip ya da apt ile kendiniz kurabilirsiniz." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "每个程序都原样来自其项目的自己的网站或 GitHub 发布页，经 SHA-256 校验后放入你所选发行版的 /usr/local/bin。你仍可以自己用 npm、pip 或 apt 安装。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "每個程式都原封不動地來自其專案的自己的網站或 GitHub 發佈頁，經 SHA-256 驗證後放入你所選發行版的 /usr/local/bin。你仍可自行用 npm、pip 或 apt 安裝。" } }
+      }
+    },
+    "Writing, spreadsheets, drawing, Python: they open here by touch, with the on-screen keyboard.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yazı, hesap tablosu, çizim, Python: burada dokunarak açılır, ekran klavyesiyle kullanılır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "写作、电子表格、绘图、Python：在这里以触控方式打开，并使用屏幕键盘。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "寫作、試算表、繪圖、Python：在這裡以觸控方式開啟，並使用螢幕鍵盤。" } }
+      }
+    },
+    "Shells, files and pages side by side, with a taskbar and the Pocket menu.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kabuklar, dosyalar ve sayfalar yan yana; görev çubuğu ve Pocket menüsüyle." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "终端、文件和网页并排显示，附任务栏和 Pocket 菜单。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機、檔案和網頁並排顯示，附工作列和 Pocket 選單。" } }
+      }
+    },
+    "%@ is free software. The Desktop, where it opens in a window, is part of Pro.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ özgür bir yazılımdır. Pencerede açıldığı Masaüstü ise Pro'nun parçasıdır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 是自由软件。它以窗口方式打开所在的桌面是 Pro 的一部分。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 是自由軟體。它以視窗方式開啟所在的桌面是 Pro 的一部分。" } }
+      }
+    },
+    "%@ is linked read only. Change it in Settings › Linked Folders.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ salt okunur olarak bağlı. Ayarlar › Bağlı Klasörler'den değiştirebilirsiniz." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 以只读方式链接。可在“设置 › 已链接的文件夹”中更改。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 以唯讀方式連結。可在「設定 › 已連結的檔案夾」中更改。" } }
+      }
+    },
+    "A name cannot contain “/”.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ad “/” içeremez." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称不能包含“/”。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "名稱不能包含「/」。" } }
+      }
+    },
+    "A part of the app is missing. Update or install Pocket Distro again from the App Store.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Uygulamanın bir parçası eksik. Pocket Distro'yu App Store'dan güncelleyin ya da yeniden yükleyin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "App 的一部分缺失。请从 App Store 更新或重新安装 Pocket Distro。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "App 的一部分遺失。請從 App Store 更新或重新安裝 Pocket Distro。" } }
+      }
+    },
+    "Automatic (light or dark, as the device)": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Otomatik (cihaza göre açık ya da koyu)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动（随设备使用浅色或深色）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "自動（隨裝置使用淺色或深色）" } }
+      }
+    },
+    "Backing up the home folder, without caches and VS Code extensions…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ana klasör yedekleniyor; önbellekler ve VS Code eklentileri hariç…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在备份主文件夹，不含缓存和 VS Code 扩展…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在備份主檔案夾，不含快取和 VS Code 延伸功能…" } }
+      }
+    },
+    "Checking the backup…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yedek denetleniyor…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在检查备份…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在檢查備份…" } }
+      }
+    },
+    "Could not copy the file": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosya kopyalanamadı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法拷贝文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法拷貝檔案" } }
+      }
+    },
+    "Debian 13 is unpacked onto this device once. It takes a few seconds.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Debian 13 yalnızca ilk açılışta bu cihaza kurulur. Birkaç saniye sürer." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Debian 13 只需在此设备上解包一次，几秒钟即可完成。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Debian 13 只需在此裝置上解開一次，幾秒鐘即可完成。" } }
+      }
+    },
+    "Delete the Backup": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yedeği Sil" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "删除备份" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "刪除備份" } }
+      }
+    },
+    "Download a Distribution…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Başka Dağıtım İndir…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "下载发行版…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "下載發行版…" } }
+      }
+    },
+    "Everything in Pro for %lld days. Then the Desktop with its windows, VS Code, the Codex chat, saved layouts, saved SSH servers and backups close unless you buy Pro, once, for %@. No subscription, nothing is charged by itself, and your files stay.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pro'daki her şey %lld gün açık. Sonra Pro'yu bir kez, %@ karşılığında satın almazsanız Masaüstü ve pencereleri, VS Code, Codex sohbeti, kayıtlı düzenler, kayıtlı SSH sunucuları ve yedekleme kapanır. Abonelik yoktur, kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 天内可使用 Pro 的全部功能。之后，除非你以 %@ 一次性购买 Pro，否则桌面及其窗口、VS Code、Codex 聊天、已存储的布局、已存储的 SSH 服务器和备份将关闭。没有订阅，不会自动扣费，你的文件会保留。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 天內可使用 Pro 的全部功能。之後，除非你以 %@ 一次性購買 Pro，否則桌面及其視窗、VS Code、Codex 聊天、已儲存的版面、已儲存的 SSH 伺服器和備份將關閉。沒有訂閱，不會自動扣款，你的檔案會保留。" } }
+      }
+    },
+    "Everything in it is deleted, also your files in /root and /home (not those in /root/Files), and a fresh copy takes its place. Its tabs are closed.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İçindeki her şey silinir, /root ve /home içindeki dosyalarınız da (/root/Files'takiler hariç); yerine temiz bir kopya gelir. Sekmeleri kapanır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "其中的所有内容都会被删除，包括 /root 和 /home 中的文件（/root/Files 中的除外），并换上全新的副本。其标签页会关闭。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "其中的所有內容都會被刪除，包括 /root 和 /home 中的檔案（/root/Files 中的除外），並換上全新的副本。其分頁會關閉。" } }
+      }
+    },
+    "Everything in it is deleted, also your files in /root and /home (not those in /root/Files). Its tabs are closed.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İçindeki her şey silinir, /root ve /home içindeki dosyalarınız da (/root/Files'takiler hariç). Sekmeleri kapanır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "其中的所有内容都会被删除，包括 /root 和 /home 中的文件（/root/Files 中的除外）。其标签页会关闭。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "其中的所有內容都會被刪除，包括 /root 和 /home 中的檔案（/root/Files 中的除外）。其分頁會關閉。" } }
+      }
+    },
+    "Minimal": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "En az" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "极低" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "極低" } }
+      }
+    },
+    "Low": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Düşük" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "低" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "低" } }
+      }
+    },
+    "Medium": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Orta" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "中" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "中" } }
+      }
+    },
+    "High": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yüksek" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "高" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "高" } }
+      }
+    },
+    "Very high": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Çok yüksek" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "极高" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "極高" } }
+      }
+    },
+    "Home Folder": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ana Klasör" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "主文件夹" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "主檔案夾" } }
+      }
+    },
+    "Install More Programs…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Daha Fazla Program Kur…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "安装更多程序…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "安裝更多程式…" } }
+      }
+    },
+    "Layouts, servers and backup": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Düzenler, sunucular ve yedekleme" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "布局、服务器和备份" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "版面、伺服器和備份" } }
+      }
+    },
+    "Save window layouts and SSH servers, and back up your home folder.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencere düzenlerini ve SSH sunucularını kaydedin, ana klasörünüzü yedekleyin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "存储窗口布局和 SSH 服务器，并备份你的主文件夹。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "儲存視窗版面和 SSH 伺服器，並備份你的主檔案夾。" } }
+      }
+    },
+    "Not everything could be restored.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Her şey geri yüklenemedi." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未能恢复全部内容。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "未能回復全部內容。" } }
+      }
+    },
+    "On the Desktop": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Masaüstü'nde" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在桌面上" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在桌面上" } }
+      }
+    },
+    "Port 8080 is used by another program. Stop it, then start VS Code.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "8080 numaralı portu başka bir program kullanıyor. Onu durdurun, sonra VS Code'u başlatın." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "端口 8080 正被另一个程序使用。请先停止它，再启动 VS Code。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "連接埠 8080 正被另一個程式使用。請先停止它，再啟動 VS Code。" } }
+      }
+    },
+    "Repair keeps your files in /root and /home. Erase deletes them, the installed packages and its open tabs; only /root/Files stays.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Onar, /root ve /home içindeki dosyalarınızı korur. Sil ise onları, kurulu paketleri ve açık sekmeleri siler; yalnızca /root/Files kalır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "“修复”会保留 /root 和 /home 中的文件。“抹掉”会删除这些文件、已安装的软件包和打开的标签页，只保留 /root/Files。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "「修復」會保留 /root 和 /home 中的檔案。「清除」會刪除這些檔案、已安裝的套件和開啟的分頁，只保留 /root/Files。" } }
+      }
+    },
+    "Save…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kaydet…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "存储…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "儲存…" } }
+      }
+    },
+    "Second Tab": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İkinci Sekme" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "第二个标签页" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "第二個分頁" } }
+      }
+    },
+    "Servers (%lld)": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Sunucular (%lld)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "服务器 (%lld)" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "伺服器 (%lld)" } }
+      }
+    },
+    "The App Store could not confirm this purchase. Try Restore Purchase.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "App Store bu satın almayı doğrulayamadı. Satın Almayı Geri Yükle'yi deneyin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "App Store 无法确认此次购买。请尝试“恢复购买”。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "App Store 無法確認此次購買。請嘗試「回復購買」。" } }
+      }
+    },
+    "The backup could not be read. Choose a file named pocketdistro-home-….tar.gz.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yedek okunamadı. Adı pocketdistro-home-….tar.gz olan bir dosya seçin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法读取备份。请选取名为 pocketdistro-home-….tar.gz 的文件。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法讀取備份。請選擇名為 pocketdistro-home-….tar.gz 的檔案。" } }
+      }
+    },
+    "The backup failed.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yedekleme başarısız oldu." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "备份失败。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "備份失敗。" } }
+      }
+    },
+    "The backup is not saved yet": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yedek henüz kaydedilmedi" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "备份尚未存储" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "備份尚未儲存" } }
+      }
+    },
+    "The backup is ready. Choose where to save it.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yedek hazır. Nereye kaydedileceğini seçin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "备份已就绪。请选取存储位置。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "備份已就緒。請選擇儲存位置。" } }
+      }
+    },
+    "The checksum of the download does not match: it was not used. Try again.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İndirilen dosyanın sağlama değeri uyuşmuyor: kullanılmadı. Tekrar deneyin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "下载内容的校验和不匹配，因此未使用。请重试。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "下載內容的檢查碼不符，因此未使用。請重試。" } }
+      }
+    },
+    "The home folder is restored.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ana klasör geri yüklendi." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "主文件夹已恢复。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "主檔案夾已回復。" } }
+      }
+    },
+    "This backup is damaged or incomplete. Nothing was changed.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu yedek bozuk ya da eksik. Hiçbir şey değiştirilmedi." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此备份已损坏或不完整。未作任何更改。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "此備份已損壞或不完整。未作任何更改。" } }
+      }
+    },
+    "This file is too large to edit here (over 2 MB). Open it in a shell, for example with less or nano.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu dosya burada düzenlenemeyecek kadar büyük (2 MB'tan fazla). Bir kabukta açın, örneğin less ya da nano ile." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此文件太大，无法在这里编辑（超过 2 MB）。请在终端中打开，例如使用 less 或 nano。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "此檔案太大，無法在這裡編輯（超過 2 MB）。請在終端機中開啟，例如使用 less 或 nano。" } }
+      }
+    },
+    "This folder could not be linked. Choose it again, or another folder.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu klasör bağlanamadı. Yeniden seçin ya da başka bir klasör seçin." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法链接此文件夹。请重新选取，或选取其他文件夹。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法連結此檔案夾。請重新選擇，或選擇其他檔案夾。" } }
+      }
+    },
+    "VS Code as code-server, running in Debian on this device. About 220 MB.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "code-server olarak VS Code; bu cihazda, Debian içinde çalışır. Yaklaşık 220 MB." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "以 code-server 形式提供的 VS Code，在此设备的 Debian 中运行。约 220 MB。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "以 code-server 形式提供的 VS Code，在此裝置的 Debian 中執行。約 220 MB。" } }
+      }
+    },
+    "VS Code has stopped.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "VS Code durdu." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "VS Code 已停止。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "VS Code 已停止。" } }
+      }
+    },
+    "[time limit reached]": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "[süre sınırına ulaşıldı]" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "[已达到时间限制]" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "[已達到時間限制]" } }
+      }
+    },
+    "Your files could not be moved into the new copy. They are kept; start Pocket Distro again to finish.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyalarınız yeni kopyaya taşınamadı. Güvendeler; tamamlamak için Pocket Distro'yu yeniden başlatın." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法将你的文件移入新副本。文件已保留；请重新启动 Pocket Distro 以完成操作。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法將你的檔案移入新副本。檔案已保留；請重新啟動 Pocket Distro 以完成操作。" } }
+      }
+    },
+    "Anthropic's coding agent": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Anthropic'in kodlama aracı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Anthropic 的编程智能体" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Anthropic 的程式設計代理" } }
+      }
+    },
+    "OpenAI's coding agent": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "OpenAI'ın kodlama aracı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "OpenAI 的编程智能体" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "OpenAI 的程式設計代理" } }
+      }
+    },
+    "Open source coding agent": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Açık kaynaklı kodlama aracı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "开源编程智能体" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "開源程式設計代理" } }
+      }
+    },
+    "JavaScript runtime, LTS": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "JavaScript çalışma ortamı, LTS" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "JavaScript 运行时，LTS" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "JavaScript 執行環境，LTS" } }
+      }
+    },
+    "JavaScript runtime and toolkit": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "JavaScript çalışma ortamı ve araçları" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "JavaScript 运行时和工具包" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "JavaScript 執行環境和工具組" } }
+      }
+    },
+    "JavaScript and TypeScript runtime": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "JavaScript ve TypeScript çalışma ortamı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "JavaScript 和 TypeScript 运行时" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "JavaScript 和 TypeScript 執行環境" } }
+      }
+    },
+    "The Go toolchain": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Go dili ve derleyicisi" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Go 工具链" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Go 工具鏈" } }
+      }
+    },
+    "Installs Rust (rustc, cargo)": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Rust'ı kurar (rustc, cargo)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "安装 Rust（rustc、cargo）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "安裝 Rust（rustc、cargo）" } }
+      }
+    },
+    "Python packages and versions, fast": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Python paketleri ve sürümleri, hızlı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "快速管理 Python 包和版本" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "快速管理 Python 套件和版本" } }
+      }
+    },
+    "GitHub from the terminal": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminalden GitHub" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在终端中使用 GitHub" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在終端機中使用 GitHub" } }
+      }
+    },
+    "Git in a terminal UI": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminal arayüzüyle Git" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "终端界面的 Git" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機介面的 Git" } }
+      }
+    },
+    "Python linter and formatter": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Python kod denetleyici ve biçimlendirici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Python 代码检查和格式化工具" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Python 程式碼檢查和格式化工具" } }
+      }
+    },
+    "Finds bugs in shell scripts": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kabuk betiklerindeki hataları bulur" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "查找 shell 脚本中的错误" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "找出 shell 指令稿中的錯誤" } }
+      }
+    },
+    "Static site generator": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Statik site üretici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "静态网站生成器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "靜態網站產生器" } }
+      }
+    },
+    "Web server with automatic HTTPS": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Otomatik HTTPS'li web sunucusu" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动启用 HTTPS 的 Web 服务器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "自動啟用 HTTPS 的網頁伺服器" } }
+      }
+    },
+    "Kubernetes from the terminal": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminalden Kubernetes" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在终端中使用 Kubernetes" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在終端機中使用 Kubernetes" } }
+      }
+    },
+    "Infrastructure as code": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kod olarak altyapı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "基础设施即代码" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "基礎設施即程式碼" } }
+      }
+    },
+    "Command runner": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Komut çalıştırıcı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "命令运行器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "指令執行工具" } }
+      }
+    },
+    "Command benchmarks": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Komutların hızını ölçer" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "命令基准测试" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "指令效能測試" } }
+      }
+    },
+    "Fast search in files (rg)": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyalarda hızlı arama (rg)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "快速搜索文件内容 (rg)" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "快速搜尋檔案內容 (rg)" } }
+      }
+    },
+    "Fast, friendly find": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Hızlı ve kolay find" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "快速易用的 find" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "快速易用的 find" } }
+      }
+    },
+    "cat with colours": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Renkli cat" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "带颜色的 cat" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "帶顏色的 cat" } }
+      }
+    },
+    "Fuzzy finder": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bulanık arama aracı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "模糊查找工具" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "模糊搜尋工具" } }
+      }
+    },
+    "JSON processor": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "JSON işleyici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "JSON 处理工具" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "JSON 處理工具" } }
+      }
+    },
+    "YAML processor": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "YAML işleyici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "YAML 处理工具" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "YAML 處理工具" } }
+      }
+    },
+    "A modern ls": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Modern bir ls" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "现代版 ls" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "現代版 ls" } }
+      }
+    },
+    "Smarter cd": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Daha akıllı cd" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "更智能的 cd" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "更聰明的 cd" } }
+      }
+    },
+    "Shell prompt": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kabuk istemi" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Shell 提示符" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Shell 提示字元" } }
+      }
+    },
+    "Markdown in the terminal": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminalde Markdown" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在终端中阅读 Markdown" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在終端機中閱讀 Markdown" } }
+      }
+    },
+    "Files to and from cloud storage": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bulut depolamayla dosya aktarımı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "与云存储互传文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "與雲端儲存空間互傳檔案" } }
+      }
+    },
+    "Vim-based editor": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Vim tabanlı düzenleyici" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "基于 Vim 的编辑器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "以 Vim 為基礎的編輯器" } }
+      }
+    },
+    "Easy terminal editor": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Kolay terminal düzenleyicisi" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "简单易用的终端编辑器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "簡單易用的終端機編輯器" } }
+      }
+    },
+    "Terminal workspace": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminal çalışma alanı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "终端工作区" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "終端機工作區" } }
+      }
+    },
+    "VS Code in the browser (code-server), for Pocket Distro Desktop": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcıda VS Code (code-server), Pocket Distro Desktop için" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浏览器中的 VS Code (code-server)，用于 Pocket Distro Desktop" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瀏覽器中的 VS Code (code-server)，用於 Pocket Distro Desktop" } }
+      }
+    },
+    "Your Linux files in a web page: upload, download, edit, share": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Linux dosyalarınız bir web sayfasında: yükleyin, indirin, düzenleyin, paylaşın" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在网页中管理 Linux 文件：上传、下载、编辑、共享" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在網頁中管理 Linux 檔案：上傳、下載、編輯、分享" } }
+      }
+    },
+    "Trial: %lld days left": {
+      "localizations": {
+        "en": { "variations": { "plural": { "one": { "stringUnit": { "state": "translated", "value": "Trial: %lld day left" } }, "other": { "stringUnit": { "state": "translated", "value": "Trial: %lld days left" } } } } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Deneme: %lld gün kaldı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "试用：还剩 %lld 天" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "試用：還剩 %lld 天" } }
       }
     },
     "Website": {
@@ -7933,28 +7762,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下載失敗（HTTP %lld）。"
-          }
-        }
-      }
-    },
-    "The checksum of the download does not match: it was not used.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İndirilen dosyanın sağlama toplamı tutmuyor; kullanılmadı."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载文件的校验和不匹配，未使用。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下載檔案的校驗和不符，未使用。"
           }
         }
       }
@@ -8135,28 +7942,6 @@
         }
       }
     },
-    "Shells, files and pages side by side, with a taskbar and a start menu.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kabuklar, dosyalar ve sayfalar yan yana; görev çubuğu ve başlat menüsüyle."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "终端、文件和网页并排显示，带任务栏和开始菜单。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "終端、檔案和網頁並排顯示，附工作列和開始選單。"
-          }
-        }
-      }
-    },
     "VS Code": {
       "localizations": {
         "tr": {
@@ -8179,28 +7964,6 @@
         }
       }
     },
-    "The real VS Code editor in a window, with Claude Code in its terminal.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir pencerede gerçek VS Code editörü; terminalinde Claude Code."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "窗口中的真正 VS Code 编辑器，终端里运行 Claude Code。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "視窗中的真正 VS Code 編輯器，終端裡執行 Claude Code。"
-          }
-        }
-      }
-    },
     "Files": {
       "localizations": {
         "tr": {
@@ -8219,28 +7982,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "檔案"
-          }
-        }
-      }
-    },
-    "Browse your Linux home folder and edit text files in a window.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linux ana klasörünüze göz atın, metin dosyalarını bir pencerede düzenleyin."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "浏览 Linux 主文件夹，并在窗口中编辑文本文件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "瀏覽 Linux 主資料夾，並在視窗中編輯文字檔。"
           }
         }
       }
@@ -8316,7 +8057,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masaüstünü Aç"
+            "value": "Masaüstü'nü Aç"
           }
         },
         "zh-Hans": {
@@ -8328,7 +8069,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "打開桌面"
+            "value": "開啟桌面"
           }
         }
       }
@@ -8395,50 +8136,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢復購買"
-          }
-        }
-      }
-    },
-    "Try it in this TestFlight build": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu TestFlight sürümünde dene"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此 TestFlight 版本中试用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此 TestFlight 版本中試用"
-          }
-        }
-      }
-    },
-    "One purchase, yours for good, also on your other devices with the same Apple Account. Everything else in Pocket Distro stays free.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tek satın alma, sonsuza dek sizin; aynı Apple Hesabı'yla diğer cihazlarınızda da. Pocket Distro'daki diğer her şey ücretsiz kalır."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一次购买，永久拥有，使用同一 Apple 账户的其他设备也可用。Pocket Distro 的其他一切仍然免费。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一次購買，永久擁有，使用同一 Apple 帳號的其他裝置也可用。Pocket Distro 的其他一切仍然免費。"
           }
         }
       }
@@ -8548,7 +8245,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "終端"
+            "value": "終端機"
           }
         }
       }
@@ -8580,7 +8277,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masaüstünden Çık"
+            "value": "Masaüstü'nden Çık"
           }
         },
         "zh-Hans": {
@@ -8614,7 +8311,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "新增終端視窗"
+            "value": "新增終端機視窗"
           }
         }
       }
@@ -8663,28 +8360,6 @@
         }
       }
     },
-    "VS Code is starting. The first start takes a while.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code başlıyor. İlk açılış biraz sürer."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code 正在启动。首次启动需要一些时间。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code 正在啟動。首次啟動需要一些時間。"
-          }
-        }
-      }
-    },
     "Start VS Code": {
       "localizations": {
         "tr": {
@@ -8703,28 +8378,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "啟動 VS Code"
-          }
-        }
-      }
-    },
-    "The real VS Code editor (code-server), running in Debian on this device. About 220 MB.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerçek VS Code editörü (code-server), bu cihazda Debian içinde çalışır. Yaklaşık 220 MB."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "真正的 VS Code 编辑器（code-server），在本设备的 Debian 中运行。约 220 MB。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "真正的 VS Code 編輯器（code-server），在本裝置的 Debian 中執行。約 220 MB。"
           }
         }
       }
@@ -8768,7 +8421,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在此打開終端"
+            "value": "在此開啟終端機"
           }
         }
       }
@@ -8812,7 +8465,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法打開此檔案。"
+            "value": "無法開啟此檔案。"
           }
         }
       }
@@ -8835,28 +8488,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "不是文字檔。"
-          }
-        }
-      }
-    },
-    "Ports (%lld)": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Portlar (%lld)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "端口 (%lld)"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "連接埠 (%lld)"
           }
         }
       }
@@ -8900,7 +8531,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "VS Code 在打開前停止了。"
+            "value": "VS Code 在開啟前停止了。"
           }
         }
       }
@@ -8932,7 +8563,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Programlar, ayarlar ve Masaüstünden Çık, Pocket menüsünde."
+            "value": "Programlar, ayarlar ve Masaüstü'nden Çık, Pocket menüsünde."
           }
         },
         "zh-Hans": {
@@ -8945,50 +8576,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "程式、設定和「離開桌面」都在 Pocket 選單中。"
-          }
-        }
-      }
-    },
-    "What runs in it": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İçinde neler çalışır"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可以运行什么"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可以執行什麼"
-          }
-        }
-      }
-    },
-    "Terminal programs and anything with a web page: VS Code, Jupyter, your own sites. Classic Linux graphical apps such as Chrome, Firefox or GIMP do not run.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal programları ve web sayfası olan her şey: VS Code, Jupyter, kendi siteleriniz. Chrome, Firefox veya GIMP gibi klasik Linux grafik uygulamaları çalışmaz."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "终端程序以及任何带网页界面的程序：VS Code、Jupyter、你自己的网站。Chrome、Firefox、GIMP 等传统 Linux 图形应用无法运行。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "終端程式以及任何帶網頁介面的程式：VS Code、Jupyter、你自己的網站。Chrome、Firefox、GIMP 等傳統 Linux 圖形應用程式無法執行。"
           }
         }
       }
@@ -9015,28 +8602,6 @@
         }
       }
     },
-    "Terminal programs (Claude Code, Codex, Python, git…) and anything with a web page (VS Code, Jupyter, your own sites) open in windows. Classic Linux graphical apps such as Chrome, Firefox or GIMP need a display server and do not run.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal programları (Claude Code, Codex, Python, git…) ve web sayfası olan her şey (VS Code, Jupyter, kendi siteleriniz) pencerelerde açılır. Chrome, Firefox veya GIMP gibi klasik Linux grafik uygulamaları bir ekran sunucusu ister ve çalışmaz."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "终端程序（Claude Code、Codex、Python、git…）以及任何带网页界面的程序（VS Code、Jupyter、你自己的网站）都在窗口中打开。Chrome、Firefox、GIMP 等传统 Linux 图形应用需要显示服务器，无法运行。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "終端程式（Claude Code、Codex、Python、git…）以及任何帶網頁介面的程式（VS Code、Jupyter、你自己的網站）都在視窗中開啟。Chrome、Firefox、GIMP 等傳統 Linux 圖形應用程式需要顯示伺服器，無法執行。"
-          }
-        }
-      }
-    },
     "Also as a VS Code extension": {
       "localizations": {
         "tr": {
@@ -9059,56 +8624,12 @@
         }
       }
     },
-    "VS Code extension · comes with the Desktop": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code eklentisi · Masaüstüyle gelir"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code 扩展 · 随桌面提供"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code 擴充功能 · 隨桌面提供"
-          }
-        }
-      }
-    },
-    "The VS Code extension is installing in a new tab.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code eklentisi yeni bir sekmede kuruluyor."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code 扩展正在新标签页中安装。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VS Code 擴充功能正在新分頁中安裝。"
-          }
-        }
-      }
-    },
     "Waiting for you": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seni bekliyor"
+            "value": "Sizi bekliyor"
           }
         },
         "zh-Hans": {
@@ -9130,7 +8651,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Şimdilik bitti: seni bekliyor."
+            "value": "Şimdilik bitti: sizi bekliyor."
           }
         },
         "zh-Hans": {
@@ -9143,28 +8664,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "暫時完成：正在等你。"
-          }
-        }
-      }
-    },
-    "For the Desktop": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Masaüstü için"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "桌面专用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "桌面專用"
           }
         }
       }

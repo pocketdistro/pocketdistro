@@ -461,16 +461,23 @@ final class WebNet {
         case "/net/send":
             guard let fd = conns[id] else { reply("err", Data()); return }
             let data = body ?? Data()
-            var sent = 0, ok = true
-            data.withUnsafeBytes { p in
-                while sent < data.count {
-                    let k = send(fd, p.baseAddress! + sent, data.count - sent, 0)
-                    if k > 0 { sent += k; continue }
-                    if k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { var pf = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0); _ = poll(&pf, 1, 1000); continue }
-                    ok = false; break
+            let own = dup(fd)                                      // (not here: a server that does not read stopped the whole app)
+            guard own >= 0 else { reply("err", Data()); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                var sent = 0, ok = true
+                let until = Date().addingTimeInterval(60)
+                data.withUnsafeBytes { p in
+                    while sent < data.count {
+                        let k = send(own, p.baseAddress! + sent, data.count - sent, MSG_DONTWAIT)
+                        if k > 0 { sent += k; continue }
+                        if k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK), Date() < until { var pf = pollfd(fd: own, events: Int16(POLLOUT), revents: 0); _ = poll(&pf, 1, 1000); continue }
+                        ok = false; break
+                    }
                 }
+                close(own)
+                let end = ok && sent == data.count, n = sent
+                DispatchQueue.main.async { reply(end ? "ok" : "err", Data(String(n).utf8)) }
             }
-            reply(ok && sent == data.count ? "ok" : "err", Data(String(sent).utf8))
         case "/net/poll" where listeners.contains(id):
             var pf = pollfd(fd: conns[id] ?? -1, events: Int16(POLLIN), revents: 0)
             reply(poll(&pf, 1, 0) > 0 && pf.revents & Int16(POLLIN) != 0 ? "data" : "again", Data())
@@ -564,8 +571,7 @@ final class SharedFiles {
             if !fm.fileExists(atPath: f.path) { fm.createFile(atPath: f.path, contents: nil) }
             guard let h = try? FileHandle(forWritingTo: f) else { return (code(), Data()) }
             defer { try? h.close() }
-            try? h.seek(toOffset: off)
-            try? h.write(contentsOf: body ?? Data())
+            do { try h.seek(toOffset: off); try h.write(contentsOf: body ?? Data()) } catch { return (code(), Data()) }   // (a full disk)
             return ("ok", Data())
         case "/fs/create":
             if !fm.fileExists(atPath: f.path) { fm.createFile(atPath: f.path, contents: nil) }
