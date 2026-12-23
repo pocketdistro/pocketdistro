@@ -8,7 +8,7 @@ final class KeyBarUITests: XCTestCase {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-cursorBlink", "NO"] + extraArguments
         app.launch()
-        XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 90))
     }
 
     private func showKeyboard() {
@@ -38,6 +38,8 @@ final class KeyBarUITests: XCTestCase {
         executionTimeAllowance = 300
         for enableStacking in [true, false] {
             launch()
+            app.buttons["More"].tap()
+            XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 5))
             app.buttons["gearshape"].tap()
             let switchControl = app.switches["Stack toolbar in two rows"]
             XCTAssertTrue(switchControl.waitForExistence(timeout: 5))
