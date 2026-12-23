@@ -129,12 +129,12 @@ jobs:
           for t in TerminalTests/ClipboardTests TerminalTests/FolderTests TerminalTests/SessionTests TerminalUITests/ClipboardUITests TerminalTests/ProTests; do
             n=${t#*/}; echo "== $n $(date -u +%T)"
             (sleep 420; echo "== $n: no end after 7 minutes"; sample LxTerm 2 -file "shots/$n-stuck.txt" > /dev/null 2>&1; xcrun simctl io "$UDID" screenshot "shots/$n-stuck.png" > /dev/null 2>&1; pkill -INT xcodebuild) & w=$!
-            xcodebuild test-without-building $A -parallel-testing-enabled NO -only-testing:$t -resultBundlePath $n.xcresult 2>&1 | tee -a test.log | grep --line-buffered -E "error:|^DROP|skipped|Test Case.*(started|passed|failed)"
+            xcodebuild test-without-building $A -parallel-testing-enabled NO -only-testing:$t -resultBundlePath $n.xcresult 2>&1 | tee -a test.log | grep --line-buffered -E "error: -|^DROP|skipped|Test Case.*(started|passed|failed)"
             [ "${PIPESTATUS[0]}" = 0 ] || ok=1
             kill $w 2>/dev/null || true
           done
-          grep -E "error:|Test Case.*(passed|failed)" test.log | sort -u | head -n 60 > shots/tour.txt
-          grep -qE "error:|Test Case.*failed" test.log && ok=1
+          grep -E "error: -|Test Case.*(passed|failed|skipped)" test.log | sort -u | head -n 60 > shots/tour.txt
+          grep -qE "error: -|Test Case.*' failed" test.log && ok=1
           # the Programs list and the Pro screen as someone without Pro sees them (English and Turkish)
           xcrun simctl spawn "$UDID" defaults delete com.heyobi.lxterm proOwned 2>/dev/null || true
           for l in en tr; do for v in pro programs settings folders; do

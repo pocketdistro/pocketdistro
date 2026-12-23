@@ -5,6 +5,12 @@ set -euo pipefail
 OUT=$2; BUNDLE=com.heyobi.lxterm; mkdir -p "$OUT"
 DEV=$(bash scripts/sim-device.sh "$1")
 xcrun simctl boot "$DEV" || true; xcrun simctl bootstatus "$DEV" -b > /dev/null
+case "$1" in *iPad*)                                            # on its side: full-screen apps (a windowed one may not turn itself), and the device turned
+  xcrun simctl spawn "$DEV" defaults write com.apple.springboard SBChamoisWindowingEnabled -bool false || true
+  xcrun simctl shutdown "$DEV"; xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b > /dev/null
+  open -a Simulator --args -CurrentDeviceUDID "$DEV" || true; sleep 15
+  perl -e 'alarm shift; exec @ARGV' 30 osascript -e 'tell application "Simulator" to activate' -e 'delay 2' -e 'tell application "System Events" to key code 124 using command down' || echo "the device was not turned" ;;
+esac
 xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$DEV" "$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)"
 DATA=$(xcrun simctl get_app_container "$DEV" "$BUNDLE" data)
