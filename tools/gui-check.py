@@ -40,6 +40,17 @@ with sync_playwright() as pw:
     pg.goto("http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=remote&reconnect=true", timeout=120000)
     pg.wait_for_function("() => { const c = document.querySelector('#noVNC_container canvas'); return c && c.width > 100; }", timeout=120000)
     base = set(windows()); t0 = time.time()
+    if os.environ.get("WAY", "").startswith("trace"):
+        import collections
+        tf = open("/tmp/trace.txt", "w+")
+        a = subprocess.Popen([LX, "-t"] + ENV + [ROOT, "/bin/sh", "-c", "exec " + " ".join(CMD)], stdout=tf, stderr=tf, env=dict(os.environ, LXRUN_QUIET="1"))
+        time.sleep(25); pos = tf.seek(0, 2); time.sleep(5); end = tf.seek(0, 2)
+        a.send_signal(signal.SIGUSR2); time.sleep(1); pg.screenshot(path=f"gui-{APP}-1.png")
+        tf.seek(max(0, end - 60000)); tail = tf.read(200000)
+        tf.seek(pos); part = tf.read(min(end - pos, 60000000))
+        open("trace-tail.txt", "w").write(tail); open("trace-5s.txt", "w").write(part[:4000000])
+        print("5 s:", len(part), "bytes"); print(collections.Counter(re.sub(r"0x[0-9a-f]+|-?[0-9]+(\\.[0-9]+)?", "N", l)[:70] for l in part.splitlines()).most_common(40))
+        os.system("cp /tmp/trace.txt . && head -c 6000000 trace.txt > trace-head.txt"); a.kill(); sys.exit(0)
     a = run(["/bin/sh", "-c", "exec " + " ".join(CMD)], log)   # (through the shell: LibreOffice is a script)
     hist, win, ready = [], None, None
     while time.time() - t0 < 240 and a.poll() is None:

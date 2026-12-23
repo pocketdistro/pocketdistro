@@ -7,7 +7,7 @@ jobs:
   app:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { app: [thonny], way: [new1, new2, new3, new4, new5, old1, old2, old3, old4, old5] } }
+    strategy: { fail-fast: false, matrix: { app: [thonny], way: [trace1, trace2, trace3] } }
     name: ${{ matrix.app }} ${{ matrix.way }}
     steps:
       - uses: actions/checkout@v4
@@ -35,4 +35,5 @@ jobs:
       - run: sudo TURNS="" WAY="${{ matrix.way }}" GUEST_ENV="GSK_RENDERER=cairo" NO_BLINK="${{ matrix.blink }}" timeout 1000 python3 tools/gui-check.py "$RUNNER_TEMP/deb" ./lxapp ${{ matrix.app }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'gui-${{ matrix.app }}-${{ matrix.way }}', path: 'gui-*.png', if-no-files-found: ignore }
+        with: { name: 'gui-${{ matrix.app }}-${{ matrix.way }}', path: "gui-*.png
+trace-*.txt", if-no-files-found: ignore }
