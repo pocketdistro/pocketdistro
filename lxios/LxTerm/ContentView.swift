@@ -14,7 +14,7 @@ struct LxTermApp: App {
                 .onAppear { Diagnostics.shared.start(); store.boot() }
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
-                    if p == .active { KeepRunning.shared.back() }
+                    if p == .active { KeepRunning.shared.back(); LinkedFolders.shared.lookAgain(); if VSCode.shared.running { VSCodeProxy.shared.start() } }
                     if p == .background { store.saveAll(); Diagnostics.note("to background, footprint \(Diagnostics.footprintMB()) MB") }
                     if p == .active { Diagnostics.note("active") }
                 }
@@ -33,7 +33,8 @@ struct RootView: View {
         case .unpacking(let f): SetupView(progress: f)
         case .failed(let e): FailedView(error: e)
         case .ready:
-            if desktopOn && Pro.shared.unlocked { DesktopView() } else { MainView() }
+            Group { if desktopOn && Pro.shared.unlocked { DesktopView() } else { MainView() } }
+                .onChange(of: pro.unlocked) { _, on in if !on, desktopOn { leaveDesktop(store); desktopOn = false } }   // (a purchase given back)
         }
     }
 }
@@ -48,7 +49,7 @@ struct SetupView: View {
                 .foregroundStyle(.green)
             Text("Preparing Debian").font(.title2.bold())
             ProgressView(value: progress).frame(maxWidth: 260)
-            Text("Debian 13 is unpacked onto this iPhone once. It takes a few seconds.")
+            Text("Debian 13 is unpacked onto this device once. It takes a few seconds.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 300)
         }
         .padding()
@@ -59,9 +60,14 @@ struct SetupView: View {
 }
 
 struct FailedView: View {
+    @EnvironmentObject var store: Store
     let error: String
     var body: some View {
-        ContentUnavailableView("Debian could not be prepared", systemImage: "exclamationmark.triangle", description: Text(error))
+        ContentUnavailableView {
+            Label("Debian could not be prepared", systemImage: "exclamationmark.triangle")
+        } description: { Text(verbatim: error) } actions: {
+            Button("Try again") { store.boot() }.buttonStyle(.borderedProminent)
+        }
     }
 }
 
@@ -201,7 +207,7 @@ struct MainView: View {
             terminal(store.sessions[i])
         } else {
             Button { store.newSession(); store.select(0) } label: {
-                Label("Second shell", systemImage: "plus.rectangle.on.rectangle")
+                Label("Second Tab", systemImage: "plus.rectangle.on.rectangle")
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -233,7 +239,7 @@ struct KeyCommands: View {
             Button("Bigger Text") { KeyCommands.font(+1) }.keyboardShortcut("+", modifiers: .command)
             Button("Bigger Text") { KeyCommands.font(+1) }.keyboardShortcut("=", modifiers: .command)
             Button("Smaller Text") { KeyCommands.font(-1) }.keyboardShortcut("-", modifiers: .command)
-            Button("Ports") { showPorts = true }.keyboardShortcut("p", modifiers: [.command, .shift])
+            Button("Servers") { showPorts = true }.keyboardShortcut("p", modifiers: [.command, .shift])
             Button("Settings") { showSettings = true }.keyboardShortcut(",", modifiers: .command)
             Button("Split View") { split.toggle() }.keyboardShortcut("d", modifiers: .command)
         }
@@ -273,8 +279,8 @@ struct TabStrip: View {
                 }
                 .padding(.horizontal, 10)
             }
-            HStack(spacing: 16) {
-                Button { showPrograms = true } label: { Image(systemName: "shippingbox") }
+            HStack(spacing: 0) {
+                Button { showPrograms = true } label: { Image(systemName: "shippingbox").finger() }
                     .accessibilityLabel(Text("Programs"))
                 NewTabButton()
                 Menu {
@@ -286,7 +292,7 @@ struct TabStrip: View {
                     }
                     Divider()
                     Button { showPorts = true } label: {
-                        Label(ports.shown.isEmpty ? String(localized: "Ports") : String(localized: "Ports (\(ports.shown.count))"), systemImage: "dot.radiowaves.left.and.right")
+                        Label(ports.shown.isEmpty ? String(localized: "Servers") : String(localized: "Servers (\(ports.shown.count))"), systemImage: "dot.radiowaves.left.and.right")
                     }
                     Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
                     Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
@@ -297,10 +303,11 @@ struct TabStrip: View {
                         .overlay(alignment: .topTrailing) {
                             if !ports.shown.isEmpty { Circle().fill(.green).frame(width: 8, height: 8).offset(x: 3, y: -2) }
                         }
+                        .finger()
                 }
                 .accessibilityLabel(Text("More"))
             }
-            .padding(.horizontal, 14).frame(height: 36)
+            .padding(.horizontal, 4).frame(height: 36)
             .modifier(GlassCapsule())
             .padding(.trailing, 8)
         }
@@ -353,7 +360,7 @@ struct NewTabButton: View {
     var body: some View {
         Group {
             if distros.installed.count <= 1 {
-                Button { if distros.installed.isEmpty { showDistros = true } else { store.newSession() } } label: { Image(systemName: "plus") }
+                Button { if distros.installed.isEmpty { showDistros = true } else { store.newSession() } } label: { Image(systemName: "plus").finger() }
             } else {
                 Menu {
                     ForEach(distros.installed) { d in
@@ -362,11 +369,11 @@ struct NewTabButton: View {
                         }
                     }
                     Divider()
-                    Button("Get more…") { showDistros = true }
-                } label: { Image(systemName: "plus") }
+                    Button("Download a Distribution…") { showDistros = true }
+                } label: { Image(systemName: "plus").finger() }
             }
         }
-        .accessibilityLabel(Text("New shell"))
+        .accessibilityLabel(Text("New Tab"))
         .sheet(isPresented: $showDistros) {
             NavigationStack {
                 DistrosView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showDistros = false } } }
@@ -389,14 +396,21 @@ struct TabChip: View {
                 .foregroundStyle(Theme.distroColours && !session.distro.builtIn ? Color(Theme.of(session.distro).cursor) : Color.primary)
             Text(session.title).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(1)
             if selected {
-                Button(action: close) { Image(systemName: "xmark").font(.caption2.bold()) }
-                    .accessibilityLabel(Text("Close shell"))
+                Button(action: close) { Image(systemName: "xmark").font(.caption2.bold()).finger().padding(.vertical, -14).padding(.horizontal, -12) }   // (a finger's room; the tab stays as small)
+                    .accessibilityLabel(Text("Close Tab"))
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(Capsule().fill(selected ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12)))
         .onTapGesture(perform: select)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, select)
     }
+}
+
+extension View {
+    /// A symbol's button with room for a finger.
+    func finger() -> some View { frame(width: 42, height: 44).contentShape(Rectangle()) }
 }
 
 /// The terminal view of a session (SwiftTerm), started the first time it is shown.

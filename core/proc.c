@@ -1783,7 +1783,11 @@ static void shm_sync(struct aoi_proc *p, uint64_t a, uint64_t len, int drop)
         if (!fstat(p->shm[i].fd, &st) && (uint64_t)st.st_size < p->shm[i].off + (hi - s))
             hi = (uint64_t)st.st_size > p->shm[i].off ? s + ((uint64_t)st.st_size - p->shm[i].off) : s;
         for (x = lo; x < hi; ) {
-            uint64_t n = hi - x < sizeof buf ? hi - x : sizeof buf;
+            uint64_t n = SHARED_PAGE - (x & (SHARED_PAGE - 1));
+            if (n > hi - x) n = hi - x;
+            /* the file's own host pages need nothing: writing back what was read a moment ago
+             * would undo what another process wrote there in between */
+            if (aoi_vm_host_shared(&p->vm, x)) { x += n; continue; }
             if (!aoi_vm_read(&p->vm, x, buf, n, 0) ||
                 pwrite(p->shm[i].fd, buf, n, (off_t)(p->shm[i].off + (x - s))) != (ssize_t)n) break;
             x += n;
@@ -1795,6 +1799,19 @@ static void shm_sync(struct aoi_proc *p, uint64_t a, uint64_t len, int drop)
         p->shm[j++] = p->shm[i];
     }
     p->nshm = j;
+    for (i = 0, j = p->nshm; i < j; i++) {                         /* partly covered: what is left of it (other memory */
+        uint64_t s = p->shm[i].addr, e = s + p->shm[i].len, b = a + len;   /* may come there, and is not the file's) */
+        if (b <= s || e <= a) continue;
+        if (a <= s) { p->shm[i].addr = b; p->shm[i].off += b - s; p->shm[i].len = e - b; continue; }
+        p->shm[i].len = a - s;
+        if (b < e && p->nshm < (int)(sizeof p->shm / sizeof p->shm[0])) {
+            int d = dup(p->shm[i].fd);
+            if (d < 0) continue;
+            p->shm[p->nshm].addr = b; p->shm[p->nshm].len = e - b;
+            p->shm[p->nshm].off = p->shm[i].off + (b - s); p->shm[p->nshm].fd = d;
+            p->nshm++;
+        }
+    }
 }
 
 /* A write of [off, off+n) to the file host fd: the copied pages of shared mappings of that
@@ -2008,6 +2025,7 @@ static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int 
                            int64_t fd, uint64_t off, struct aoi_proc_fd *anon)
 {
     int fixed = (flags & 0x10) != 0, noreplace = (flags & 0x100000) != 0, shared = 0;
+    const int over = fixed && !noreplace;
     uint64_t a, i;
     struct aoi_proc_fd *f = NULL;
     if (!len || off % PAGE) return err(L_EINVAL);
@@ -2049,6 +2067,10 @@ static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int 
         for (i = 0; i < up(len, PAGE); i += PAGE)
             if (addr + i >= p->vm.size || p->vm.prot[(addr + i) / PAGE]) return err(L_EEXIST);
         fixed = 1;
+    }
+    if (over && !(addr % PAGE)) {                                 /* what was there is not a view of its file any more */
+        if (p->nshm) shm_sync(p, addr, up(len, PAGE), 1);
+        if (p->nfview) fview_drop(p, addr, up(len, PAGE));
     }
     /* anonymous memory gets its final protection at once (a PROT_NONE reservation
      * must not back chunks); a file mapping is written first, then protected */
@@ -4698,8 +4720,10 @@ void aoi_proc_linux_resume(struct aoi_proc *p)
 
 int aoi_proc_children(struct aoi_proc *p)
 {
-    int i, n = 0;
-    for (i = 0; i < p->nchild; i++) if (p->child[i] && !p->child[i]->done) n++;
+    int i, n = 0;                                                  /* (not p->child: its own thread changes that) */
+    pthread_mutex_lock(&lx_mu);
+    for (i = 0; i < LX_PROCS; i++) if (lx_procs[i] && lx_procs[i]->ppid == p->pid) n++;
+    pthread_mutex_unlock(&lx_mu);
     return n;
 }
 
@@ -6154,6 +6178,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     case NR_fchmod:
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+        if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
         r = lx_chmod(p, f->host, NULL, (mode_t)a1 & 07777) ? herr() : 0;
         break;
     case NR_fchmodat:
@@ -6166,6 +6191,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_fchown: case NR_fchownat:                              /* the guest owner: see meta_set */
         if (nr == NR_fchown) {
             if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+            if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
             r = !p->linux_mode || f->kind != AOI_FD_FILE ? 0 : lx_chown(f->host, NULL, (uint32_t)a1, (uint32_t)a2) ? herr() : 0;
             break;
         }
@@ -6174,6 +6200,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             int nofollow = (a4 & 0x100) != 0;
             if ((a4 & 0x1000) && gstr(p, a1, e0, 2) && !e0[0]) {   /* AT_EMPTY_PATH */
                 if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+                if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
                 r = !p->linux_mode || f->kind != AOI_FD_FILE ? 0 : lx_chown(f->host, NULL, (uint32_t)a2, (uint32_t)a3) ? herr() : 0;
                 break;
             }
@@ -6299,11 +6326,13 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (!a1) {                                                 /* futimens */
             if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
             if (f->kind != AOI_FD_FILE) { r = 0; break; }
+            if (bind_ro(f->path)) { r = err(L_EROFS); break; }
             r = futimens(f->host, a2 ? ts : NULL) ? herr() : 0;
         } else {
             char e0[2];
             if ((a3 & 0x1000) && gstr(p, a1, e0, 2) && !e0[0]) {   /* AT_EMPTY_PATH */
                 if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+                if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
                 r = f->kind != AOI_FD_FILE ? 0 : futimens(f->host, a2 ? ts : NULL) ? herr() : 0;
                 break;
             }
