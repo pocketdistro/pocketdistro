@@ -12,15 +12,19 @@ Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Lin
 <img src="https://img.shields.io/badge/iOS-17%2B-black" alt="iOS 17+">
 </p>
 <p align="center">
-<img src="docs/screens/v101-1-arch.jpg" width="150" alt="Arch Linux ARM with fastfetch">
-<img src="docs/screens/v101-2-distros.jpg" width="150" alt="The Distributions list">
-<img src="docs/screens/v101-3-ubuntu.jpg" width="150" alt="Ubuntu with apt, in Ubuntu's colours">
-<img src="docs/screens/v101-4-ports.jpg" width="150" alt="Servers: a Python server listed">
-<img src="docs/screens/v101-5-shortcuts.jpg" width="150" alt="Saved commands, Shortcuts and Siri">
+<img src="docs/screens/v110-iphone-1.jpg" width="150" alt="A terminal on iPhone and the Desktop on iPad">
+<img src="docs/screens/v110-iphone-2.jpg" width="150" alt="A spreadsheet and a web page in windows">
+<img src="docs/screens/v110-iphone-4.jpg" width="150" alt="An iPhone on its side with two windows">
+<img src="docs/screens/v110-iphone-5.jpg" width="150" alt="Claude Code in the terminal">
+<img src="docs/screens/v110-iphone-6.jpg" width="150" alt="The Distributions list">
+</p>
+<p align="center">
+<a href="https://pocketdistro.com"><img src="docs/screens/desktop.jpg" width="640" alt="Pocket Distro Desktop on an iPad: a spreadsheet, a shell, Python and a web page in windows"></a><br>
+<sub>Pocket Distro Desktop on an iPad. There is a video on <a href="https://pocketdistro.com">pocketdistro.com</a>.</sub>
 </p>
 
 Website: https://pocketdistro.com · Pocket Distro was called **LxTerm** until November 2026.
-Status: 1.0.5 is on the App Store. See [`CHANGELOG.md`](CHANGELOG.md).
+Status: 1.1.0 is on the App Store. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Distributions
 
@@ -41,11 +45,11 @@ None is modified. Each runs in its own tabs and colours; pick a default, repair,
 
 - **A real system:** the distributions' own arm64 programs, their package managers with maintainer scripts and hooks, Python and pip (compiled wheels included), git, ssh, tmux, job control (Ctrl-C, Ctrl-Z, `fg`, `bg`).
 - **Programs:** Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools in one tap, unchanged from their projects' official releases and checked with SHA-256 before they are installed.
-- **Desktop (Pro):** Linux programs with windows (spreadsheets, documents, Python, drawing), VS Code and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. Free to try for 3 days; after that, an optional one-time purchase. Nothing is charged by itself. The programs are free software from their own projects; the purchase pays for the Desktop they open on, and its source is here like the rest.
+- **Desktop (Pro):** fifteen Linux programs with windows, LibreOffice Writer, Gnumeric, Thonny, Geany, LibreCAD and FileZilla among them, VS Code (code-server) and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. Pro also has saved SSH servers and backups. Free to try for 3 days; after that, an optional one-time purchase. Nothing is charged by itself. The programs are free software from their own projects; the purchase pays for the Desktop they open on, and its source is here like the rest.
 - **Services:** `systemctl start/stop/enable` for programs such as httpd and nginx (a small systemctl of the app's own, no init system); enabled services start again when a tab opens.
 - **Servers:** servers you start (`python3 -m http.server`, Flask, Jupyter) are listed with the program that opened them and open in a built-in browser.
 - **Shortcuts and Siri:** run a command or a saved command, pass text in, send the output to other apps, run it every day with an automation. Seven ready-made tools: weather where you are, is a site up, your network, exchange rates, a strong password, a word's definition, Hacker News.
-- **Files:** `/root/Files` is in the Files app (Locations), shared by every distribution; any file can be opened in Pocket Distro.
+- **Files:** `/root/Files` is in the Files app (Locations), shared by every distribution; any file can be opened in Pocket Distro. Linked Folders put a folder from the Files app under `/mnt`, the same files on both sides; files dragged in from other apps are copied where you drop them.
 - **Made for the phone:** a key row with Esc, Ctrl, Tab, arrows and F keys, hardware keyboard shortcuts, saved commands, search in the output, two terminals side by side on iPad and in landscape, themes, fonts, automatic light and dark; the screen stays on while a command runs.
 
 ## Speed
@@ -68,8 +72,9 @@ flowchart TD
     subgraph App["Pocket Distro app (SwiftUI)"]
         Tabs["Tabs, key row, themes"]
         Intents["Shortcuts and Siri (App Intents)"]
-        Ports["Ports and built-in browser"]
+        Ports["Servers and built-in browser"]
         Files["Files app (File Provider)"]
+        Desk["Desktop: windows, VS Code (Pro)"]
     end
     subgraph Core["core/ (C, in-process)"]
         CPU["AArch64 interpreter, no JIT"]
@@ -77,14 +82,13 @@ flowchart TD
         Fast["Fast start: dnf resumes a saved process"]
         Sys["Linux system-call layer: processes, signals, terminals, sockets, files"]
     end
-    Accel["Accelerated engine: the same core as WebAssembly in WebKit (Debian tabs)"]
     Roots[("Distribution roots: Debian, Ubuntu, Alpine, Fedora, AlmaLinux, Rocky, openSUSE, Arch Linux ARM")]
     Tabs --> Core
     Intents --> Core
     Core --> Roots
     Ports -. "listening sockets" .-> Core
     Files -. "/root/Files" .-> Roots
-    Tabs -. "optional" .-> Accel
+    Desk --> Core
 ```
 
 Pocket Distro brings its own AArch64 interpreter (`core/cpu.c`, `core/simd.c`) and a Linux system-call layer on top of Darwin (`core/proc.c`, `core/tty.c`): `fork` copies the address space, `execve` replaces it in place, and processes, groups, signals, terminals with Linux's line discipline, sockets and files behave as the distributions expect. Every program, from `bash` to `dnf`, is the distribution's own binary, run inside the app's sandbox; the app's own code, including the translated libraries, is fixed at build time.
@@ -94,7 +98,7 @@ Pocket Distro brings its own AArch64 interpreter (`core/cpu.c`, `core/simd.c`) a
 | `core/` | the interpreter and the Linux layer (`core/UPSTREAM` names the core commit it was copied from) |
 | `lxios/LxTerm/` | the iOS app: SwiftUI and SwiftTerm, sessions, distributions (`Distros.swift`, `Pacstrap.swift`), Ports, App Intents, systemctl |
 | `lxios/LxTermFiles/` | the File Provider extension (Files app) |
-| `lxios/web/`, `lxios/webjs/` | the accelerated engine: the core built for WebAssembly, run in a hidden web view |
+| `lxios/web/`, `lxios/webjs/` | an experiment: the core built for WebAssembly, run in a hidden web view; no longer offered to new users |
 | `tools/` | `aotgen.c` and `aot-build.sh`: the ahead-of-time translation, built in CI for the AlmaLinux image the app downloads |
 | `scripts/`, `tests/` | building the bundled Debian, screenshots, host tests |
 
@@ -119,6 +123,8 @@ Pocket Distro brings its own AArch64 interpreter (`core/cpu.c`, `core/simd.c`) a
 **How is it different from iSH and a-Shell?** iSH emulates a 32-bit x86 PC (Alpine); a-Shell offers commands ported to iOS. Pocket Distro runs the distributions' own 64-bit ARM binaries, from their official images and mirrors.
 
 **Can I run Claude Code on an iPhone?** Yes, in the terminal, with your own account: install it from Programs (the box button) or as its own instructions say.
+
+**Can I run LibreOffice or VS Code on an iPhone?** Yes, on the Desktop (Pro). They run on the device without a GPU, so large programs take longer to open than on a computer.
 
 **Can I use pip?** Yes: `apt install python3-pip` in Debian (or the distribution's equivalent); pip installs Linux packages from PyPI, including compiled ones such as polars.
 
