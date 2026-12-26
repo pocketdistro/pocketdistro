@@ -5,9 +5,9 @@ builds in between go to TestFlight first.
 
 ## 1.1.0
 
-- **Pocket Distro Desktop (Pro, optional one-time purchase, 3 days free to try):** Linux programs, VS Code (code-server) and shells in windows, on iPhone, iPad and an external monitor. Nothing that was free has moved to Pro.
+- **Pocket Distro Desktop (an optional one-time purchase):** Linux programs, VS Code (code-server) and shells in windows, on iPhone, iPad and an external monitor. Everything that was free stays free.
 - Fifteen programs with windows, LibreOffice Writer, Gnumeric, Thonny, Geany, LibreCAD and FileZilla among them, ready-made so that they install quickly.
-- Codex as a chat, with your own OpenAI account (Pro).
+- Codex as a chat, with your own OpenAI account (part of the same purchase).
 - Linked Folders: a folder from the Files app inside Linux, the same files on both sides.
 - Drag files from other apps into the terminal or the Desktop.
 - Selected text stays selected until you copy it.

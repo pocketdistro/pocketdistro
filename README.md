@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/icon.png" width="112" alt="Pocket Distro icon"></p>
 <h1 align="center">Pocket Distro: real Linux on iPhone</h1>
 <p align="center"><b>Eight unmodified Linux distributions on a normal, non-jailbroken iPhone and iPad, from the App Store.</b><br>
-Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE and Arch Linux ARM are one tap away. Real apt, dnf, zypper, pacman and apk; Python, git, SSH and tmux; more than 30 developer tools, Claude Code and Codex among them, in one tap; web servers started with systemctl; servers that open in a built-in browser; commands from Shortcuts and Siri. Free and open source, no ads. Pocket Distro Desktop, Linux programs in windows, is an optional one-time purchase (Pro); everything else stays free.</p>
+Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE and Arch Linux ARM are one tap away. Real apt, dnf, zypper, pacman and apk; Python, git, SSH and tmux; more than 30 developer tools, Claude Code and Codex among them, in one tap; web servers started with systemctl; servers that open in a built-in browser; commands from Shortcuts and Siri. The terminal, every distribution and the command-line programs are free, with no ads, and all of the source is here.</p>
 <p align="center">
 <a href="https://apps.apple.com/app/id6838355342"><img src="docs/app-store-badge.svg" height="48" alt="Download on the App Store"></a>
 </p>
@@ -45,7 +45,7 @@ None is modified. Each runs in its own tabs and colours; pick a default, repair,
 
 - **A real system:** the distributions' own arm64 programs, their package managers with maintainer scripts and hooks, Python and pip (compiled wheels included), git, ssh, tmux, job control (Ctrl-C, Ctrl-Z, `fg`, `bg`).
 - **Programs:** Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools in one tap, unchanged from their projects' official releases and checked with SHA-256 before they are installed.
-- **Desktop (Pro):** fifteen Linux programs with windows, LibreOffice Writer, Gnumeric, Thonny, Geany, LibreCAD and FileZilla among them, VS Code (code-server) and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. Pro also has saved SSH servers and backups. Free to try for 3 days; after that, an optional one-time purchase. Nothing is charged by itself. The programs are free software from their own projects; the purchase pays for the Desktop they open on, and its source is here like the rest.
+- **Desktop:** fifteen Linux programs with windows, LibreOffice Writer, Gnumeric, Thonny, Geany, LibreCAD and FileZilla among them, VS Code (code-server) and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. In the App Store version the Desktop, saved SSH servers and backups are an optional one-time purchase; their source is here like the rest.
 - **Services:** `systemctl start/stop/enable` for programs such as httpd and nginx (a small systemctl of the app's own, no init system); enabled services start again when a tab opens.
 - **Servers:** servers you start (`python3 -m http.server`, Flask, Jupyter) are listed with the program that opened them and open in a built-in browser.
 - **Shortcuts and Siri:** run a command or a saved command, pass text in, send the output to other apps, run it every day with an automation. Seven ready-made tools: weather where you are, is a site up, your network, exchange rates, a strong password, a word's definition, Hacker News.
@@ -74,7 +74,7 @@ flowchart TD
         Intents["Shortcuts and Siri (App Intents)"]
         Ports["Servers and built-in browser"]
         Files["Files app (File Provider)"]
-        Desk["Desktop: windows, VS Code (Pro)"]
+        Desk["Desktop: windows, VS Code"]
     end
     subgraph Core["core/ (C, in-process)"]
         CPU["AArch64 interpreter, no JIT"]
@@ -112,7 +112,7 @@ Pocket Distro brings its own AArch64 interpreter (`core/cpu.c`, `core/simd.c`) a
 ## Limits, honestly
 
 - **Speed:** still an interpreter. Shell work, editors, git, package managers and small Python scripts feel fine; heavy computing is several times slower than native. The speed-ups can be turned off in Settings to compare.
-- **No init system, no Docker.** Graphical programs open on the Desktop (Pro) without a GPU. Services run through the app's systemctl; programs that need systemd itself, or kernel features iOS does not give an app (namespaces, cgroups), do not run. MariaDB does not start yet.
+- **No init system, no Docker.** Graphical programs open on the Desktop without a GPU. Services run through the app's systemctl; programs that need systemd itself, or kernel features iOS does not give an app (namespaces, cgroups), do not run. MariaDB does not start yet.
 - **One core per process:** processes run in parallel, the threads of one process take turns. No GPU.
 - **In the background:** iOS suspends apps that are not on screen. On iOS 26 a command that is still working (an install, a download, a build) can carry on, with its progress in the Live Activity; servers keep running only while the app is open.
 
@@ -124,7 +124,7 @@ Pocket Distro brings its own AArch64 interpreter (`core/cpu.c`, `core/simd.c`) a
 
 **Can I run Claude Code on an iPhone?** Yes, in the terminal, with your own account: install it from Programs (the box button) or as its own instructions say.
 
-**Can I run LibreOffice or VS Code on an iPhone?** Yes, on the Desktop (Pro). They run on the device without a GPU, so large programs take longer to open than on a computer.
+**Can I run LibreOffice or VS Code on an iPhone?** Yes, on the Desktop. They run on the device without a GPU, so large programs take longer to open than on a computer.
 
 **Can I use pip?** Yes: `apt install python3-pip` in Debian (or the distribution's equivalent); pip installs Linux packages from PyPI, including compiled ones such as polars.
 
