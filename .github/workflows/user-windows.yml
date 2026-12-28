@@ -1,5 +1,5 @@
 name: Windows of programs the app does not know
-on: { push: { branches: ['user-windows'] } }
+on: { push: { branches: ['user-windows-speed'] } }
 permissions: { actions: read, contents: read }
 jobs:
   app:
@@ -9,13 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: xeyes, way: tab, pk: 'x11-apps', c: 'xeyes' }
-          - { n: probe, way: tab, pk: 'python3-matplotlib python3-tk', c: 'python3 probe.py' }
-          - { n: supertux, way: icon, pk: 'supertux', c: '/usr/games/supertux2', rest: 90 }
-          - { n: gcalc-bus, way: icon, pk: 'gnome-calculator dbus-daemon', c: 'dbus-run-session -- gnome-calculator' }
-          - { n: gcalc-norates, way: icon, pk: 'gnome-calculator dbus-daemon', c: 'dbus-run-session -- sh -c "gsettings set org.gnome.calculator refresh-interval 0; exec gnome-calculator"' }
-          - { n: textedit, way: icon, pk: 'gnome-text-editor dbus-daemon', c: 'gnome-text-editor' }
-          - { n: gedit, way: icon, pk: 'gedit', c: 'gedit' }
+          - { n: xterm, pk: 'xterm mousepad' }
     name: ${{ matrix.n }}
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +33,25 @@ jobs:
           sudo chroot "$D" /bin/sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.pk }} > /tmp/apt.log 2>&1 || tail -20 /tmp/apt.log; ldconfig; glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null; ls /usr/share/applications'
           sudo umount "$D/proc" "$D/dev"; sudo chmod 1777 "$D/tmp"; sudo cp tools/user-windows/*.py "$D/root/"
           (sudo pip3 install --break-system-packages -q playwright && sudo python3 -m playwright install --with-deps chromium) > pw.log 2>&1 || tail -5 pw.log
-      - run: sudo REST=${{ matrix.rest || 25 }} timeout 400 python3 tools/user-windows.py "$RUNNER_TEMP/deb" ./lxapp ${{ matrix.way }} ${{ matrix.n }} '${{ matrix.c }}'; mkdir -p out; sudo mv user-*.png out/ || true
+      - run: |
+          D="$RUNNER_TEMP/deb"; sudo cp tools/px-* "$D/usr/local/bin/"; sudo chmod 755 "$D"/usr/local/bin/px-*
+          cat > sp.py <<'X'
+          import subprocess, time, os, sys, urllib.request, glob
+          D, how, cmd = sys.argv[1:4]; n = 41
+          for f in glob.glob(D + "/tmp/.X*") + glob.glob(D + "/tmp/pocket-x-*"): subprocess.run(["rm", "-rf", f])
+          t = time.time(); a = subprocess.Popen(["./lxapp", "-e", "HOME=/root", D, "/bin/sh", "/usr/local/bin/" + how, "7041", "jwm fonts-dejavu-core", "sh", "-c", "echo x > /tmp/prog; exec " + cmd], env=dict(os.environ, LXRUN_QUIET="1", LXRUN_DISPLAY="41"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          try: os.remove(D + "/tmp/prog")
+          except OSError: pass
+          got = {}
+          while time.time() - t < 25 and len(got) < 2:
+              if "program" not in got and os.path.exists(D + "/tmp/prog"): got["program"] = time.time() - t
+              if "page" not in got:
+                  try: urllib.request.urlopen("http://127.0.0.1:7041/vnc.html", timeout=1).read(); got["page"] = time.time() - t
+                  except Exception: pass
+              time.sleep(.03)
+          print(how, cmd, {k: round(v, 2) for k, v in got.items()}, flush=True); a.kill(); a.wait(); subprocess.run(["pkill", "-9", "lxapp"]); time.sleep(1)
+          X
+          for k in 1 2 3; do for h in px-old px-new; do sudo python3 sp.py "$D" $h xterm; done; done
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'user-${{ matrix.n }}', path: out, if-no-files-found: ignore }
