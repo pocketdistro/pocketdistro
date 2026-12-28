@@ -23,6 +23,14 @@ void lx_engine_prepare_root(const char *root);
 /* The TCP ports listened on in this app (servers in any shell, either engine): up to max
  * ports, each with the program that listens in names (40 bytes each, "" if unknown). Returns how many. */
 int lx_engine_listening(int *ports, char *names, int max);
+/* Windows for programs started in a tab: each tab's DISPLAY is one of LX_DISPLAYS numbers from
+ * LX_DISPLAY0 on, served by nobody until a program connects. Then wanted is called, once (any
+ * thread; program: its name), and the program waits until the display is there or
+ * lx_engine_no_display says that it will not come (the program is told so, as if there were none). */
+#define LX_DISPLAY0 40
+#define LX_DISPLAYS 20
+void lx_engine_displays(void (*wanted)(int display, const char *program));
+void lx_engine_no_display(int display);
 
 /* Unpacks a .tar.gz root into dir. NULL, or what went wrong; *files counts regular files,
  * progress (0..1, from the archive's bytes read) is called now and then. */

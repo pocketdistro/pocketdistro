@@ -5474,6 +5474,51 @@ static uint64_t lx_udg_sendto(struct aoi_proc *p, uint64_t buf, uint64_t len, ui
     return r;
 }
 
+/* X displays started when a program first wants one (aoi_display_wanted). */
+int (*aoi_display_wanted)(int display, const char *program);
+
+/* key is an X display's socket, abstract or not: its number, else -1. */
+static int lx_display_of(const char *key)
+{
+    static const char at[] = "/tmp/.X11-unix/X";
+    char *end;
+    long n;
+    if (*key == '@') key++;
+    if (strncmp(key, at, sizeof at - 1) || key[sizeof at - 1] < '0' || key[sizeof at - 1] > '9') return -1;
+    n = strtol(key + sizeof at - 1, &end, 10);
+    return *end || n > 9999 ? -1 : (int)n;
+}
+
+/* The program's name as a person knows it: snake.py, not python3. */
+static void lx_program_name(struct aoi_proc *p, char *out, size_t n)
+{
+    static const char *const runs[] = { "python", "perl", "ruby", "node", "java", "bash", "sh", "dash", "lua", "wish", "tclsh", "mono", "guile", NULL };
+    const char *s = p->cmdline, *e = p->cmdline + p->cmdline_len, *b, *pick;
+    int k, script = 0;
+    b = strrchr(s, '/') ? strrchr(s, '/') + 1 : s;
+    pick = b;
+    for (k = 0; runs[k] && !script; k++) {
+        size_t l = strlen(runs[k]);
+        script = !strncmp(b, runs[k], l) && (!b[l] || (b[l] >= '0' && b[l] <= '9'));
+    }
+    if (script)
+        for (s += strlen(s) + 1; s < e; s += strlen(s) + 1) {
+            if (!strcmp(s, "-c") || !strcmp(s, "-e")) break;       /* (a line of code has no name) */
+            if (*s == '-' || !*s) continue;                        /* (after -m, -jar: the module, the jar) */
+            pick = strrchr(s, '/') && strrchr(s, '/')[1] ? strrchr(s, '/') + 1 : s;
+            break;
+        }
+    snprintf(out, n, "%s", pick);
+}
+
+/* The display's listener, whichever distribution's it is: programs of all of them may use it. */
+static int lx_display_find(int d)                                 /* (lx_unix_mu held) */
+{
+    int i;
+    for (i = 0; i < LX_UNIX; i++) if (lx_unix[i].used && lx_unix[i].type == 1 && lx_display_of(lx_unix[i].key) == d && lx_unix_alive(i)) return i;
+    return -1;
+}
+
 static uint64_t lx_unix_connect(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t sa, uint64_t len)
 {
     char key[AOI_PATH], h[AOI_PATH];
@@ -5494,6 +5539,13 @@ static uint64_t lx_unix_connect(struct aoi_proc *p, struct aoi_proc_fd *f, uint6
     pthread_mutex_lock(&lx_unix_mu);
     i = lx_unix_find(key, lx_unix_id(p, key));
     if (i >= 0 && !lx_unix_alive(i)) { lx_unix_drop(i); i = -1; }
+    if (i < 0 && aoi_display_wanted && f->ptype == 1 && (rc = lx_display_of(key)) >= 0 && (i = lx_display_find(rc)) < 0) {
+        char name[80];
+        pthread_mutex_unlock(&lx_unix_mu);
+        lx_program_name(p, name, sizeof name);
+        if (aoi_display_wanted(rc, name)) return block_and_retry(p, 100000000);   /* (also on a socket that must not wait: X clients connect before they set that) */
+        pthread_mutex_lock(&lx_unix_mu);
+    }
     if (i < 0) {
         pthread_mutex_unlock(&lx_unix_mu);
         if (key[0] == '/') { to_host(p, key, h); if (stat(h, &st)) return err(L_ENOENT); }

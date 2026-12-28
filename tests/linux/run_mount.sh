@@ -17,6 +17,7 @@ want "says why"          "$(run 'echo n > /mnt/ro/new' | grep -c "Read-only file
 want "read only is read" "$(run 'cat /mnt/ro/k.md; mkdir -p /mnt/ro && echo ok')" "keep
 ok"
 if gcc -static -O1 -pthread -o "$R/root/engine" "$(dirname "$0")/engine.c" 2> "$W/cc"; then
+    LXRUN_DISPLAY=41; export LXRUN_DISPLAY
     run /root/engine > "$W/engine"; rc=$?
     grep -E "^(OK|FAIL|     )" "$W/engine"; [ $rc = 0 ] || { echo "FAIL engine: ended with $rc"; tail -n 5 "$W/engine"; fail=1; }
     # (an iPhone keeps ordinary mode bits only: setuid, setgid and sticky marks are lost there)

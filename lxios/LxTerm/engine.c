@@ -148,6 +148,51 @@ int lx_engine_listening(int *ports, char *names, int max)
     return n;
 }
 
+/* ---------- displays for the programs of a tab ---------- */
+
+static struct { int asked, no; time_t at; } g_disp[LX_DISPLAYS];
+static pthread_mutex_t g_disp_mu = PTHREAD_MUTEX_INITIALIZER;
+static void (*g_disp_wanted)(int display, const char *program);
+
+/* Programs that only look for a display in passing (a clipboard, a setting, a bus): none for them. */
+static int only_looks(const char *name)
+{
+    static const char *const l[] = { "xclip", "xsel", "xset", "xdpyinfo", "xprop", "xhost", "xrdb", "xrandr", "xwininfo", "xlsclients", "xauth",
+        "vi", "vim", "vim.basic", "vim.gtk3", "vimdiff", "nvim", "dbus-launch", "at-spi-bus-launcher", "dbus-daemon", NULL };
+    int k;
+    for (k = 0; l[k]; k++) if (!strcmp(l[k], name)) return 1;
+    return 0;
+}
+
+static int display_wanted(int display, const char *program)
+{
+    int k = display - LX_DISPLAY0, call = 0, wait;
+    time_t now = time(NULL);
+    if (k < 0 || k >= LX_DISPLAYS || !g_disp_wanted || only_looks(program)) return 0;
+    pthread_mutex_lock(&g_disp_mu);
+    if (g_disp[k].no && now - g_disp[k].at > 1) g_disp[k].no = 0;  /* (all that waited have heard it) */
+    wait = !g_disp[k].no;
+    if (wait && !g_disp[k].asked) { g_disp[k].asked = 1; call = 1; }
+    pthread_mutex_unlock(&g_disp_mu);
+    if (call) g_disp_wanted(display, program);
+    return wait;
+}
+
+void lx_engine_displays(void (*wanted)(int display, const char *program))
+{
+    g_disp_wanted = wanted;
+    aoi_display_wanted = display_wanted;
+}
+
+void lx_engine_no_display(int display)
+{
+    int k = display - LX_DISPLAY0;
+    if (k < 0 || k >= LX_DISPLAYS) return;
+    pthread_mutex_lock(&g_disp_mu);
+    g_disp[k].asked = 0; g_disp[k].no = 1; g_disp[k].at = time(NULL);
+    pthread_mutex_unlock(&g_disp_mu);
+}
+
 const char *lx_unpack(const char *archive, const char *dir, unsigned long *files,
                       void (*progress)(void *ctx, double f), void *ctx)
 {
@@ -192,13 +237,20 @@ lx_session *lx_session_start(const char *root, const char *snap, int cols, int r
     pthread_t th;
     pthread_attr_t at;
     const char *argv[] = { "/bin/bash", "-l", NULL };
+    char display[24];
     const char *env[sizeof shell_env / sizeof *shell_env + 1];
     char bash[1100];
     struct stat bs;
     size_t k;
     if (!root || !*root) root = g_root;
     for (k = 0; k < sizeof shell_env / sizeof *shell_env; k++) env[k] = shell_env[k];
-    if (service) { env[k - 1] = "LXTERM_SERVICE=1"; env[k] = NULL; }   /* (a program's window: it starts no systemctl services, they would end with it) */
+    if (service) env[k - 1] = "LXTERM_SERVICE=1";                  /* (a program's window: it starts no systemctl services, they would end with it) */
+    else {                                                         /* a tab: a program with windows finds a display (lx_engine_displays) */
+        static int tabs;
+        snprintf(display, sizeof display, "DISPLAY=:%d", LX_DISPLAY0 + __atomic_fetch_add(&tabs, 1, __ATOMIC_RELAXED) % LX_DISPLAYS);
+        env[k - 1] = display;
+    }
+    env[k] = NULL;
     snprintf(bash, sizeof bash, "%s/bin/bash", root);
     if (lstat(bash, &bs)) {                                        /* no bash (Alpine): its own shell */
         argv[0] = "/bin/sh";

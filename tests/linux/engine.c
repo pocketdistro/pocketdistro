@@ -432,6 +432,33 @@ static void third_review(void)
     (void)w;
 }
 
+/* A program that wants an X display waits until it is there (LXRUN_DISPLAY=41); no other number does. */
+static void displays(void)
+{
+    struct sockaddr_un un = { .sun_family = AF_UNIX };
+    struct timespec half = { 0, 500000000 }, a, b;
+    char c = 0;
+    int fd, s, pid;
+    mkdir("/tmp/.X11-unix", 0777); unlink("/tmp/.X11-unix/X41");
+    if (!(pid = fork())) {
+        nanosleep(&half, NULL);
+        if ((s = bound("/tmp/.X11-unix/X41")) < 0 || (fd = accept(s, NULL, NULL)) < 0) _exit(1);
+        write(fd, "x", 1); _exit(0);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    strcpy(un.sun_path, "/tmp/.X11-unix/X41"); fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    ok("a display is waited for", !connect(fd, (struct sockaddr *)&un, sizeof un) && read(fd, &c, 1) == 1 && c == 'x');
+    clock_gettime(CLOCK_MONOTONIC, &b); close(fd); waitpid(pid, NULL, 0);
+    ok("no longer than it takes", b.tv_sec - a.tv_sec < 3);
+    /* one that is there is found by its abstract name too (other distributions' programs) */
+    unlink("/tmp/.X11-unix/X41"); s = bound("/tmp/.X11-unix/X41"); memset(un.sun_path, 0, sizeof un.sun_path);
+    strcpy(un.sun_path + 1, "/tmp/.X11-unix/X41"); fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    ok("by its abstract name too", s >= 0 && !connect(fd, (struct sockaddr *)&un, 2 + 1 + strlen("/tmp/.X11-unix/X41")));
+    close(fd); close(s); unlink("/tmp/.X11-unix/X41");
+    strcpy(un.sun_path, "/tmp/.X11-unix/X42"); fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    ok("another number: none", connect(fd, (struct sockaddr *)&un, sizeof un) && errno == ENOENT); close(fd);
+}
+
 int main(void)
 {
     long ms;
@@ -509,5 +536,7 @@ int main(void)
     spawned_session();
     fflush(stdout);
     names();
+    fflush(stdout);
+    displays();
     return bad;
 }

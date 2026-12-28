@@ -351,6 +351,10 @@ void aoi_proc_unmap_anon(struct aoi_proc *p, uint64_t addr, uint64_t len);
 
 /* One-thread (WebAssembly) builds: the host's turn while guest processes wait or run (core/proc.c). */
 extern void (*aoi_host_poll)(int64_t wait_ns);
+/* Linux mode: a program connects to an X display (/tmp/.X11-unix/Xn) that nobody serves yet. What
+ * the host says: 1, one is being started (the connect waits and asks again), 0, there will be none
+ * (it fails, as without this). program: argv[0], or the script an interpreter runs. */
+extern int (*aoi_display_wanted)(int display, const char *program);
 extern volatile unsigned aoi_wake_seq;
 
 #endif
