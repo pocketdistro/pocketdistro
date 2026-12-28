@@ -62,6 +62,7 @@ final class Store: ObservableObject {
 
     func boot() {
         Store.shared = self
+        Appearance.migrate()
         try? FileManager.default.createDirectory(at: Store.sessionsDir, withIntermediateDirectories: true)
         Distro.finishRepairs()
         if FileManager.default.fileExists(atPath: Store.okFile.path) || Distro.debianRemoved { ready(); return }
@@ -134,6 +135,8 @@ final class Store: ObservableObject {
         Ports.shared.start()
         Awake.shared.start(self)
         Pro.shared.start()
+        LinuxPrograms.shared.start()
+        Appearance.tellLinux(true)
         phase = .ready
         let ids = UserDefaults.standard.stringArray(forKey: Store.idsKey) ?? []
         let fast = Set(UserDefaults.standard.stringArray(forKey: Store.fastKey) ?? [])

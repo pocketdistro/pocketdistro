@@ -247,6 +247,8 @@ struct Distro: Identifiable, Hashable {
             [ -f /usr/share/novnc/vnc.html ] && [ -x /usr/bin/websockify ] || base="$base novnc python3-websockify"
             step=/tmp/pocket-x-$n.step                # (the window reads it: installing, starting, failed, ended)
             echo starting > $step
+            # Settings > Appearance: dark programs in the dark (GTK's own dark look)
+            if [ -z "$GTK_THEME" ] && grep -qs dark /var/lib/pocketdistro/appearance; then export GTK_THEME=Adwaita:dark ADW_DEBUG_COLOR_SCHEME=prefer-dark; fi
             look() { missing=""; for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done; }
             look
             if [ -n "$missing" ]; then
@@ -336,7 +338,7 @@ struct Distro: Identifiable, Hashable {
                 [ -n "$open" ] && continue
                 if using; then [ -n "$seen" ] && most=60 || most=600
                 elif [ -n "$seen" ]; then most=2
-                else most=20; fi
+                else most=90; fi                          # (Matplotlib asks for a display, builds its font list, then opens)
                 [ $((SECONDS - since)) -ge $most ] && break
             done
             [ -n "$child" ] && kill $child 2> /dev/null
@@ -370,6 +372,7 @@ struct Distro: Identifiable, Hashable {
             + "[ -n \"$BROWSER\" ] || export BROWSER=/usr/local/bin/xdg-open\n"
             + "# programs with windows (DISPLAY is a window on the Desktop): no sound device, drawing without a graphics chip\n"
             + "[ -n \"$DISPLAY\" ] && export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy} NO_AT_BRIDGE=1 GSK_RENDERER=${GSK_RENDERER:-cairo}\n"
+            + "[ -n \"$DISPLAY\" ] && [ -z \"$GTK_THEME\" ] && grep -qs dark /var/lib/pocketdistro/appearance && export GTK_THEME=Adwaita:dark ADW_DEBUG_COLOR_SCHEME=prefer-dark\n"
             + "# opencode's background server starts too slowly here for its interface: its own server instead\n"
             + "opencode() { case \"$1\" in \"\"|-c|--continue|-s|--session|-p|--prompt|--auto|.|/*|./*) command opencode --standalone \"$@\" ;; *) command opencode \"$@\" ;; esac; }\n"
         if (try? String(contentsOf: pathHook, encoding: .utf8)) != pathText { try? Data(pathText.utf8).write(to: pathHook) }

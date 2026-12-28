@@ -112,6 +112,7 @@ import WebKit
             while Date().timeIntervalSince(t) < secs { if f() { return Date().timeIntervalSince(t) }; await Pause.main(0.3) }
             return nil
         }
+        if what == "user" { await user(store, say, look, check, until, why); return }
         if part == 0 {
             let fm = FileManager.default, r = Distro.debian.root
             check(LinuxPath.host("/root/Files").path == SharedFiles.shared.root.path, "/root/Files is the shared folder")
@@ -204,6 +205,76 @@ import WebKit
             check(!audit.contains("E:") && !audit.contains("Unmet"), "apt finds nothing wrong: \(audit.suffix(300))")
             desk.launch(l, store); await drawn([l], 300)
         }
+    }
+
+    /// Programs the app does not know: started in a tab, and installed by the person (LinuxPrograms).
+    @MainActor private static func user(_ store: Store, _ say: (String) -> Void, _ look: (String) async -> Void, _ check: (Bool, String) -> Void,
+                                        _ until: (Double, () -> Bool) async -> Double?, _ why: (Launcher) async -> Void) async {
+        let desk = Desktop.shared, mine = LinuxPrograms.shared, root = Distro.debian.root
+        func type(_ s: String) { store.newSession(.debian); if let t = store.current { desk.open(.shell(t.id)); t.typeWhenStarted(s + "\r") } }
+        func shown(_ l: Launcher?) async -> Bool {
+            guard let l, let w = desk.windows.first(where: { Desktop.linuxApp($0.kind)?.id == l.id }) else { return false }
+            for _ in 0..<60 { if (try? await desk.page(w).web.evaluateJavaScript("!!(window.pocketDrawn&&pocketDrawn(1))")) as? Bool == true { return true }; await Pause.main(0.5) }
+            return false
+        }
+        func end(_ l: Launcher) async {
+            if let w = desk.windows.first(where: { Desktop.linuxApp($0.kind)?.id == l.id }) { desk.close(w.id) }
+            let s = await until(30) { store.service(l.id) == nil && !desk.windows.contains { Desktop.linuxApp($0.kind)?.id == l.id } && !Ports.shared.list.contains { $0.port == l.port } }
+            check(s != nil, "\(l.name): closed, nothing of it runs any more, after \(Int(s ?? -1)) s")
+            if s == nil { await why(l); for w in desk.windows where Desktop.linuxApp(w.kind) != nil { desk.close(w.id, force: true) } }
+        }
+        // in a tab, the parts for windows not there yet
+        type("xmessage -buttons Fine:0 'Hello from a tab'; echo back-$?")
+        if !LinuxAppStore.shared.hasBase {                         // (xmessage comes with those parts: something else asks for the display first)
+            type("python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/tmp/.X11-unix/X'+__import__('os').environ['DISPLAY'][1:]); print('conn'+'ected')\"")
+            check(await until(60) { mine.note?.kind == .parts } != nil, "a program that wants a window: the parts are offered"); await look("user-1-parts")
+            let waits = store.current
+            mine.getParts(); await Pause.main(6); await look("user-2-getting")
+            let s = await until(400) { LinuxAppStore.shared.hasBase }
+            check(s != nil, "the parts are there after \(Int(s ?? -1)) s")
+            check(await until(60) { waits?.tail(2000).contains("connected") == true } != nil, "and the program that waited goes on")
+            let n = await until(120) { mine.tabs.isEmpty }
+            check(n != nil, "a display nobody uses ends after \(Int(n ?? -1)) s, no window came: \(!desk.windows.contains { Desktop.linuxApp($0.kind) != nil })")
+        }
+        type("xmessage -buttons Fine:0 'Hello from a tab'; echo back-$?")
+        let tab = store.current, s1 = await until(90) { mine.tabs.values.contains { l in desk.windows.contains { Desktop.linuxApp($0.kind)?.id == l.id } } }
+        check(s1 != nil, "xmessage from a tab: a window after \(Int(s1 ?? -1)) s")
+        if let l = mine.tabs.values.first {
+            check(l.name == "xmessage", "it has the program's name: \(l.name)")
+            check(await shown(l), "and shows it"); await Pause.main(3); await look("user-3-xmessage"); await end(l)
+            check(await until(10) { tab?.tail(2000).contains("back-") == true && tab?.tail(2000).contains("back-$") == true } != nil, "the tab has its prompt again")
+        }
+        type("xev | grep --line-buffered -o 'keysym.*, [A-Z][a-z]*'")
+        let keys = store.current, s2 = await until(90) { mine.tabs.values.contains { l in desk.windows.contains { Desktop.linuxApp($0.kind)?.id == l.id } } }
+        check(s2 != nil, "the next one after \(Int(s2 ?? -1)) s")
+        if let l = mine.tabs.values.first, let w = desk.windows.first(where: { Desktop.linuxApp($0.kind)?.id == l.id }) {
+            _ = await shown(l); desk.togglePad(w); await Pause.main(3); await look("user-4-pad")
+            for (k, d) in [("ArrowUp", true), ("ArrowLeft", true), ("ArrowUp", false), ("ArrowLeft", false)] {
+                _ = try? await desk.page(w).web.evaluateJavaScript("pocketHold('\(k)','\(k)',\(d));0"); await Pause.main(0.5)
+            }
+            check(await until(10) { let t = keys?.tail(3000) ?? ""; return t.contains(", Up") && t.contains(", Left") } != nil, "arrow keys arrive")
+            await end(l)
+        }
+        // installed by the person: an icon, a window
+        let entry = "[Desktop Entry]\nType=Application\nName=Font Chooser\nName[tr]=Yazı Tipi Seçici\nExec=xfontsel %U\nCategories=Utility;\n[Desktop Action x]\nExec=false\n"
+        try? FileManager.default.createDirectory(at: root.appendingPathComponent("usr/share/applications"), withIntermediateDirectories: true)
+        try? Data(entry.utf8).write(to: root.appendingPathComponent("usr/share/applications/xfontsel.desktop"))
+        let s3 = await until(20) { mine.installed.contains { $0.id == "x-u-xfontsel" } }
+        check(s3 != nil, "an installed program is on the Desktop after \(Int(s3 ?? -1)) s: \(mine.installed.map(\.name))")
+        if let l = mine.installed.first(where: { $0.id == "x-u-xfontsel" }) {
+            for w in desk.windows { desk.minimize(w.id) }; await Pause.main(2); await look("user-5-icon")
+            desk.launch(l, store); await Pause.main(2); await look("user-6-opening")
+            check(await shown(l), "\(l.name) opens"); await Pause.main(3); await look("user-7-open")
+            for c in ["light", "dark"] {
+                UserDefaults.standard.set(c, forKey: Appearance.key); Appearance.changed(); await Pause.main(4); await look("user-8-\(c)")
+                check((try? String(contentsOf: root.appendingPathComponent("var/lib/pocketdistro/appearance"), encoding: .utf8)) == c + "\n", "Linux knows: \(c)")
+            }
+            await end(l)
+        }
+        UserDefaults.standard.set("light", forKey: Appearance.key); Appearance.changed()
+        for w in desk.windows { desk.minimize(w.id) }; await Pause.main(2); await look("user-9-light-desk")
+        if let w = desk.windows.first { desk.windows[0].minimized = false; desk.focus(w.id); await Pause.main(2); await look("user-9-light-shell") }
+        UserDefaults.standard.set("dark", forKey: Appearance.key); Appearance.changed()
     }
 
     static func run(_ store: Store) {

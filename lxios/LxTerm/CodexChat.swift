@@ -29,7 +29,7 @@ struct CodexChat: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(white: 0.07))
+        .background(Color.shade(0.07))
         .tint(.green)
         .onAppear { if installed { agent.start() } }
         .onChange(of: programs.revision) { _, _ in if installed { agent.start() } }
@@ -98,7 +98,7 @@ struct CodexChat: View {
             Text("Codex stopped.").font(.footnote.weight(.semibold)).foregroundStyle(.orange)
             if !log.isEmpty {
                 Text(verbatim: log).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                    .padding(10).background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.05)))
+                    .padding(10).background(RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.05)))
             }
             Button("Start Again") { agent.start() }.buttonStyle(.borderedProminent)
             Button("Open in the Terminal") { terminal() }.font(.footnote)
@@ -145,7 +145,7 @@ struct CodexChat: View {
                     Button { agent.draft = s; typing = true } label: {
                         Text(verbatim: s).font(.subheadline).multilineTextAlignment(.leading)
                             .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.07)))
+                            .background(RoundedRectangle(cornerRadius: 12).fill(.primary.opacity(0.07)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -214,7 +214,7 @@ struct CodexChat: View {
 
     /// The conversation fades out under the buttons (its words were read through them).
     private func shade(_ edge: UnitPoint) -> some View {
-        let c = Color(white: 0.07)
+        let c = Color.shade(0.07)
         return LinearGradient(stops: [.init(color: c, location: 0), .init(color: c.opacity(0.92), location: 0.7), .init(color: c.opacity(0), location: 1)],
                               startPoint: edge, endPoint: edge == .top ? .bottom : .top)
             .allowsHitTesting(false)
@@ -286,7 +286,7 @@ struct CodexChat: View {
             }
         }
         .padding(5)
-        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 24), fallback: AnyShapeStyle(Color(white: 0.17))))
+        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 24), fallback: AnyShapeStyle(Color.shade(0.17))))
         .onChange(of: photos) { _, p in if !p.isEmpty { Task { await take(p) } } }
     }
 
@@ -393,7 +393,7 @@ private struct ItemRow: View {
             if open { inside() }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(.primary.opacity(0.05)))
     }
 }
 
@@ -437,7 +437,7 @@ struct AnswerText: View {
                             Text(verbatim: p.text).font(.caption.monospaced()).textSelection(.enabled).padding(.horizontal, 12).padding(.bottom, 10)
                         }
                     }
-                    .background(RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.45)))
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.shade(0.03)))
                 } else {
                     Text(AnswerText.styled(p.text)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -511,7 +511,7 @@ private struct DiffView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(.primary.opacity(0.05)))
     }
 }
 
@@ -554,7 +554,7 @@ private struct PlanView: View {
         }
         .font(.footnote)
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 18), fallback: AnyShapeStyle(Color(white: 0.15))))
+        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 18), fallback: AnyShapeStyle(Color.shade(0.15))))
     }
 }
 
@@ -571,7 +571,7 @@ private struct ApprovalCard: View {
             if let c = approval.command {
                 ScrollView { Text(verbatim: c).font(.footnote.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 110).fixedSize(horizontal: false, vertical: true)
-                    .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.4)))
+                    .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Color.shade(0.03)))
             } else {
                 ScrollView { VStack(spacing: 6) { ForEach(Array(changes.enumerated()), id: \.offset) { DiffView(change: $0.element) } } }
                     .frame(maxHeight: 200).fixedSize(horizontal: false, vertical: true)
@@ -587,7 +587,7 @@ private struct ApprovalCard: View {
             .controlSize(.large).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .padding(14)
-        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 22), fallback: AnyShapeStyle(Color(white: 0.16))))
+        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 22), fallback: AnyShapeStyle(Color.shade(0.16))))
     }
 }
 
@@ -615,7 +615,7 @@ private struct QuestionCard: View {
                 .disabled(!question.parts.allSatisfy { !(answers[$0.id] ?? "").isEmpty })
         }
         .padding(14)
-        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 22), fallback: AnyShapeStyle(Color(white: 0.16))))
+        .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 22), fallback: AnyShapeStyle(Color.shade(0.16))))
     }
 }
 

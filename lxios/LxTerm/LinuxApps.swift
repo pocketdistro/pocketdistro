@@ -32,6 +32,11 @@ import UIKit
     /// There is a ready-made archive for it (else pocket-x installs it with apt).
     func ready(_ id: String) -> Bool { manifest?.apps[id] != nil }
 
+    /// The X server, window manager and noVNC every window needs.
+    var hasBase: Bool { has(Distro.debian.root, "x-base") }
+    var baseMegabytes: Int { Int(((manifest?.base.size ?? 0) + 999_999) / 1_000_000) }
+    func installBase() async -> Bool { hasBase ? true : await install("x-base") && hasBase }
+
     private func has(_ root: URL, _ id: String) -> Bool {
         FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(id).status").path)
             && !FileManager.default.fileExists(atPath: LinuxAppStore.partialFile(root, id).path)
@@ -59,10 +64,10 @@ import UIKit
     func cancel(_ id: String) { tasks[id]?.cancel() }
 
     private func get(_ id: String, into d: Distro, again: Bool = false) async -> Bool {
-        guard let m = manifest, let app = m.apps[id], progress[id] == nil else { return false }
+        guard let m = manifest, let app = id == "x-base" ? m.base : m.apps[id], progress[id] == nil else { return false }
         var parts: [(String, Archive)] = []
         if again { parts.append(("x-base", m.base)) } else if !has(d.root, "x-base") { parts.append(("x-base", m.base)) }
-        parts.append((id, app))
+        if id != "x-base" { parts.append((id, app)) }
         let total = Double(parts.reduce(Int64(0)) { $0 + $1.1.size })
         var before = 0.0
         progress[id] = 0

@@ -14,6 +14,7 @@ struct LinuxAppPage: View {
     var closing: Date? = nil                                       // (asked to close, then)
     var closeNow: () -> Void = {}
     var stay: () -> Void = {}
+    var pad = false                                                // (arrow keys on the window)
     @State private var drawn = false
     @State private var step = ""                                  // (pocket-x: installing, starting, failed, ended)
     @State private var tries = 0
@@ -74,6 +75,7 @@ struct LinuxAppPage: View {
                     .task { await Pause.main(10); hintShown = true }
             }
         }
+        .overlay(alignment: .bottom) { if pad && drawn { KeyPad(web: model.web).padding(10) } }
         .overlay(alignment: .bottom) { if closing != nil && slow { ending } }
         .task(id: closing) {                                       // (most end at once: said only when one takes longer)
             slow = false
@@ -85,7 +87,16 @@ struct LinuxAppPage: View {
         .onAppear(perform: watch)
         .onChange(of: tries) { watch() }
         .onDisappear { watcher?.invalidate() }
+        .task(id: tries) {
+            guard let app, app.byUser || app.ofTab else { return }
+            while !Task.isCancelled {
+                if let w = asked(), w != wants { wants = w; fit(full) }
+                await Pause.main(1.5)
+            }
+        }
     }
+
+    @State private var wants: CGSize?
 
     @State private var slow = false
     @State private var full = CGSize.zero                          // (the window without the keyboard)
@@ -105,7 +116,7 @@ struct LinuxAppPage: View {
             Button("Close Now", action: closeNow).font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small)
             Button(action: stay) { Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 36, height: 36) }.accessibilityLabel(Text("Dismiss"))
         }
-        .foregroundStyle(.white).padding(.leading, 16)
+        .foregroundStyle(.primary).padding(.leading, 16)
         .modifier(PocketGlass(shape: Capsule(), fallback: AnyShapeStyle(.regularMaterial)))
         .padding(10)
     }
@@ -132,19 +143,27 @@ struct LinuxAppPage: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(white: 0.08))
+        .background(Color.shade(0.08))
     }
 
     private var stopped: Bool { step == "failed" || step == "ended" }
 
     /// What pocket-x says about its start (Distros.swift).
     static func step(_ port: Int, _ root: URL) -> URL { root.appendingPathComponent("tmp/pocket-x-\(port - 7000).step") }
+    static func size(_ port: Int, _ root: URL) -> URL { root.appendingPathComponent("tmp/pocket-x-\(port - 7000).size") }
+    /// The smallest its main window can be, as pocket-x-screen reads it (programs the app does not know).
+    private func asked() -> CGSize? {
+        guard let app, app.byUser || app.ofTab, let p = app.port,
+              let t = try? String(contentsOf: Distro.debian.root.appendingPathComponent("tmp/pocket-x-\(p - 7000).window"), encoding: .utf8) else { return nil }
+        let n = t.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "x").compactMap { Int($0) }
+        return n.count == 2 && n[0] < 4000 && n[1] < 4000 ? CGSize(width: n[0], height: n[1]) : nil
+    }
 
     @ViewBuilder private var failed: some View {
         Text("\(app?.name ?? "Linux") did not open.").font(.headline)
         if let app {
-            Button("Open again") { step = ""; late = false; again(app); tries += 1 }
-                .buttonStyle(.borderedProminent).foregroundStyle(.black)
+            if !app.ofTab { Button("Open again") { step = ""; late = false; again(app); tries += 1 }
+                .buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent) }
         }
         terminal
     }
@@ -160,7 +179,10 @@ struct LinuxAppPage: View {
             else { OpeningBar(id: app?.id, began: began, known: known) }
             Text(step == "installing" ? "Installing the parts it needs. This can take several minutes." : late ? "Still starting." : "It appears here by itself. The first start can take a minute.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if late || step == "installing" { terminal }
+            if app?.byUser == true {
+                Text("You installed this one yourself. Not every Linux program works here.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            if late || step == "installing" || app?.byUser == true { terminal }
     }
 
     /// What is known to be done: its display is there, its page answers.
@@ -174,10 +196,11 @@ struct LinuxAppPage: View {
     /// smallest width is larger than its display: it stayed small, with black around it).
     private func fit(_ size: CGSize) {
         guard size.width > 50, size.height > 50 else { return }
-        let need = app?.smallest ?? CGSize(width: 390, height: 300)
-        let s = max(0.5, min(1, size.width / (need.width + 6), size.height / (need.height + 6)))   // (6: rounding; JWM leaves a window small that is one pixel wider than its display)
+        var need = app?.smallest ?? CGSize(width: 390, height: 300)
+        if let w = wants { need = CGSize(width: max(need.width, w.width), height: max(need.height, w.height)) }
+        let s = max(wants == nil ? 0.5 : 0.25, min(1, size.width / (need.width + 6), size.height / (need.height + 6)))   // (6: rounding; JWM leaves a window small that is one pixel wider than its display)
         if let p = app?.port {                                     // (pocket-x starts the display with this size: none to change while the program starts)
-            try? Data("\(Int(size.width / s))x\(Int(size.height / s))".utf8).write(to: Self.step(p, Distro.debian.root).deletingPathExtension().appendingPathExtension("size"))
+            try? Data("\(Int(size.width / s))x\(Int(size.height / s))".utf8).write(to: Self.size(p, Distro.debian.root))
         }
         model.web.evaluateJavaScript("window.pocketScale&&pocketScale(\(s))", completionHandler: nil)
         settling += 1
@@ -240,7 +263,7 @@ struct LinuxAppPage: View {
         model.web.evaluateJavaScript("!!(window.pocketDrawn&&pocketDrawn(\(splash)))") { r, _ in
             guard r as? Bool == true, !drawn, began == start else { return }
             watcher?.invalidate()
-            if cold { OpeningTimes.learn(app?.id, Date().timeIntervalSince(start)) }
+            if cold, app?.ofTab != true { OpeningTimes.learn(app?.id, Date().timeIntervalSince(start)) }
             withAnimation { drawn = true }
             opened()
         }
@@ -294,9 +317,72 @@ struct LinuxAppPage: View {
     function send(type,key,code){var c=canvas();if(c)c.dispatchEvent(new KeyboardEvent(type,{key:key,code:code,bubbles:true,cancelable:true}));}
     window.pocketKey=function(key,code,ctrl){if(ctrl)send('keydown','Control','ControlLeft');
       send('keydown',key,code);if(code)send('keyup',key,code);if(ctrl)send('keyup','Control','ControlLeft');};
+    window.pocketHold=function(key,code,down){send(down?'keydown':'keyup',key,code);};
     window.pocketText=function(t){Array.from(t).forEach(function(ch){if(ch==='\\n')pocketKey('Enter','Enter',false);else pocketKey(ch,'',false);});};
     })();
     """
+}
+
+/// Arrow keys, Space, Enter and Esc on a program's window, for games and whatever else wants a
+/// keyboard's: down as long as the finger is, two at once too.
+struct KeyPad: View {
+    let web: WKWebView
+
+    var body: some View {
+        HStack(alignment: .bottom) {
+            VStack(spacing: 4) {
+                key("arrowtriangle.up.fill", "ArrowUp", "ArrowUp", "Up arrow")
+                HStack(spacing: 4) {
+                    key("arrowtriangle.left.fill", "ArrowLeft", "ArrowLeft", "Left arrow")
+                    key("arrowtriangle.down.fill", "ArrowDown", "ArrowDown", "Down arrow")
+                    key("arrowtriangle.right.fill", "ArrowRight", "ArrowRight", "Right arrow")
+                }
+            }
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 4) {
+                    key("escape", "Escape", "Escape", "Escape")
+                    key("return", "Enter", "Enter", "Enter")
+                }
+                key("space", " ", "Space", "Space", width: 108)
+            }
+        }
+    }
+
+    private func key(_ symbol: String, _ k: String, _ code: String, _ label: LocalizedStringKey, width: CGFloat = 52) -> some View {
+        HoldKey(symbol: symbol, label: label, width: width) { down in
+            web.evaluateJavaScript("window.pocketHold&&pocketHold('\(k)','\(code)',\(down));0", completionHandler: nil)
+        }
+    }
+}
+
+private struct HoldKey: View {
+    let symbol: String, label: LocalizedStringKey, width: CGFloat
+    let send: (Bool) -> Void
+    @GestureState private var held = false                         // (false again also when iOS takes the touch away)
+    @State private var again: Timer?
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.primary)
+            .frame(width: width, height: 52)
+            .modifier(PocketGlass(shape: RoundedRectangle(cornerRadius: 13), tint: held ? .green.opacity(0.5) : nil,
+                                  fallback: held ? AnyShapeStyle(Color.green.opacity(0.6)) : AnyShapeStyle(.regularMaterial)))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).updating($held) { _, s, _ in s = true })
+            .onChange(of: held) { _, on in
+                again?.invalidate(); again = nil
+                send(on)
+                guard on else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                // (a keyboard repeats a key held down, after a moment)
+                let t = Timer(fire: Date().addingTimeInterval(0.4), interval: 0.06, repeats: true) { _ in MainActor.assumeIsolated { send(true) } }
+                RunLoop.main.add(t, forMode: .common)
+                again = t
+            }
+            .onDisappear { again?.invalidate(); if held { send(false) } }
+            .accessibilityLabel(Text(label)).accessibilityAddTraits(.isButton)
+            .accessibilityAction { send(true); send(false) }
+    }
 }
 
 /// Waits. On a busy device iOS gives an app's shared threads no turn for up to minutes, and a task
@@ -403,7 +489,6 @@ final class LinuxKeyboard: UITextView, UITextViewDelegate {
         isScrollEnabled = false
         autocorrectionType = .no; autocapitalizationType = .none; spellCheckingType = .no
         smartQuotesType = .no; smartDashesType = .no; smartInsertDeleteType = .no
-        keyboardAppearance = .dark
         accessibilityElementsHidden = true
         inputAccessoryView = bar()
         web.addSubview(self)

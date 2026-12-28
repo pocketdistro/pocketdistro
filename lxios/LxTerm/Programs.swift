@@ -473,6 +473,7 @@ final class ProgramManager: ObservableObject {
     nonisolated static func name(_ key: String) -> String {
         let id = key.split(separator: "/").last.map(String.init) ?? key
         if key.hasPrefix("distro/") { return Distro.named(id).name }
+        if id == "x-x-base" { return String(localized: "the parts for windows") }
         return Program.all.first { $0.id == id }?.name ?? Launcher.any(id)?.name ?? (id.hasPrefix("ext:") ? "VS Code" : id)
     }
 

@@ -244,50 +244,6 @@
         }
       }
     },
-    "Colours": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renkler"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "颜色"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "顏色"
-          }
-        }
-      }
-    },
-    "Theme": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tema"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "主题"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "主題"
-          }
-        }
-      }
-    },
     "Night": {
       "localizations": {
         "tr": {
@@ -7116,13 +7072,6 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "App 的一部分遺失。請從 App Store 更新或重新安裝 Pocket Distro。" } }
       }
     },
-    "Automatic (light or dark, as the device)": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Otomatik (cihaza göre açık ya da koyu)" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动（随设备使用浅色或深色）" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "自動（隨裝置使用淺色或深色）" } }
-      }
-    },
     "Backing up the home folder, without caches and VS Code extensions…": {
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Ana klasör yedekleniyor; önbellekler ve VS Code eklentileri hariç…" } },
@@ -7675,6 +7624,118 @@
         "tr": { "stringUnit": { "state": "translated", "value": "Pro'daki her şey %lld gün açık. Sonra Pro'yu bir kez, %@ karşılığında satın almazsanız Masaüstü ve pencereleri, VS Code, Codex sohbeti, kayıtlı düzenler, kayıtlı SSH sunucuları ve yedekleme kapanır. Kendiliğinden ücret alınmaz, dosyalarınız kalır." } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 天内可使用 Pro 的全部功能。之后，除非你以 %@ 一次性购买 Pro，否则桌面及其窗口、VS Code、Codex 聊天、已存储的布局、已存储的 SSH 服务器和备份将关闭。不会自动扣费，你的文件会保留。" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 天內可使用 Pro 的全部功能。之後，除非你以 %@ 一次性購買 Pro，否則桌面及其視窗、VS Code、Codex 聊天、已儲存的版面、已儲存的 SSH 伺服器和備份將關閉。不會自動扣款，你的檔案會保留。" } }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Görünüm" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "外观" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "外觀" } }
+      }
+    },
+    "Dark": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Koyu" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "深色" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "深色" } }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Açık" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浅色" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "淺色" } }
+      }
+    },
+    "As the iPhone": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "iPhone gibi" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "跟随 iPhone" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "跟隨 iPhone" } }
+      }
+    },
+    "Terminal colours in the dark": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Koyu görünümde terminal renkleri" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "深色时的终端配色" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "深色時的終端機配色" } }
+      }
+    },
+    "For the app, the terminal, the Desktop and VS Code. Linux programs that are open change when you open them again.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Uygulama, terminal, Masaüstü ve VS Code için geçerlidir. Açık olan Linux programları yeniden açıldığında değişir." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "适用于 App、终端、桌面和 VS Code。已打开的 Linux 程序在重新打开后生效。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "適用於 App、終端機、桌面和 VS Code。已開啟的 Linux 程式在重新開啟後生效。" } }
+      }
+    },
+    "Escape": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Escape" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Escape" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Escape" } }
+      }
+    },
+    "Enter": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Enter" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Enter" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Enter" } }
+      }
+    },
+    "Space": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Boşluk" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "空格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "空白鍵" } }
+      }
+    },
+    "Arrow keys": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Yön tuşları" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "方向键" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "方向鍵" } }
+      }
+    },
+    "%@ opened a window": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ bir pencere açtı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 打开了一个窗口" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 開啟了一個視窗" } }
+      }
+    },
+    "%@ wants to open a window": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ bir pencere açmak istiyor" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 想打开一个窗口" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 想開啟一個視窗" } }
+      }
+    },
+    "Windows need parts that are downloaded once: %lld MB.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencereler için bir kez indirilen parçalar gerekir: %lld MB." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "窗口需要一次性下载的组件：%lld MB。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "視窗需要一次性下載的元件：%lld MB。" } }
+      }
+    },
+    "Windows open on the Desktop, which is part of Pro.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencereler, Pro'nun parçası olan Masaüstü'nde açılır." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "窗口在桌面上打开，桌面是 Pro 的一部分。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "視窗在桌面上開啟，桌面是 Pro 的一部分。" } }
+      }
+    },
+    "the parts for windows": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "pencereler için gereken parçalar" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "窗口所需的组件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "視窗所需的元件" } }
+      }
+    },
+    "You installed this one yourself. Not every Linux program works here.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bunu siz kurdunuz. Her Linux programı burada çalışmaz." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这是您自己安装的程序。并非所有 Linux 程序都能在这里运行。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "這是您自行安裝的程式。並非所有 Linux 程式都能在這裡執行。" } }
       }
     },
     "Website": {
