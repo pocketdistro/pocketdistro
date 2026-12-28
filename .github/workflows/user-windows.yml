@@ -1,10 +1,22 @@
 name: Windows of programs the app does not know
-on: { push: { branches: ['user-windows-quick'] } }
+on: { push: { branches: ['user-windows'] } }
 permissions: { actions: read, contents: read }
 jobs:
-  look:
+  app:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 8
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: xeyes, way: tab, pk: 'x11-apps', c: 'xeyes' }
+          - { n: probe, way: tab, pk: 'python3-matplotlib python3-tk', c: 'python3 probe.py' }
+          - { n: supertux, way: icon, pk: 'supertux', c: '/usr/games/supertux2', rest: 90 }
+          - { n: gcalc-bus, way: icon, pk: 'gnome-calculator dbus-daemon', c: 'dbus-run-session -- gnome-calculator' }
+          - { n: gcalc-norates, way: icon, pk: 'gnome-calculator dbus-daemon', c: 'dbus-run-session -- sh -c "gsettings set org.gnome.calculator refresh-interval 0; exec gnome-calculator"' }
+          - { n: textedit, way: icon, pk: 'gnome-text-editor dbus-daemon', c: 'gnome-text-editor' }
+          - { n: gedit, way: icon, pk: 'gedit', c: 'gedit' }
+    name: ${{ matrix.n }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
@@ -12,19 +24,22 @@ jobs:
           path: rootfs-debian.tar.gz
           key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
           fail-on-cache-miss: true
-      - run: |
-          D="$RUNNER_TEMP/deb"; mkdir -p la "$D"
-          cc -O2 -g -std=c11 -Icore -o lxapp tools/lxrun.c $(sed -n 's/^CORE *:= //p' Makefile) -lm -lpthread
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          D="$RUNNER_TEMP/deb"; mkdir -p la t o "$D"
+          for R in $(gh run list -w testflight.yml -s success -L 5 --json databaseId -q '.[].databaseId'); do gh run download "$R" -n aot-linuxapps -D t/a && gh run download "$R" -n aot-debian -D t/b && break; done; echo "tables of run $R"
+          find t -name 'aot_*.c' ! -name aot_table.c | xargs -P 4 -I{} sh -c 'cc -Os -g0 -w -std=gnu11 -Icore -DAOI_AOT -c "$1" -o "o/$(basename "$1" .c).o"' _ {}
+          { echo '#include "aot.h"'; for o in o/*.o; do echo "extern const struct aoi_aot_lib $(basename "$o" .o);"; done
+            printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for o in o/*.o; do printf ' &%s,' "$(basename "$o" .o)"; done; echo ' 0 };'; } > table.c
+          cc -O2 -g -std=c11 -Icore -DAOI_AOT -o lxapp tools/lxrun.c $(sed -n 's/^CORE *:= //p' Makefile) o/*.o table.c -lm -lpthread
           curl -sfL -o la/x-base.tar.gz https://github.com/pocketdistro/pocketdistro/releases/download/linux-apps-2/x-base.tar.gz
           sudo tar -xzf rootfs-debian.tar.gz -C "$D"; sudo tar -xzf la/x-base.tar.gz -C "$D"
-          sudo sh -c "sed -e 's/^\$/\n/' $D/var/lib/pocketdistro/dpkg/x-base.status >> $D/var/lib/dpkg/status"; sudo chroot "$D" ldconfig; sudo chmod 1777 "$D/tmp"
-          for s in pocket-x pocket-x-screen; do sudo python3 tools/guest-script.py $s "$D/usr/local/bin/$s"; sudo chmod 755 "$D/usr/local/bin/$s"; done
-          cat > look.sh <<'X'
-          export DISPLAY=:41 PATH=/usr/local/bin:$PATH HOME=/root
-          sed '1s/.*/#!\/bin\/bash -x\nPS4="+\\$SECONDS "/' /usr/local/bin/pocket-x-screen > /usr/local/bin/pxs; chmod 755 /usr/local/bin/pxs
-          (sleep 1; pocket-x 7041 '' pxs) > /tmp/screen.out 2>&1 &
-          xmessage hello & m=$!
-          sleep 9; cat /tmp/pocket-x-41.step; kill $m; echo "TRACE killed"; for i in 1 2 3 4 5 6 7 8; do sleep 1; echo "$i s $(cat /tmp/pocket-x-41.step) $(ls /tmp/.X11-unix)"; done
-          cat /tmp/screen.out; kill %1
-          X
-          sudo cp look.sh "$D/root/"; time sudo LXRUN_QUIET=1 LXRUN_DISPLAY=41 timeout 90 ./lxapp "$D" /bin/bash /root/look.sh
+          sudo sh -c "sed -e 's/^\$/\n/' $D/var/lib/pocketdistro/dpkg/x-base.status >> $D/var/lib/dpkg/status"
+          sudo cp /etc/resolv.conf "$D/etc/resolv.conf"; sudo mount -t proc p "$D/proc"; sudo mount --bind /dev "$D/dev"
+          sudo chroot "$D" /bin/sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.pk }} > /tmp/apt.log 2>&1 || tail -20 /tmp/apt.log; ldconfig; glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null; ls /usr/share/applications'
+          sudo umount "$D/proc" "$D/dev"; sudo chmod 1777 "$D/tmp"; sudo cp tools/user-windows/*.py "$D/root/"
+          (sudo pip3 install --break-system-packages -q playwright && sudo python3 -m playwright install --with-deps chromium) > pw.log 2>&1 || tail -5 pw.log
+      - run: sudo REST=${{ matrix.rest || 25 }} timeout 400 python3 tools/user-windows.py "$RUNNER_TEMP/deb" ./lxapp ${{ matrix.way }} ${{ matrix.n }} '${{ matrix.c }}'; mkdir -p out; sudo mv user-*.png out/ || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'user-${{ matrix.n }}', path: out, if-no-files-found: ignore }
