@@ -10,10 +10,10 @@
    "tree": false,
    "variants": {
     "glibc": {
-     "version": "2.1.355",
-     "url": "https://downloads.claude.ai/claude-code-releases/2.1.355/linux-arm64/claude",
-     "sha256": "9122e782be1afe2477fc686d38ef821670a92d5a9ae1b7a24835bf924b4d9947",
-     "size": 350545480,
+     "version": "2.1.358",
+     "url": "https://downloads.claude.ai/claude-code-releases/2.1.358/linux-arm64/claude",
+     "sha256": "8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401",
+     "size": 350676552,
      "format": "bin",
      "upstreamChecksum": true,
      "bins": {
@@ -22,10 +22,10 @@
      "treeTop": ""
     },
     "musl": {
-     "version": "2.1.355",
-     "url": "https://downloads.claude.ai/claude-code-releases/2.1.355/linux-arm64-musl/claude",
-     "sha256": "5e2998af7aca24fd14b62700389a056dcced847ebafc610a09e73c5002436b1c",
-     "size": 341865496,
+     "version": "2.1.358",
+     "url": "https://downloads.claude.ai/claude-code-releases/2.1.358/linux-arm64-musl/claude",
+     "sha256": "a2230d0f55f27861ab333ed08f6ca78b995e67e7834e4de0f19c07c3f909ae96",
+     "size": 341996568,
      "format": "bin",
      "upstreamChecksum": true,
      "bins": {
@@ -47,10 +47,10 @@
    "tree": true,
    "variants": {
     "any": {
-     "version": "0.177.4",
-     "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-unknown-linux-musl.tar.gz",
-     "sha256": "708fa553af00bb0ced3695b4d461517a27274aa95bb0d4431061e71f962c0f94",
-     "size": 193796687,
+     "version": "0.180.0",
+     "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-package-aarch64-unknown-linux-musl.tar.gz",
+     "sha256": "bb96fb69894e0047233cb116a231cb14048c48245dd3a78cc4133925e5c580d8",
+     "size": 201463014,
      "format": "tar.gz",
      "upstreamChecksum": true,
      "bins": {
