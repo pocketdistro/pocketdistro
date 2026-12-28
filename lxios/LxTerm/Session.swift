@@ -478,6 +478,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
                     self.sendKeys(Array((Data(text.utf8).base64EncodedString() + "\r").utf8))
                 }
             }
+            else if body.hasPrefix("777;mic;") {                                  // arecord, rec: the microphone
+                let ask = String(body.dropFirst(8))
+                DispatchQueue.main.async { [weak self] in if let self, self.askedHere() { Microphone.start(ask, root: self.distro.root) } }
+            }
             else if body.hasPrefix("777;open;") { let link = String(body.dropFirst(9)); DispatchQueue.main.async { [weak self] in if self?.webRunning == true || self?.askedHere() == true { Session.openLink(link) } } }   // xdg-open
             else if body.hasPrefix("777;notify;") {
                 let f = body.dropFirst(11).split(separator: ";", maxSplits: 1).map(String.init)

@@ -229,6 +229,45 @@ struct Distro: Identifiable, Hashable {
                 + "case \"$1\" in http://*|https://*) : > /tmp/.lxterm-asks; printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
                 + "*) echo \"Pocket Distro opens web links (http, https): $1\" >&2; exit 1 ;; esac\n"),
         ]
+        // The iPhone's microphone (Microphone.swift), under the names programs look for: ALSA's arecord and
+        // SoX's rec, 16-bit samples. Claude Code's voice dictation records with arecord.
+        let mic = """
+            #!/bin/sh
+            # Pocket Distro: records with the iPhone's microphone, 16-bit. arecord -r 16000 -c 1 [-t raw|wav] [-d seconds] [file]
+            r=16000; c=1; t=; d=0; out=-; me=${0##*/}
+            while [ $# -gt 0 ]; do
+                case $1 in
+                    -l|-L|--list-devices|--list-pcms) echo "card 0: iPhone [iPhone microphone], device 0: Pocket Distro"; exit 0 ;;
+                    --version) echo "$me: Pocket Distro"; exit 0 ;;
+                    -r|--rate) r=$2; shift ;;  --rate=*) r=${1#*=} ;;
+                    -c|--channels) c=$2; shift ;;  --channels=*) c=${1#*=} ;;
+                    -t|--file-type) t=$2; shift ;;  --file-type=*) t=${1#*=} ;;
+                    -d|--duration) [ $me = rec ] || { d=$2; shift; } ;;  --duration=*) d=${1#*=} ;;
+                    -f|--format|-b|-e|-D|--device|--buffer|--buffer-size|--period-size|-B|-F) shift ;;
+                    silence|trim) break ;;
+                    -) out=- ;;  -*) ;;  *) out=$1 ;;
+                esac
+                shift
+            done
+            [ "$out" = - ] || exec > "$out" || exit 1
+            f=/tmp/.pocket-mic-$$
+            trap 'rm -f $f $f.on $f.no' EXIT; trap 'exit 0' INT TERM HUP PIPE
+            rm -f $f.no; : > $f; : > $f.on; exec 3< $f; : > /tmp/.lxterm-asks
+            { printf '\\033]777;mic;%s;%s;%s\\007' "$f" "$r" "$c" > /dev/tty; } 2> /dev/null || { echo "$me: the microphone needs a terminal of Pocket Distro" >&2; exit 1; }
+            le() { v=$1; k=$2; while [ $k -gt 0 ]; do printf "\\\\$(printf %03o $((v & 255)))"; v=$((v >> 8)); k=$((k - 1)); done; }
+            if [ "${t:-wav}" = wav ]; then            # (as arecord into a pipe: a length that is not known yet)
+                printf RIFF; le 2147483684 4; printf 'WAVEfmt '; le 16 4; le 1 2; le $c 2; le $r 4; le $((r * c * 2)) 4; le $((c * 2)) 2; le 16 2; printf data; le 2147483648 4
+            fi
+            end=$(($(date +%s) + d))
+            while [ -e $f ]; do
+                cat <&3 || exit 0
+                [ -e $f.no ] && { cat $f.no >&2; exit 1; }
+                [ "$d" -gt 0 ] && [ $(date +%s) -ge $end ] && exit 0
+                : > $f.on; sleep 0.1
+            done
+
+            """
+        helpers += [("arecord", mic), ("rec", mic)]
         // (up to 1.1.0 these names said that graphical programs open from Programs only: every program
         // finds a display now, and one that is not installed says so itself)
         for name in ["firefox", "firefox-esr", "chromium", "chromium-browser", "google-chrome", "gimp", "libreoffice", "thunderbird"] {

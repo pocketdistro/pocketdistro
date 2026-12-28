@@ -24,6 +24,28 @@
         }
       }
     },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux'ta çalıştırdığınız programlar siz kullanırken kayıt yapabilir; örneğin Claude Code'a sesle yazdırırken."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在 Linux 中运行的程序可以在你使用时录音，例如向 Claude Code 口述时。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在 Linux 中執行的程式可以在你使用時錄音，例如向 Claude Code 口述時。"
+          }
+        }
+      }
+    },
     "NSLocalNetworkUsageDescription": {
       "localizations": {
         "tr": {
