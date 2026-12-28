@@ -102,6 +102,7 @@ struct aoi_thread {
 struct aoi_evfd { int refs, sem; uint64_t count; };
 #define AOI_PROC_EVFDS 256
 
+#define AOI_PTIMERS 32
 struct aoi_vfork;
 struct aoi_child;
 
@@ -211,6 +212,8 @@ struct aoi_proc {
     int oom_adj;                    /* /proc/PID/oom_score_adj as last written (-1000..1000) */
     uint32_t umask;                 /* Linux mode: the file mode creation mask */
     int64_t itimer_at, itimer_iv;   /* ITIMER_REAL: when SIGALRM is due (0: off), its interval */
+    struct { int used, sig, clock; int64_t at, iv; } ptimer[AOI_PTIMERS];   /* timer_create with a signal (timeout, Linux mode) */
+    int64_t ptimer_at;              /* the first of them that is due (0: none) */
     volatile int stopped;           /* job control: stopped by this signal (SIGTSTP...), 0: running */
     void *me_child;                 /* its struct aoi_child in the parent (stop/continue reports) */
     int64_t start_ns;               /* when it started (/proc/<pid>/stat) */

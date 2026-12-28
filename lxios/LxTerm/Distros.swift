@@ -303,12 +303,17 @@ struct Distro: Identifiable, Hashable {
             # Pocket Distro: keeps a display while programs use it, and starts one there. pocket-x-screen [command [arguments]]
             n=${DISPLAY#:}; out=/tmp/pocket-x-$n.window; step=/tmp/pocket-x-$n.step
             rm -f $out; child=; seen=; open=; least='minimum size: ([0-9]+) by ([0-9]+)'
-            x=$(tr -d ' ' < /tmp/.X$n-lock 2> /dev/null)
             if [ $# -gt 0 ]; then "$@" & child=$!; fi
-            exec 3< <(exec xprop -root -spy _NET_CLIENT_LIST 2> /dev/null)
-            using() {   # (a program is connected to the display, besides JWM and xprop, or the one started here runs)
+            exec 3< <(exec stdbuf -oL xprop -root -spy _NET_CLIENT_LIST 2> /dev/null)   # (stdbuf: each change at once, not when a buffer is full)
+            using() {   # (a program has windows here, shown or not, besides JWM's; or the one started here runs)
                 [ -n "$child" ] && kill -0 $child 2> /dev/null && return 0
-                [ "$(ls -l /proc/$x/fd 2> /dev/null | grep -c 'socket:\\[unix\\]')" -gt 2 ]
+                local l own= all=
+                while read -r l; do
+                    [[ $l =~ ^0x([0-9a-f]+) ]] || continue
+                    if [[ $l == *'"JWM"'* ]]; then own=$((16#${BASH_REMATCH[1]} >> 21)); else all="$all $((16#${BASH_REMATCH[1]} >> 21))"; fi
+                done <<< "$(xwininfo -root -children 2> /dev/null)"
+                for l in $all; do [ "$l" != "$own" ] && return 0; done
+                return 1
             }
             size() {    # (the smallest its main window can be)
                 local id w=0 h=0 t
@@ -323,18 +328,14 @@ struct Distro: Identifiable, Hashable {
                 done
                 echo ${w}x$h > $out.new && mv -f $out.new $out
             }
+            heard() { case $1 in *0x*) open=1; seen=1; size "${1#*#}"; echo open > $step ;; *) [ -n "$open" ] && since=$SECONDS; open= ;; esac; }
             since=$SECONDS
             while :; do
-                [ -n "$open" ] && t=3600 || t=2
+                [ -n "$open" ] && t=30 || t=2
                 read -r -t $t -u 3 line; rc=$?
-                if [ $rc = 0 ]; then
-                    case $line in
-                        *0x*) open=1; seen=1; size "${line#*#}"; echo open > $step ;;
-                        *) open=; since=$SECONDS ;;
-                    esac
-                    continue
-                fi
+                if [ $rc = 0 ]; then heard "$line"; continue; fi
                 [ $rc -gt 128 ] || break                  # (the display is gone)
+                heard "$(xprop -root _NET_CLIENT_LIST 2> /dev/null)"
                 [ -n "$open" ] && continue
                 if using; then [ -n "$seen" ] && most=60 || most=600
                 elif [ -n "$seen" ]; then most=2

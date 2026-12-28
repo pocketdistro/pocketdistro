@@ -242,7 +242,7 @@ import WebKit
         if let l = mine.tabs.values.first {
             check(l.name == "xmessage", "it has the program's name: \(l.name)")
             check(await shown(l), "and shows it"); await Pause.main(3); await look("user-3-xmessage"); await end(l)
-            check(await until(10) { tab?.tail(2000).contains("back-") == true && tab?.tail(2000).contains("back-$") == true } != nil, "the tab has its prompt again")
+            check(await until(10) { tab?.tail(2000).range(of: "back-[0-9]", options: .regularExpression) != nil } != nil, "the tab has its prompt again")
         }
         type("xev | grep --line-buffered -o 'keysym.*, [A-Z][a-z]*'")
         let keys = store.current, s2 = await until(90) { mine.tabs.values.contains { l in desk.windows.contains { Desktop.linuxApp($0.kind)?.id == l.id } } }

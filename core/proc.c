@@ -1462,13 +1462,40 @@ static int one_others(struct aoi_proc *self);
 
 static int64_t now_ns(void);
 
-/* ITIMER_REAL (setitimer, alarm): SIGALRM when it is due. */
+/* The first POSIX timer that is due. */
+static void ptimer_first(struct aoi_proc *p)
+{
+    int k;
+    p->ptimer_at = 0;
+    for (k = 0; k < AOI_PTIMERS; k++)
+        if (p->ptimer[k].used && p->ptimer[k].at && (!p->ptimer_at || p->ptimer[k].at < p->ptimer_at)) p->ptimer_at = p->ptimer[k].at;
+}
+
+/* ITIMER_REAL (setitimer, alarm): SIGALRM when it is due; timer_create's timers: their signals. */
 static void itimer_check(struct aoi_proc *p)
 {
     int64_t now;
+    if (p->ptimer_at && (now = now_ns()) >= p->ptimer_at) {
+        int k;
+        for (k = 0; k < AOI_PTIMERS; k++) {
+            if (!p->ptimer[k].used || !p->ptimer[k].at || p->ptimer[k].at > now) continue;
+            p->ptimer[k].at = p->ptimer[k].iv ? now + p->ptimer[k].iv : 0;
+            if (p->ptimer[k].sig) __atomic_or_fetch(&p->xsig, SIGBIT(p->ptimer[k].sig), __ATOMIC_SEQ_CST);
+        }
+        ptimer_first(p);
+    }
     if (!p->itimer_at || (now = now_ns()) < p->itimer_at) return;
     p->itimer_at = p->itimer_iv ? now + p->itimer_iv : 0;
     __atomic_or_fetch(&p->xsig, SIGBIT(14), __ATOMIC_SEQ_CST);
+}
+
+/* A POSIX timer's interval and what is left of it (struct itimerspec). */
+static void ptimer_get(struct aoi_proc *p, int k, int64_t v[4])
+{
+    int64_t left = p->ptimer[k].at ? p->ptimer[k].at - now_ns() : 0;
+    if (p->ptimer[k].at && left < 1) left = 1;
+    v[0] = p->ptimer[k].iv / 1000000000; v[1] = p->ptimer[k].iv % 1000000000;
+    v[2] = left / 1000000000; v[3] = left % 1000000000;
 }
 
 /* A blocking call that would wait (an empty pipe, a binder looper with no work):
@@ -1628,7 +1655,7 @@ static int schedule(struct aoi_proc *p)
     int i, k, next = -1;
     for (;;) {
         int64_t now, soonest = 0;
-        if (p->itimer_at) itimer_check(p);
+        if (p->itimer_at || p->ptimer_at) itimer_check(p);
         if (p->linux_mode && (p->stop_request || (p->xsig && !lx_take(p)))) return -2;   /* killed while all wait */
         if (p->af) aoi_af_tick(p);                                 /* (it may wake a writer) */
         now = now_ns();
@@ -1648,6 +1675,7 @@ static int schedule(struct aoi_proc *p)
         }
         soonest = p->af ? aoi_af_next(p) : 0;
         if (p->itimer_at && (!soonest || p->itimer_at < soonest)) soonest = p->itimer_at;
+        if (p->ptimer_at && (!soonest || p->ptimer_at < soonest)) soonest = p->ptimer_at;
         for (i = 0; i < AOI_PROC_THREADS; i++) {
             struct aoi_thread *t = &p->th[i];
             if ((t->state == AOI_T_FUTEX || t->state == AOI_T_SLEEP) && t->deadline && t->deadline <= now) {
@@ -1781,7 +1809,7 @@ static enum aoi_stop proc_run(struct aoi_proc *p, uint64_t max_steps)
         uint64_t end = p->cpu.steps + SLICE;
         enum aoi_stop st;
         if (max_steps && end > max_steps) end = max_steps;
-        if (p->itimer_at) itimer_check(p);
+        if (p->itimer_at || p->ptimer_at) itimer_check(p);
         if (p->xsig && !lx_take(p)) { shm_sync(p, 0, ~0ULL >> 1, 1); return AOI_STOP_EXIT; }   /* from another process */
         if (p->stopped && !lx_stopped_wait(p)) { shm_sync(p, 0, ~0ULL >> 1, 1); return AOI_STOP_EXIT; }   /* Ctrl-Z */
         if (!sig_pending(p)) return p->cpu.stop;
@@ -5059,6 +5087,7 @@ void aoi_proc_linux_resume(struct aoi_proc *p)
     umask(0);                                                      /* (as aoi_proc_linux: the guest's is p->umask) */
     p->xsig = 0;
     p->itimer_at = p->itimer_iv = 0;                               /* (a saved timer: not across a restart) */
+    memset(p->ptimer, 0, sizeof p->ptimer); p->ptimer_at = 0;
     p->trace_shared = 0;
     p->stopped = 0;
     p->me_child = NULL;
@@ -5238,6 +5267,7 @@ static uint64_t lx_fork(struct aoi_proc *p, struct aoi_cpu *c, uint64_t flags, u
     lx_tag[pid & 0xffff] = lx_tag[p->pid & 0xffff];
     np->xsig = 0; np->term_sig = 0;
     np->itimer_at = np->itimer_iv = 0;                             /* (timers: not inherited) */
+    memset(np->ptimer, 0, sizeof np->ptimer); np->ptimer_at = 0;
     np->child = NULL; np->nchild = 0; np->vf = NULL;
     np->binder = NULL; np->sf = NULL; np->af = NULL; np->gralloc = NULL; np->audio = NULL;
     np->frame = NULL; np->home = NULL; np->clip = NULL; np->ime = NULL; np->warm = NULL;
@@ -5341,6 +5371,7 @@ static uint64_t exec_replace(struct aoi_proc *p, struct aoi_cpu *c, struct aoi_p
     t->tid = PID(p);
     t->clear_tid = 0;
     memset(t->altstack, 0, sizeof t->altstack);
+    memset(p->ptimer, 0, sizeof p->ptimer); p->ptimer_at = 0;      /* (timer_create's: gone at an exec, unlike alarm's) */
     memset(t->comm, 0, sizeof t->comm);
     t->susp = 0;
     for (i = 1; i <= 64; i++)                                      /* handlers reset; SIG_IGN stays */
@@ -7958,18 +7989,56 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case 28:                                                       /* inotify_rm_watch */
         r = fd_get(p, a0) ? 0 : err(L_EBADF);
         break;
-    case 107: {                                                    /* timer_create: POSIX timers that never fire */
-        uint32_t id = ++p->posix_timers;                           /* (libmedia's Watchdog: a timeout that would */
-        r = put(p, a2, &id, 4) ? 0 : err(L_EFAULT);                /* abort a hung call) */
+    case 107: {                                                    /* timer_create: one that sends a signal runs (timeout(1)); */
+        uint32_t id;                                               /* the others (SIGEV_THREAD: libmedia's Watchdog, a timeout */
+        uint8_t ev[16] = { 0 };                                    /* that would abort a hung call) never fire */
+        int k = AOI_PTIMERS;
+        if (a1 && !get(p, a1, ev, sizeof ev)) { r = err(L_EFAULT); break; }
+        if (p->linux_mode && (!a1 || u32(ev + 12) == 0) && a0 <= 1)   /* (SIGEV_SIGNAL; the wall clock's and the monotonic one's) */
+            for (k = 0; k < AOI_PTIMERS && p->ptimer[k].used; k++) {}
+        if (k < AOI_PTIMERS) {
+            int sig = a1 ? (int)u32(ev + 8) : 14;
+            if (sig < 1 || sig > 64) { r = err(L_EINVAL); break; }
+            memset(&p->ptimer[k], 0, sizeof p->ptimer[k]);
+            p->ptimer[k].used = 1; p->ptimer[k].sig = sig; p->ptimer[k].clock = (int)a0;
+            id = (uint32_t)k;
+        } else id = AOI_PTIMERS + ++p->posix_timers;
+        r = put(p, a2, &id, 4) ? 0 : err(L_EFAULT);
         break;
     }
-    case 108: {                                                    /* timer_gettime: disarmed */
-        uint8_t z[32] = { 0 };
-        r = put(p, a1, z, sizeof z) ? 0 : err(L_EFAULT);
+    case 108: {                                                    /* timer_gettime */
+        int64_t v[4] = { 0 };
+        if (a0 < AOI_PTIMERS && p->ptimer[a0].used) ptimer_get(p, (int)a0, v);
+        r = put(p, a1, v, sizeof v) ? 0 : err(L_EFAULT);
         break;
     }
-    case 109: case 111: r = 0; break;                              /* timer_getoverrun, timer_delete */
+    case 109: r = 0; break;                                        /* timer_getoverrun */
+    case 111:                                                      /* timer_delete */
+        if (a0 < AOI_PTIMERS) { p->ptimer[a0].used = 0; ptimer_first(p); }
+        r = 0;
+        break;
     case 110:                                                      /* timer_settime(id, flags, new, old) */
+        if (a0 < AOI_PTIMERS && p->ptimer[a0].used) {
+            int64_t o[4], n[4], d;
+            struct timespec c;
+            if (!get(p, a2, n, sizeof n)) { r = err(L_EFAULT); break; }
+            if (n[0] < 0 || n[2] < 0 || n[1] < 0 || n[1] > 999999999 || n[3] < 0 || n[3] > 999999999) { r = err(L_EINVAL); break; }
+            ptimer_get(p, (int)a0, o);
+            if (a3 && !put(p, a3, o, sizeof o)) { r = err(L_EFAULT); break; }
+            if (n[0] > 4000000000LL) n[0] = 4000000000LL;
+            if (n[2] > 4000000000LL) n[2] = 4000000000LL;
+            d = n[2] * 1000000000 + n[3];
+            if (d && (a1 & 1)) {                                   /* TIMER_ABSTIME */
+                clock_gettime(p->ptimer[a0].clock ? CLOCK_MONOTONIC : CLOCK_REALTIME, &c);
+                d -= (int64_t)c.tv_sec * 1000000000 + c.tv_nsec;
+                if (d < 1) d = 1;
+            }
+            p->ptimer[a0].iv = n[0] * 1000000000 + n[1];
+            p->ptimer[a0].at = d ? now_ns() + d : 0;
+            ptimer_first(p);
+            r = 0;
+            break;
+        }
         if (a3) { uint8_t z[32] = { 0 }; if (!put(p, a3, z, sizeof z)) { r = err(L_EFAULT); break; } }
         r = 0;
         break;

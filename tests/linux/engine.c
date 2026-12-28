@@ -432,6 +432,33 @@ static void third_review(void)
     (void)w;
 }
 
+/* timer_create with a signal: timeout(1) uses it; once and repeating, against the clock, stopped, not in a child. */
+static volatile sig_atomic_t rang;
+static void ring(int s) { rang += s == SIGUSR1 ? 1 : 100; }
+static void timers(void)
+{
+    struct sigevent ev = { .sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGUSR1 };
+    struct itimerspec v = { { 0, 0 }, { 0, 200000000 } }, o;
+    struct timespec nap = { 1, 0 }, a, b;
+    timer_t t, u;
+    int st, pid;
+    signal(SIGUSR1, ring); signal(SIGALRM, ring);
+    ok("a timer is made", !timer_create(CLOCK_REALTIME, &ev, &t) && !timer_settime(t, 0, &v, NULL));
+    clock_gettime(CLOCK_MONOTONIC, &a); st = nanosleep(&nap, NULL); clock_gettime(CLOCK_MONOTONIC, &b);
+    ok("it rings in time and ends a sleep", rang == 1 && st == -1 && errno == EINTR && (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000 < 700);
+    rang = 0; v.it_interval.tv_nsec = v.it_value.tv_nsec = 50000000; timer_settime(t, 0, &v, NULL);
+    for (st = 0; st < 5; st++) { struct timespec s = { 0, 300000000 }; nanosleep(&s, NULL); }
+    ok("again and again", rang >= 4);
+    memset(&v, 0, sizeof v); timer_settime(t, 0, &v, &o); rang = 0; nap.tv_sec = 0; nap.tv_nsec = 200000000; nanosleep(&nap, NULL);
+    ok("until it is stopped", !rang && o.it_interval.tv_nsec == 50000000);
+    clock_gettime(CLOCK_MONOTONIC, &v.it_value); v.it_value.tv_sec += 1;
+    timer_create(CLOCK_MONOTONIC, NULL, &u); timer_settime(u, TIMER_ABSTIME, &v, NULL); timer_gettime(u, &o);
+    ok("against the clock", !o.it_value.tv_sec && o.it_value.tv_nsec > 500000000);
+    if (!(pid = fork())) { struct timespec s = { 1, 300000000 }; rang = 0; _exit(nanosleep(&s, NULL) || rang); }
+    waitpid(pid, &st, 0); ok("a child has none of them", !st && rang == 100);
+    timer_delete(t); timer_delete(u); signal(SIGUSR1, SIG_DFL); signal(SIGALRM, SIG_DFL);
+}
+
 /* A program that wants an X display waits until it is there (LXRUN_DISPLAY=41); no other number does. */
 static void displays(void)
 {
@@ -538,5 +565,7 @@ int main(void)
     names();
     fflush(stdout);
     displays();
+    fflush(stdout);
+    timers();
     return bad;
 }
