@@ -24,11 +24,10 @@ jobs:
           (sleep 1; pocket-x 7041 '' pocket-x-screen) > /tmp/screen.out 2>&1 &
           xmessage hello & m=$!
           for i in 1 2 3 4; do sleep 3; echo "--- $i step $(cat /tmp/pocket-x-41.step) window $(cat /tmp/pocket-x-41.window 2>&1)"; done
-          echo "lock [$(cat /tmp/.X41-lock)]"; x=$(tr -d ' ' < /tmp/.X41-lock); ls -l /proc/$x/fd
-          xprop -root | grep -i client; xprop -root _NET_CLIENT_LIST; xwininfo -root -tree
-          timeout 3 xprop -root -spy _NET_CLIENT_LIST | cat -A
-          (exec 3< <(exec xprop -root -spy _NET_CLIENT_LIST); read -r -t 5 -u 3 l; echo "rc $? [$l]")
-          ps ax | head -40
-          kill $m; sleep 6; echo "after: $(cat /tmp/pocket-x-41.step)"; cat /tmp/screen.out
+          kill $m; for i in 1 2 3 4 5; do sleep 1; echo "after $i: $(cat /tmp/pocket-x-41.step)"; done; cat /tmp/screen.out
+          a=$SECONDS; timeout 2 sleep 9; echo "timeout: rc $? $((SECONDS-a)) s"
+          a=$SECONDS; timeout 2 sleep 9 | cat; echo "timeout in a pipe: $((SECONDS-a)) s"
+          a=$SECONDS; (exec 3< <(exec sleep 9); read -r -t 2 -u 3 l; echo "read -t: rc $? $((SECONDS-a)) s")
+          a=$SECONDS; echo x | (read -r l; sleep 1); echo "end $((SECONDS-a)) s"
           X
           sudo cp look.sh "$D/root/"; time sudo LXRUN_QUIET=1 LXRUN_DISPLAY=41 timeout 90 ./lxapp "$D" /bin/bash /root/look.sh
