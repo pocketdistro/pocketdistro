@@ -304,7 +304,7 @@ struct Distro: Identifiable, Hashable {
             n=${DISPLAY#:}; out=/tmp/pocket-x-$n.window; step=/tmp/pocket-x-$n.step
             rm -f $out; child=; seen=; open=; least='minimum size: ([0-9]+) by ([0-9]+)'
             if [ $# -gt 0 ]; then "$@" & child=$!; fi
-            exec 3< <(exec xprop -root -spy _NET_CLIENT_LIST 2> /dev/null)
+            exec 3< <(exec stdbuf -oL xprop -root -spy _NET_CLIENT_LIST 2> /dev/null)   # (stdbuf: each change at once, not when a buffer is full)
             using() {   # (a program has windows here, shown or not, besides JWM's; or the one started here runs)
                 [ -n "$child" ] && kill -0 $child 2> /dev/null && return 0
                 local l own= all=
@@ -331,12 +331,11 @@ struct Distro: Identifiable, Hashable {
             heard() { case $1 in *0x*) open=1; seen=1; size "${1#*#}"; echo open > $step ;; *) [ -n "$open" ] && since=$SECONDS; open= ;; esac; }
             since=$SECONDS
             while :; do
-                [ -n "$open" ] && t=3600 || t=2
+                [ -n "$open" ] && t=30 || t=2
                 read -r -t $t -u 3 line; rc=$?
                 if [ $rc = 0 ]; then heard "$line"; continue; fi
                 [ $rc -gt 128 ] || break                  # (the display is gone)
-                [ -n "$open" ] && continue
-                heard "$(xprop -root _NET_CLIENT_LIST 2> /dev/null)"   # (what xprop -spy says first can stay in its buffer)
+                heard "$(xprop -root _NET_CLIENT_LIST 2> /dev/null)"
                 [ -n "$open" ] && continue
                 if using; then [ -n "$seen" ] && most=60 || most=600
                 elif [ -n "$seen" ]; then most=2
