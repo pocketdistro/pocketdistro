@@ -3,6 +3,17 @@
 Pocket Distro was called LxTerm until November 2026. Versions are App Store versions;
 builds in between go to TestFlight first.
 
+## Next (in TestFlight)
+
+- A graphical program started in a terminal gets a window on the Desktop by itself: pygame, Tkinter, Matplotlib, xterm.
+- Programs you install yourself (`apt install kcalc`) appear on the Desktop with their icon. Not every program works; the ones in Programs are tested.
+- Arrow keys, Enter, Esc and Space on the screen for games and programs that need them.
+- Appearance: follow the iPhone, always light, or always dark.
+- Dictation in Claude Code: `arecord` and `rec` record with the iPhone's microphone, after iOS has asked you.
+- Programs with windows open sooner.
+- Claude Code 2.1.358, Codex 0.180.0.
+- Fixed: `timeout` waited until its command ended.
+
 ## 1.1.0
 
 - **Pocket Distro Desktop (an optional one-time purchase):** Linux programs, VS Code (code-server) and shells in windows, on iPhone, iPad and an external monitor. Everything that was free stays free.
