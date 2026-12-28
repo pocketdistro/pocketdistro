@@ -21,15 +21,10 @@ jobs:
           for s in pocket-x pocket-x-screen; do sudo python3 tools/guest-script.py $s "$D/usr/local/bin/$s"; sudo chmod 755 "$D/usr/local/bin/$s"; done
           cat > look.sh <<'X'
           export DISPLAY=:41 PATH=/usr/local/bin:$PATH HOME=/root
-          (sleep 1; pocket-x 7041 '' sleep 60) > /tmp/screen.out 2>&1 &
+          sed '1s/.*/#!\/bin\/bash -x\nPS4="+\\$SECONDS "/' /usr/local/bin/pocket-x-screen > /usr/local/bin/pxs; chmod 755 /usr/local/bin/pxs
+          (sleep 1; pocket-x 7041 '' pxs) > /tmp/screen.out 2>&1 &
           xmessage hello & m=$!
-          sleep 9; S0=$SECONDS; now() { echo "$((SECONDS-S0)) s $*"; }
-          xprop -root -spy _NET_CLIENT_LIST > /tmp/f1 & 
-          stdbuf -oL xprop -root -spy _NET_CLIENT_LIST > /tmp/f2 &
-          (exec 3< <(exec xprop -root -spy _NET_CLIENT_LIST); while [ $((SECONDS-S0)) -lt 22 ]; do read -r -t 2 -u 3 l; r=$?; [ $r = 0 ] && now "A [$l]" || now "A rc $r"; done) > /tmp/a &
-          xprop -root -spy _NET_CLIENT_LIST | while read -r l; do now "B [$l]"; done > /tmp/b &
-          sleep 5; kill $m; now killed; sleep 3; xprop -root _NET_CLIENT_LIST; now asked; xmessage two & m=$!; sleep 6; kill $m; now killed 2; sleep 5
-          for f in f1 f2 a b; do echo "== $f"; cat /tmp/$f; done
-          xwininfo -root -children | grep 0x; kill %1
+          sleep 11; kill $m; echo "TRACE killed"; sleep 9; ls /tmp/.X11-unix /tmp/pocket-x-41.*; cat /tmp/pocket-x-41.step
+          cat /tmp/screen.out; kill %1
           X
           sudo cp look.sh "$D/root/"; time sudo LXRUN_QUIET=1 LXRUN_DISPLAY=41 timeout 90 ./lxapp "$D" /bin/bash /root/look.sh
