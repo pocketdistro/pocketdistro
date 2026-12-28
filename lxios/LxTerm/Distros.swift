@@ -229,14 +229,11 @@ struct Distro: Identifiable, Hashable {
                 + "case \"$1\" in http://*|https://*) : > /tmp/.lxterm-asks; printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
                 + "*) echo \"Pocket Distro opens web links (http, https): $1\" >&2; exit 1 ;; esac\n"),
         ]
-        // graphical programs need a display, which iOS does not give: a word instead of a crash
-        // (--headless goes to the real program, if there is one)
+        // (up to 1.1.0 these names said that graphical programs open from Programs only: every program
+        // finds a display now, and one that is not installed says so itself)
         for name in ["firefox", "firefox-esr", "chromium", "chromium-browser", "google-chrome", "gimp", "libreoffice", "thunderbird"] {
-            helpers.append((name, "#!/bin/sh\n# Pocket Distro: graphical programs need a display server, which iOS does not have\n"
-                + "[ -n \"$DISPLAY\" ] && [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\"\n"
-                + "for a in \"$@\"; do case \"$a\" in --headless*) [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\" ;; esac; done\n"
-                + "echo '\(name) is a graphical program: open it from Programs on Pocket Distro Desktop, where it gets a window.' >&2\n"
-                + "echo 'Terminal programs and anything with a web page work: open links with xdg-open, web servers show up as windows on the Desktop.' >&2\nexit 1\n"))
+            let f = bin.appendingPathComponent(name)
+            if let old = try? String(contentsOf: f, encoding: .utf8), old.contains("# Pocket Distro: graphical programs need a display server") { try? fm.removeItem(at: f) }
         }
         // Linux programs with windows (Desktop, Programs): a display of their own (TigerVNC),
         // JWM keeping them full size, noVNC (websockify) for the window's page. Installed once.
@@ -297,6 +294,56 @@ struct Distro: Identifiable, Hashable {
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
 
             """))
+        // On the display of a tab's programs (LinuxPrograms.swift) and of those the person installed: it
+        // ends when nobody has a window there any more, and says how large the window must be.
+        helpers.append(("pocket-x-screen", """
+            #!/bin/bash
+            # Pocket Distro: keeps a display while programs use it, and starts one there. pocket-x-screen [command [arguments]]
+            n=${DISPLAY#:}; out=/tmp/pocket-x-$n.window; step=/tmp/pocket-x-$n.step
+            rm -f $out; child=; seen=; open=; least='minimum size: ([0-9]+) by ([0-9]+)'
+            x=$(tr -d ' ' < /tmp/.X$n-lock 2> /dev/null)
+            if [ $# -gt 0 ]; then "$@" & child=$!; fi
+            exec 3< <(exec xprop -root -spy _NET_CLIENT_LIST 2> /dev/null)
+            using() {   # (a program is connected to the display, besides JWM and xprop, or the one started here runs)
+                [ -n "$child" ] && kill -0 $child 2> /dev/null && return 0
+                [ "$(ls -l /proc/$x/fd 2> /dev/null | grep -c 'socket:\\[unix\\]')" -gt 2 ]
+            }
+            size() {    # (the smallest its main window can be)
+                local id w=0 h=0 t
+                for id in ${1//,/ }; do
+                    case $id in 0x*) ;; *) continue ;; esac
+                    t=$(xprop -id $id WM_TRANSIENT_FOR WM_NORMAL_HINTS 2> /dev/null)
+                    [[ $t == *"window id"* ]] && continue
+                    if [[ $t =~ $least ]]; then
+                        [ ${BASH_REMATCH[1]} -gt $w ] && w=${BASH_REMATCH[1]}
+                        [ ${BASH_REMATCH[2]} -gt $h ] && h=${BASH_REMATCH[2]}
+                    fi
+                done
+                echo ${w}x$h > $out.new && mv -f $out.new $out
+            }
+            since=$SECONDS
+            while :; do
+                [ -n "$open" ] && t=3600 || t=2
+                read -r -t $t -u 3 line; rc=$?
+                if [ $rc = 0 ]; then
+                    case $line in
+                        *0x*) open=1; seen=1; size "${line#*#}"; echo open > $step ;;
+                        *) open=; since=$SECONDS ;;
+                    esac
+                    continue
+                fi
+                [ $rc -gt 128 ] || break                  # (the display is gone)
+                [ -n "$open" ] && continue
+                if using; then [ -n "$seen" ] && most=60 || most=600
+                elif [ -n "$seen" ]; then most=2
+                else most=20; fi
+                [ $((SECONDS - since)) -ge $most ] && break
+            done
+            [ -n "$child" ] && kill $child 2> /dev/null
+            rm -f $out
+            exit 0
+
+            """))
         helpers += [("sensible-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n"),
                     ("www-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n")]
         for (name, text) in helpers {
@@ -321,6 +368,8 @@ struct Distro: Identifiable, Hashable {
         let pathText = "# Pocket Distro: programs installed for this user (claude install, pip --user) are found at once\n"
             + "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) PATH=\"$HOME/.local/bin:$PATH\"; export PATH ;; esac\n"
             + "[ -n \"$BROWSER\" ] || export BROWSER=/usr/local/bin/xdg-open\n"
+            + "# programs with windows (DISPLAY is a window on the Desktop): no sound device, drawing without a graphics chip\n"
+            + "[ -n \"$DISPLAY\" ] && export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy} NO_AT_BRIDGE=1 GSK_RENDERER=${GSK_RENDERER:-cairo}\n"
             + "# opencode's background server starts too slowly here for its interface: its own server instead\n"
             + "opencode() { case \"$1\" in \"\"|-c|--continue|-s|--session|-p|--prompt|--auto|.|/*|./*) command opencode --standalone \"$@\" ;; *) command opencode \"$@\" ;; esac; }\n"
         if (try? String(contentsOf: pathHook, encoding: .utf8)) != pathText { try? Data(pathText.utf8).write(to: pathHook) }
