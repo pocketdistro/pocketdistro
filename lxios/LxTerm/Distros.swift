@@ -249,7 +249,8 @@ struct Distro: Identifiable, Hashable {
             echo starting > $step
             # Settings > Appearance: dark programs in the dark (GTK's own dark look)
             if [ -z "$GTK_THEME" ] && grep -qs dark /var/lib/pocketdistro/appearance; then export GTK_THEME=Adwaita:dark ADW_DEBUG_COLOR_SCHEME=prefer-dark; fi
-            look() { missing=""; for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done; }
+            # (their lists, not dpkg -s: seven programs started one after another at every opening)
+            look() { missing=""; for p in $base $pk; do [ -e "/var/lib/dpkg/info/$p.list" ] || [ -e "/var/lib/dpkg/info/$p:arm64.list" ] || missing="$missing $p"; done; }
             look
             if [ -n "$missing" ]; then
                 echo installing > $step
@@ -283,12 +284,12 @@ struct Distro: Identifiable, Hashable {
             size=$(cat /tmp/pocket-x-$n.size 2> /dev/null)   # (the window's)
             Xtigervnc :$n -geometry ${size:-1024x768} -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
             x=$!
-            i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
+            websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &   # (Python: it starts while the display does)
+            s=$!
+            i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i + 1)); done
             export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo
             jwm -f $rc > /dev/null 2>&1 &
             w=$!
-            websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &
-            s=$!
             echo "$1 is on display :$n. Close its window, or press Ctrl-C here, to stop it."
             "$@"
             echo ended > $step
