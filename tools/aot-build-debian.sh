@@ -37,6 +37,10 @@ s=0
 for i in range(300000): s+=i
 d=[{"k": i} for i in range(30000)]
 print(s, len(re.findall(r"[0-9]+", json.dumps(d))))' >/dev/null || exit 1
+# Profile a fresh interpreter as well. Module loading and path lookups are
+# underrepresented in a long-running arithmetic/JSON process.
+LXRUN_PROF=build/prof/python-imports.prof LXRUN_QUIET=1 timeout 1800 build/lxrun "$R" /usr/bin/python3 -B -c '
+import re, json, pathlib, sqlite3, datetime, gzip, urllib.parse, argparse, collections, csv' >/dev/null || exit 1
 echo "== debug symbols (function bounds), of the shipped versions"
 python3 tools/debug-symbols.py "$R" libapt-pkg7.0-dbgsym apt-dbgsym liblz4-1-dbgsym libxxhash0-dbgsym libc6-dbg \
     libstdc++6-dbgsym libgcc-s1-dbgsym dpkg-dbgsym bash-dbgsym zlib1g-dbgsym liblzma5-dbgsym libzstd1-dbgsym \

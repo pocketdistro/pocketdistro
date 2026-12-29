@@ -7,7 +7,7 @@
  *   rest of their pages leaves to the interpreter. Default: everything.
  *
  * Every instruction of the library's .text becomes C in a function per 4 KiB page; a jump
- * table enters the page at any instruction. Integer data processing, loads and stores,
+ * table enters the page at block starts. Integer data processing, loads and stores,
  * branches and a few system instructions are translated (the accelerator's subset,
  * core/jit.c, with the same meaning); at anything else the function returns and the
  * interpreter takes over. Branches inside the page are gotos (a budget check on each, so
@@ -131,14 +131,14 @@ static void go(uint64_t t)                       /* taken branch to t (this inst
 /* load: dst (uint64_t lvalue name) = len bytes at address expr, sign-extended if sign */
 static void load(const char *dst, const char *addr, int len, int sign, uint64_t pc)
 {
-    fprintf(o, "{ uint64_t la_ = %s; %s = rd(c, la_, %d); if (c->stop != AOI_RUN) { c->pc = B + 0x%llxULL; return n; } }",
+    fprintf(o, "{ uint64_t la_ = %s; %s = aot_rd%d(c, la_); if (c->stop != AOI_RUN) { c->pc = B + 0x%llxULL; return n; } }",
             addr, dst, len, (unsigned long long)pc);
     if (sign && len < 8) fprintf(o, " %s = (uint64_t)(int64_t)(int%d_t)%s;", dst, len * 8, dst);
 }
 static void store(const char *addr, const char *val, int len, uint64_t pc)
 {
-    fprintf(o, "{ wr(c, %s, %s, %d); if (c->stop != AOI_RUN) { c->pc = B + 0x%llxULL; return n; } }",
-            addr, val, len, (unsigned long long)pc);
+    fprintf(o, "{ aot_wr%d(c, %s, %s); if (c->stop != AOI_RUN) { c->pc = B + 0x%llxULL; return n; } }",
+            len, addr, val, (unsigned long long)pc);
 }
 static void ld_st(int size, int opc, int rt, const char *addr, uint64_t pc)
 {
@@ -330,7 +330,11 @@ static int insn(uint32_t w, uint64_t pc)
         if (opc == 3 || (opc == 1 && !L)) return 0;
         fprintf(o, "{ uint64_t base_ = %s, a_ = base_ + 0x%llxULL, wb_ = a_; ", X(rn, 1), (unsigned long long)(typ == 1 ? 0 : (uint64_t)imm));
         if (typ == 1) fprintf(o, "wb_ = base_ + 0x%llxULL; ", (unsigned long long)imm);
-        if (L) {
+        if (bytes == 8) {
+            if (L) fprintf(o, "struct aot_pair pair_ = aot_ldp(c, a_); uint64_t v1_ = pair_.lo, v2_ = pair_.hi; ");
+            else fprintf(o, "aot_stp(c, a_, %s, %s); ", X(rd, 0), X(rt2, 0));
+            fprintf(o, "if (c->stop != AOI_RUN) { c->pc = B + 0x%llxULL; return n; } ", (unsigned long long)pc);
+        } else if (L) {
             fprintf(o, "uint64_t v1_, v2_; ");
             load("v1_", "a_", bytes, opc == 1, pc);
             snprintf(e1, sizeof e1, "a_ + %d", bytes);
@@ -490,6 +494,34 @@ static int code_at(uint64_t pc, uint32_t *w)
     return 0;
 }
 
+/* One bit per instruction. A direct branch can come from a later page,
+ * including a page that will be interpreted. Keep its destination callable.
+ * Unpredicted indirect targets still work: the default case hands the exact
+ * PC back to the interpreter. Fewer switch edges let the compiler propagate
+ * registers and eliminate dead flag writes along straight-line paths. */
+static uint8_t *branch_entries(uint64_t lo, uint64_t hi)
+{
+    uint8_t *bits = calloc((size_t)((hi - lo) / 32), 1);
+    uint64_t pc;
+    if (!bits) return NULL;
+    for (pc = lo; pc < hi; pc += 4) {
+        uint32_t w;
+        uint64_t delta, off;
+        if (!code_at(pc, &w)) continue;
+        if ((w & 0x7c000000u) == 0x14000000u)                  /* b, bl */
+            delta = sextn(w & 0x3ffffff, 26);
+        else if ((w & 0xff000010u) == 0x54000000u ||           /* b.cond */
+                 (w & 0x7e000000u) == 0x34000000u)             /* cbz, cbnz */
+            delta = sextn((w >> 5) & 0x7ffff, 19);
+        else if ((w & 0x7e000000u) == 0x36000000u)             /* tbz, tbnz */
+            delta = sextn((w >> 5) & 0x3fff, 14);
+        else continue;
+        off = pc + (delta << 2) - lo;
+        if (off < hi - lo) bits[off >> 5] |= 1u << ((off >> 2) & 7);
+    }
+    return bits;
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
@@ -577,7 +609,7 @@ int main(int argc, char **argv)
     }
     if (!(o = fopen(argv[3], "w"))) { perror(argv[3]); return 1; }
     fprintf(o, "/* %s translated ahead of time by tools/aotgen.c - generated, do not edit */\n", argv[2]);
-    fprintf(o, "#include \"cpu_impl.h\"\n#include \"aot.h\"\n#define B (c->aot_bias)\n#define AOT_BUDGET 200000\n");
+    fprintf(o, "#include \"aot_mem.h\"\n#include \"aot.h\"\n#define B (c->aot_bias)\n#define AOT_BUDGET 200000\n");
     fprintf(o, "#pragma GCC diagnostic ignored \"-Wunused-label\"\n#pragma GCC diagnostic ignored \"-Wunused-variable\"\n");
     fprintf(o, "static inline uint32_t aot_rbit32(uint32_t v) { uint32_t r = 0; int i; for (i = 0; i < 32; i++) r |= ((v >> i) & 1u) << (31 - i); return r; }\n"
                "static inline uint64_t aot_rbit64(uint64_t v) { uint64_t r = 0; int i; for (i = 0; i < 64; i++) r |= ((v >> i) & 1ULL) << (63 - i); return r; }\n"
@@ -587,8 +619,14 @@ int main(int argc, char **argv)
     text_lo &= ~0xfffULL;
     text_hi = (text_hi + 0xfff) & ~0xfffULL;
     npages = (int)((text_hi - text_lo) >> 12);
+    uint8_t *entries = branch_entries(text_lo, text_hi);
+    if (!entries) { perror("branch entries"); return 1; }
+    for (i = 0; i < nr; i++) {
+        uint64_t off = rlo[i] - text_lo;
+        if (off < text_hi - text_lo) entries[off >> 5] |= 1u << ((off >> 2) & 7);
+    }
     for (pg = text_lo; pg < text_hi; pg += 4096) {
-        int k, nins = 0, j, wanted = !nwant;
+        int k, j, wanted = !nwant;
         for (j = 0; j < nwant && !wanted; j++) wanted = want[j] == pg;
         if (!wanted) continue;
         page_lo = pg; page_hi = pg + 4096;
@@ -598,25 +636,33 @@ int main(int argc, char **argv)
             inr[k] = !nr;
             for (j = 0; j < nr && !inr[k]; j++) inr[k] = pc >= rlo[j] && pc < rhi[j];
         }
-        fprintf(o, "static int p_%llx(struct aoi_cpu *c)\n{\n    int n = 0;\n    switch ((unsigned)((c->pc - B - 0x%llxULL) >> 2)) {\n",
-                (unsigned long long)pg, (unsigned long long)pg);
-        for (k = 0; k < 1024; k++) if (inr[k]) fprintf(o, "    case %d: goto L%d;\n", k, k);
-        fprintf(o, "    default: return 0;\n    }\n");
+        fprintf(o, "static int p_%llx(struct aoi_cpu *c)\n{\n    int n = 0;\n    goto enter;\n",
+                (unsigned long long)pg);
+        int entry = 1;
         for (k = 0; k < 1024; k++) {
             uint64_t pc = pg + 4u * (unsigned)k;
             uint32_t w = 0;
             int r;
             int have = code_at(pc, &w);
+            uint64_t off = pc - text_lo;
+            if (inr[k] && entry) entries[off >> 5] |= 1u << (k & 7);
             fprintf(o, "L%d: ", k);
             total++;
             r = inr[k] && have ? insn(w, pc) : 0;
-            if (r == 1) { fprintf(o, " n++;\n"); translated++; nins++; }
-            else if (r == 2) { fprintf(o, "\n"); translated++; nins++; }
+            entry = r != 1;   /* after a call, unconditional exit, gap or unsupported instruction */
+            if (r == 1) { fprintf(o, " n++;\n"); translated++; }
+            else if (r == 2) { fprintf(o, "\n"); translated++; }
             else if (inr[k]) fprintf(o, "c->pc = B + 0x%llxULL; return n;   /* %08x */\n", (unsigned long long)pc, w);
             else { fprintf(o, "c->pc = B + 0x%llxULL; return n;\n", (unsigned long long)pc); total--; }
         }
-        fprintf(o, "    c->pc = B + 0x%llxULL; return n;\n}\n", (unsigned long long)page_hi);
+        fprintf(o, "    c->pc = B + 0x%llxULL; return n;\nenter:\n", (unsigned long long)page_hi);
+        fprintf(o, "    switch ((unsigned)((c->pc - B - 0x%llxULL) >> 2)) {\n", (unsigned long long)pg);
+        for (k = 0; k < 1024; k++)
+            if (inr[k] && (entries[((pg - text_lo) >> 5) + (k >> 3)] & (1u << (k & 7))))
+                fprintf(o, "    case %d: goto L%d;\n", k, k);
+        fprintf(o, "    default: return 0;\n    }\n}\n");
     }
+    free(entries);
     fprintf(o, "static const aoi_aot_fn pages[%d] = {\n", npages);
     for (pg = text_lo; pg < text_hi; pg += 4096) {
         int j, wanted = !nwant;

@@ -11,7 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 
-uint64_t aoi_aot_runs, aoi_aot_insns;
+_Atomic uint64_t aoi_aot_runs, aoi_aot_insns;
 
 #ifndef AOI_AOT
 const struct aoi_aot_lib *const aoi_aot_libs[] = { NULL };

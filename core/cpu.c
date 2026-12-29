@@ -284,6 +284,9 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
 #endif
 #ifdef AOI_AOT
     int aot_on = c->naot != 0;
+    /* Accumulate locally. Multiple guest processes share the counters, but
+     * need only two atomic additions per slice, not one per translated page. */
+    uint64_t runs = 0, insns = 0;
 #endif
     c->stop = AOI_RUN;
     while (c->stop == AOI_RUN) {
@@ -310,24 +313,26 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                 if (k >= c->naot) k -= c->naot;
                 if (c->pc - c->aot_lo[k] < c->aot_hi[k] - c->aot_lo[k]) {
                     const struct aoi_aot_lib *L = c->aot_lib[k];
-                    aoi_aot_fn f = L->pages[(c->pc - c->aot_biases[k] - L->text_lo) >> 12];
+                    const uint64_t lo = c->aot_lo[k], span = c->aot_hi[k] - lo;
+                    const uint64_t start = c->aot_biases[k] + L->text_lo;
+                    aoi_aot_fn f = L->pages[(c->pc - start) >> 12];
                     int n;
                     if (!f) break;
                     c->aot_last = k;
                     c->aot_bias = c->aot_biases[k];
                     if (!(n = f(c))) break;
-                    aoi_aot_runs++;
+                    runs++;
                     /* chained: while it lands in translated code of the same library (a call, a
                      * return, the next page), the next page's function runs at once */
-                    while (c->stop == AOI_RUN && c->pc - c->aot_lo[k] < c->aot_hi[k] - c->aot_lo[k] && c->steps + (uint64_t)n < limit
-                           && n < 1000000 && (f = L->pages[(c->pc - c->aot_biases[k] - L->text_lo) >> 12])) {
+                    while (c->stop == AOI_RUN && c->pc - lo < span && c->steps + (uint64_t)n < limit
+                           && n < 1000000 && (f = L->pages[(c->pc - start) >> 12])) {
                         int m = f(c);
                         if (!m) break;
                         n += m;
-                        aoi_aot_runs++;
+                        runs++;
                     }
                     c->steps += (uint64_t)n;
-                    aoi_aot_insns += (uint64_t)n;
+                    insns += (uint64_t)n;
                     k = -1;
                     break;
                 }
@@ -1014,6 +1019,12 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
         }
         if (UNLIKELY(trace)) trace(c, 1);
     }
+#ifdef AOI_AOT
+    if (runs) {
+        aoi_aot_runs += runs;
+        aoi_aot_insns += insns;
+    }
+#endif
     return c->stop;
 }
 
