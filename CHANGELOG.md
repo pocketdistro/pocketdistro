@@ -9,7 +9,7 @@ builds in between go to TestFlight first.
 - Programs you install yourself (`apt install kcalc`) appear on the Desktop with their icon. Not every program works; the ones in Programs are tested.
 - Arrow keys, Enter, Esc and Space on the screen for games and programs that need them.
 - Appearance: follow the iPhone, always light, or always dark.
-- Dictation in Claude Code: `arecord` and `rec` record with the iPhone's microphone, after iOS has asked you.
+- Dictation in Claude Code: type `/voice tap`, then tap Space to start talking and Space again to send. `arecord` and `rec` record with the iPhone's microphone, after iOS has asked you.
 - Programs with windows open sooner.
 - Claude Code 2.1.358, Codex 0.180.0.
 - From [@TheD0ubleC](https://github.com/TheD0ubleC), ten contributions (#7 to #16): a faster interpreter and faster translated code, quicker process starts, file lookups and terminal output, less work in the background, and large folders in the Files app listed page by page. Also stricter checks when archives are unpacked, terminal sessions that end cleanly, and more tests.
