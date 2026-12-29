@@ -93,16 +93,25 @@ final class ListingIndex {
 
     /// Use one directory at a time. An unreadable directory or a failed stat
     /// aborts the transaction. A partial walk can never turn into deletions.
+    /// What a program deletes while this looks is gone, not an error: a build in
+    /// /root/Files would otherwise keep Files from ever seeing a listing.
     private func walk() throws {
         try statement("INSERT INTO scan VALUES (?, ?, ?)") { stmt in
             var todo = [dir ?? ""]
             while let folder = todo.popLast() {
                 let base = folder.isEmpty ? root : root + "/" + folder
                 let prefix = folder.isEmpty ? "" : folder + "/"
-                for name in try fm.contentsOfDirectory(atPath: base) {
+                let names: [String]
+                do { names = try fm.contentsOfDirectory(atPath: base) } catch {
+                    var gone = stat()
+                    if folder != dir ?? "", lstat(base, &gone) != 0, errno == ENOENT { continue }
+                    throw error
+                }
+                for name in names {
                     let path = prefix + name
                     var st = stat()
                     guard lstat(base + "/" + name, &st) == 0 else {
+                        if errno == ENOENT { continue }
                         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                     }
                     if dir == nil, st.st_mode & S_IFMT == S_IFDIR { todo.append(path) }

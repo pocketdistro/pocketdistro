@@ -63,9 +63,73 @@ static int clean(char *path)
     return 1;
 }
 
+#define TAR_PATH 4096
 #define DIR_FLAGS (O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
 
-enum parents { EXISTING, CREATE, MERGE };
+/* FOUND: what is there already, also through a link that stays inside the root. */
+enum parents { EXISTING, FOUND, CREATE, MERGE };
+
+/* Folds "." and ".." of a path below the root; ".." of the root is the root, as in Linux. */
+static void fold(char *path)
+{
+    char *s = path, *d = path;
+    while (*s) {
+        size_t n;
+        while (*s == '/') s++;
+        n = strcspn(s, "/");
+        if (n == 2 && !memcmp(s, "..", n)) {
+            while (d > path && *--d != '/') {}
+        } else if (n && !(n == 1 && *s == '.')) {
+            if (d != path) *d++ = '/';
+            memmove(d, s, n);
+            d += n;
+        }
+        s += n;
+    }
+    *d = 0;
+}
+
+/* The directory that `at` names inside the root, where links are the guest's: "/x" is x of the
+ * root, never of the host. Every part must be there. A program's archive goes over a person's own
+ * Debian, where a folder may be a link (moved to a larger place, or by an update of a package). */
+static int linked_dir(int root, const char *at)
+{
+    char path[TAR_PATH], link[TAR_PATH], next[TAR_PATH];
+    int links = 0;
+    if ((size_t)snprintf(path, sizeof path, "%s", at) >= sizeof path) { errno = ENAMETOOLONG; return -1; }
+again:
+    {
+        char *p = path;
+        int fd = dup(root);
+        while (fd >= 0 && *p) {
+            char *s = strchr(p, '/');
+            int sub, e;
+            ssize_t k;
+            if (s) *s = 0;
+            sub = openat(fd, p, DIR_FLAGS);
+            e = errno;
+            if (sub < 0 && (k = readlinkat(fd, p, link, sizeof link - 1)) > 0) {
+                int n;
+                link[k] = 0;
+                close(fd);
+                if (++links > 40) { errno = ELOOP; return -1; }
+                *p = 0;                                            /* path: the folder the link is in */
+                n = snprintf(next, sizeof next, "%s%s/%s", link[0] == '/' ? "" : path, link, s ? s + 1 : "");
+                if (n < 0 || (size_t)n >= sizeof next) { errno = ENAMETOOLONG; return -1; }
+                fold(next);
+                strcpy(path, next);
+                goto again;
+            }
+            close(fd);
+            fd = sub;
+            errno = e;
+            if (!s) break;
+            *s = '/';
+            p = s + 1;
+        }
+        return fd;
+    }
+}
 
 /* Returns the open parent and the basename in path. */
 static int parent_fd(int root, char *path, const char **base, enum parents mode)
@@ -80,12 +144,14 @@ static int parent_fd(int root, char *path, const char **base, enum parents mode)
             /* A layer can replace a lower file with a directory implicitly,
              * even when the archive lists a descendant before its directory. */
             struct stat st;
+            errno = ENOTDIR;
             if (!fstatat(fd, p, &st, AT_SYMLINK_NOFOLLOW) && S_ISREG(st.st_mode)) {
-                if (mode == EXISTING || !unlinkat(fd, p, 0)) errno = ENOENT;
+                if (mode != MERGE || !unlinkat(fd, p, 0)) errno = ENOENT;
             }
         }
-        if (next < 0 && mode != EXISTING && errno == ENOENT && !mkdirat(fd, p, 0755))
+        if (next < 0 && (mode == CREATE || mode == MERGE) && errno == ENOENT && !mkdirat(fd, p, 0755))
             next = openat(fd, p, DIR_FLAGS);
+        if (next < 0 && mode != EXISTING && errno != ENOENT) next = linked_dir(root, path);
         e = errno;
         *s = '/';
         close(fd);
@@ -101,7 +167,6 @@ static int parent_fd(int root, char *path, const char **base, enum parents mode)
  * only their already-open parent, never an unchecked path. A change to any
  * ancestor necessarily has a different parent and drops the cached fd first.
  * Keep this local to one extraction: parallel installs can use the same names. */
-#define TAR_PATH 4096
 struct parent_cache { int fd; size_t length; char prefix[TAR_PATH]; };
 
 static int output_dir(struct parent_cache *last, int root, char *path, const char **base, enum parents mode)
@@ -177,7 +242,7 @@ static int hard_link(int root, char *source, int dir, const char *name, unsigned
     char buf[8192];
     ssize_t k;
     if (!clean(source) || !source[0]) return -1;
-    src = parent_fd(root, source, &file, EXISTING);
+    src = parent_fd(root, source, &file, FOUND);
     if (src < 0) return -1;
     rc = linkat(src, file, dir, name, 0);
     if (!rc) { close(src); return 0; }
@@ -302,6 +367,7 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
             if (dir < 0) return io_error();
             if (type == '5') {
                 int sub = openat(dir, base, DIR_FLAGS);
+                if (sub < 0 && pass == TAR && errno != ENOENT) sub = linked_dir(root, name);   /* (a link to a folder stays one) */
                 if (sub < 0) {
                     if (pass == LAYER && errno != ENOENT) rc = remove_entry(dir, base);
                     if (!rc && !mkdirat(dir, base, 0755)) sub = openat(dir, base, DIR_FLAGS);
@@ -310,7 +376,11 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
                 else { rc = fchmod(sub, mode | 0700); close(sub); }
             } else {
                 if (pass == LAYER) rc = remove_entry(dir, base);
-                else if (unlinkat(dir, base, 0) && errno != ENOENT) rc = -1;
+                else if (unlinkat(dir, base, 0) && errno != ENOENT) {
+                    struct stat st;
+                    if (type == '2' && !fstatat(dir, base, &st, AT_SYMLINK_NOFOLLOW) && S_ISDIR(st.st_mode)) continue;   /* a folder stays, as with dpkg */
+                    rc = -1;
+                }
                 if (!rc) {
                     if (type == '2') rc = symlinkat(lnk, dir, base);
                     else if (type == '1') rc = hard_link(root, lnk, dir, base, mode, mtime);

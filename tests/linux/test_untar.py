@@ -145,6 +145,31 @@ int main(int argc, char **argv) {
         self.extract(archive([("link/keep", b"changed")]), "layer", valid=False)
         self.assertEqual((other / "keep").read_bytes(), b"keep")
 
+    def test_links_inside_the_root(self):
+        # A person's own Debian: folders that became links, relative, absolute and in a chain.
+        d, link = (tarfile.DIRTYPE, ""), lambda to: (tarfile.SYMTYPE, to)
+        self.extract(archive([("usr/lib/old", b"old"), ("lib", link("usr/lib")), ("big/share/x", b"x"),
+                              ("usr/share", link("/big/share")), ("var/run", link("../../run")), ("run/y", b"y"),
+                              ("chain", link("usr/../lib")), ("doc/real/z", b"z")]))
+        self.extract(archive([("lib/", d), ("lib/a", b"a"), ("usr/share/", d), ("usr/share/new/b", b"b"),
+                              ("var/run/c", b"c"), ("chain/e", b"e"), ("hard", (tarfile.LNKTYPE, "lib/old")),
+                              ("doc/real", link("other"))]))
+        for name in ("lib", "usr/share", "var/run", "chain"):
+            self.assertTrue((self.root / name).is_symlink(), name)
+        for name in ("usr/lib/a", "big/share/new/b", "run/c", "usr/lib/e", "doc/real/z"):
+            self.assertEqual((self.root / name).read_bytes(), Path(name).name.encode(), name)
+        self.assertEqual((self.root / "hard").read_bytes(), b"old")
+        self.extract(archive([("lib/layer", b"layer")]), "layer")
+        self.assertEqual((self.root / "usr/lib/layer").read_bytes(), b"layer")
+
+    def test_links_never_leave_the_root(self):
+        other = self.root.parent / "other"
+        other.mkdir()
+        for i, to in enumerate((str(other), "../../other", "../other", "loop0")):
+            self.extract(archive([(f"loop{i}", (tarfile.SYMTYPE, to if i < 3 else "loop3"))]))
+            self.extract(archive([(f"loop{i}/x", b"x")]), valid=False)
+        self.assertEqual(list(other.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
