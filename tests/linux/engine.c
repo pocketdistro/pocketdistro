@@ -335,6 +335,34 @@ static long since(const struct timespec *t)
 
 /* What the third reading of the engine found: terminals of programs like tmux. */
 /* posix_spawn (a vfork child) with a session and terminal of its own: the terminal is the child's, not its parent's */
+static void child_wait(void)
+{
+    sigset_t set, old;
+    int good, status = 0;
+    sigemptyset(&set); sigaddset(&set, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &set, &old);
+    int pipefd[2];
+    if (pipe(pipefd)) { ok("pipe for wait test", 0); sigprocmask(SIG_SETMASK, &old, NULL); return; }
+    pid_t child = fork();
+    if (!child) {
+        char ch;
+        close(pipefd[1]);
+        _exit(read(pipefd[0], &ch, 1) == 1 ? 23 : 1);
+    }
+    good = child > 0 && waitpid(child, NULL, WNOHANG) == 0;
+    close(pipefd[0]);
+    if (child > 0) good &= write(pipefd[1], "x", 1) == 1;
+    close(pipefd[1]);
+    siginfo_t info = {0};
+    ok("waitid with SIGCHLD blocked, WNOHANG and WNOWAIT",
+       good && !waitid(P_PID, child, &info, WEXITED | WNOWAIT) &&
+       info.si_pid == child && info.si_status == 23 && info.si_code == CLD_EXITED);
+    ok("waitpid reaps exactly once",
+       child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 23 &&
+       waitpid(child, NULL, WNOHANG) < 0 && errno == ECHILD);
+    sigprocmask(SIG_SETMASK, &old, NULL);
+}
+
 static void spawned_session(void)
 {
     extern char **environ;
@@ -587,6 +615,7 @@ int main(void)
     fflush(stdout);
     third_review();
     fflush(stdout);
+    child_wait();
     spawned_session();
     fflush(stdout);
     names();

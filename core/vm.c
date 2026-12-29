@@ -28,17 +28,78 @@ void (*aoi_vm_chunk_hook)(struct aoi_vm *vm, uint64_t guest, uint8_t *host, int 
 static uint64_t down(uint64_t v, uint64_t a) { return v & ~(a - 1); }
 static uint64_t up(uint64_t v, uint64_t a) { return (v + a - 1) & ~(a - 1); }
 
+/* One byte after the page table for every 4096 entries (8 KiB for 128 GiB).
+ * A zero flag means this run has never had a mapping. Even PROT_NONE and
+ * untouched lazy pages count. Unmap can leave a stale one, checked at fork.
+ * Keep this beside prot so the saved process layout does not change. */
+#define PROT_RUN 4096u
+static uint8_t *prot_runs(const struct aoi_vm *vm) { return vm->prot + PG(vm->size); }
+
+/* On Darwin a reused large calloc can zero the whole 32 MiB page table on
+ * every fork and exec. An anonymous mapping only backs the pages we touch. */
+static size_t prot_bytes(uint64_t size)
+{
+    return (size_t)(PG(size) + (PG(size) + PROT_RUN - 1) / PROT_RUN);
+}
+
+static void free_prot(struct aoi_vm *vm)
+{
+#ifdef __APPLE__
+    if (vm->prot) munmap(vm->prot, prot_bytes(vm->size));
+#else
+    free(vm->prot);
+#endif
+    vm->prot = NULL;
+}
+
+void aoi_vm_set_pages(struct aoi_vm *vm, uint64_t page, uint64_t count, uint8_t value)
+{
+    if (count && value) {
+        uint64_t first = page / PROT_RUN, last = (page + count - 1) / PROT_RUN;
+        memset(prot_runs(vm) + first, 1, last - first + 1);
+    }
+    memset(vm->prot + page, value, count);
+}
+
+uint32_t aoi_vm_page_run(const struct aoi_vm *vm, uint64_t page, uint8_t *value)
+{
+    const uint8_t *runs = prot_runs(vm);
+    uint64_t i = page, end = PG(vm->size);
+    if (end - page > UINT32_MAX) end = page + UINT32_MAX;
+    *value = runs[page / PROT_RUN] ? vm->prot[page] : 0;
+    while (i < end) {
+        uint64_t next = (i / PROT_RUN + 1) * PROT_RUN;
+        if (next > end) next = end;
+        if (!runs[i / PROT_RUN]) {          /* do not fault in an untouched page of the table */
+            if (*value) break;
+            i = next;
+        } else {
+            while (i < next && vm->prot[i] == *value) i++;
+            if (i < next) break;
+        }
+    }
+    return (uint32_t)(i - page);
+}
+
 const char *aoi_vm_init(struct aoi_vm *vm, uint64_t size)
 {
     memset(vm, 0, sizeof *vm);
     size = up(size, AOI_VM_CHUNK);
-    if (!(vm->prot = calloc(PG(size), 1))) return "no memory for the page table";
+    if (!size) return "invalid address space size";
+#ifdef __APPLE__
+    vm->prot = mmap(NULL, prot_bytes(size), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (vm->prot == MAP_FAILED) vm->prot = NULL;
+#else
+    vm->prot = calloc(prot_bytes(size), 1);
+#endif
+    if (!vm->prot) return "no memory for the page table";
+    vm->size = size;
     if (!(vm->chunk = calloc(CI(size), sizeof *vm->chunk)) || !(vm->filemap = calloc(CI(size), 1))
         || !(vm->shared = calloc(size / HOST_PAGE / 8 + 1, 1))) {
-        free(vm->chunk); free(vm->prot); free(vm->filemap); vm->chunk = NULL; vm->prot = NULL; vm->filemap = NULL;
+        free(vm->chunk); free_prot(vm); free(vm->filemap);
+        vm->chunk = NULL; vm->filemap = NULL; vm->size = 0;
         return "no memory for the chunk table";
     }
-    vm->size = size;
     vm->hint = 0x10000000;          /* keep low addresses free (null page, fixed loads) */
     return NULL;
 }
@@ -72,7 +133,7 @@ void aoi_vm_free(struct aoi_vm *vm)
                 munmap(vm->chunk[i], AOI_VM_CHUNK);
             }
     free(vm->chunk);
-    free(vm->prot);
+    free_prot(vm);
     free(vm->filemap);
     free(vm->shared);
     memset(vm, 0, sizeof *vm);
@@ -209,7 +270,7 @@ uint64_t aoi_vm_map(struct aoi_vm *vm, uint64_t addr, uint64_t len, int prot, in
         if (n > e) n = e;
         if (vm->chunk[CI(a)]) chunk_clear(vm, a, n - a);
     }
-    memset(vm->prot + PG(addr), prot | 0x80, PG(len));
+    aoi_vm_set_pages(vm, PG(addr), PG(len), (uint8_t)(prot | 0x80));
     return addr;
 }
 
@@ -479,10 +540,14 @@ const char *aoi_vm_clone(struct aoi_vm *dst, const struct aoi_vm *src)
     uint64_t ci, nci = CI(src->size), pg, np = PG(src->size);
     if ((e = aoi_vm_init(dst, src->size))) return e;
     dst->hint = src->hint;
-    for (pg = 0; pg < np; pg += 4096) {                            /* the page table, skipping empty runs */
-        uint64_t n = np - pg < 4096 ? np - pg : 4096, k;
-        for (k = 0; k < n && !src->prot[pg + k]; k++) {}
-        if (k < n) memcpy(dst->prot + pg, src->prot + pg, n);
+    for (pg = 0; pg < np; pg += PROT_RUN) {
+        static const uint8_t empty[PROT_RUN];
+        if (!prot_runs(src)[pg / PROT_RUN]) continue;
+        uint64_t n = np - pg < PROT_RUN ? np - pg : PROT_RUN;
+        if (memcmp(src->prot + pg, empty, n) != 0) {
+            memcpy(dst->prot + pg, src->prot + pg, n);
+            prot_runs(dst)[pg / PROT_RUN] = 1;
+        }
     }
     for (ci = 0; ci < nci; ci++) {
         uint8_t *s = src->chunk[ci], *d;

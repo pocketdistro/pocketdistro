@@ -100,8 +100,9 @@ static const char *save_memory(struct aoi_proc *p, FILE *f)
     int64_t *pos = malloc(nci * sizeof *pos);
     uint16_t *pm;
     int *mfd = NULL;
-    static uint8_t cmp[PAGE];
-    static unsigned char incore[AOI_VM_CHUNK / 4096];
+    uint8_t cmp[PAGE];
+    unsigned char incore[AOI_VM_CHUNK / 4096];
+    const long hp = sysconf(_SC_PAGESIZE);
     const char *e = NULL;
 #ifdef __APPLE__
     int snap_mincore = 1;
@@ -112,9 +113,8 @@ static const char *save_memory(struct aoi_proc *p, FILE *f)
     if (!pos) return "out of memory";
     w(f, &vm->size, 8); w(f, &vm->hint, 8);
     for (i = 0; i < np; ) {                                 /* protections, run-length coded */
-        uint8_t v = vm->prot[i];
-        uint32_t run = 1;
-        while (i + run < np && vm->prot[i + run] == v && run < 0xffffffffu) run++;
+        uint8_t v;
+        uint32_t run = aoi_vm_page_run(vm, i, &v);
         w(f, &v, 1); w(f, &run, 4);
         i += run;
     }
@@ -135,7 +135,6 @@ static const char *save_memory(struct aoi_proc *p, FILE *f)
     }
 
     for (ci = 0; ci < nci; ci++) {
-        long hp = sysconf(_SC_PAGESIZE);
         int resident = 0;
         if (!vm->chunk[ci]) continue;
         /* Which host pages of an anonymous chunk exist: on iOS, reading a page that was
@@ -204,8 +203,8 @@ static const char *load_pages(struct aoi_proc *p, FILE *f, int64_t (*ids)[2])
     np = vm->size / PAGE;
     for (i = 0; i < np; ) {
         uint8_t v; uint32_t run;
-        if (!r(f, &v, 1) || !r(f, &run, 4) || i + run > np) return "bad page table";
-        memset(vm->prot + i, v, run);
+        if (!r(f, &v, 1) || !r(f, &run, 4) || !run || run > np - i) return "bad page table";
+        if (v) aoi_vm_set_pages(vm, i, run, v);                 /* init already zeroed unmapped runs */
         i += run;
     }
     if (!r(f, &nch, 8)) return "truncated";
@@ -386,7 +385,21 @@ static void reopen_fds(struct aoi_proc *p, const int64_t *offset)
         if (d->kind == AOI_FD_DNS) d->peer = -1;                 /* (a restored socket reads as closed) */
         if (!d->used) continue;
         d->host = -1;
-        if (i <= 2) { d->host = i; continue; }               /* the caller's stdio */
+        /* The shell may be in the middle of a redirection when it opens the
+         * snapshot marker. Restore both /dev/null and its saved stdio dup,
+         * so the marker's ENOENT stays quiet and later diagnostics survive. */
+        if (d->kind == AOI_FD_FILE && d->stdio_source >= 1 && d->stdio_source <= 3 &&
+            !strcmp(d->path, "/dev/tty")) {
+            int src = d->stdio_source - 1;
+            d->host = i == src ? i : fcntl(src, F_DUPFD_CLOEXEC, 3);
+            if (d->host >= 0) continue;
+        }
+        if (i <= 2) {
+            if (d->kind == AOI_FD_FILE && !strcmp(d->path, "/dev/null"))
+                d->host = open("/dev/null", O_RDWR | O_CLOEXEC);
+            if (d->host < 0) d->host = i;
+            continue;
+        }
         if (d->kind == AOI_FD_FILE && file_name(d->path)) {
             if ((d->host = aoi_proc_open_host(p, d->path, O_RDWR)) < 0)
                 d->host = aoi_proc_open_host(p, d->path, O_RDONLY);
@@ -506,7 +519,7 @@ static const char *snap_load(struct aoi_proc *p, const char *path, const char *r
 {
     FILE *f = fopen(path, "rb");
     char magic[8], build[sizeof AOI_SNAP_BUILD];
-    uint32_t sz, nep, j;
+    uint32_t sz, nep = 0, j;
     int32_t epi[AOI_PROC_FDS];
     int64_t off[AOI_PROC_FDS], mono, now;
     struct aoi_epoll **eps = NULL;
@@ -520,7 +533,12 @@ static const char *snap_load(struct aoi_proc *p, const char *path, const char *r
         fclose(f);
         return "a snapshot of another build";
     }
-    if (!r(f, p, sizeof *p) || !r(f, &mono, 8)) { e = "truncated"; goto fail; }
+    if (!r(f, p, sizeof *p) || !r(f, &mono, 8)) {
+        /* A partial on-disk struct still contains another process's pointers. */
+        memset(p, 0, sizeof *p);
+        fclose(f);
+        return "truncated";
+    }
     /* host things that do not survive: rebuilt below or set again by the caller */
     snprintf(p->root, sizeof p->root, "%s", root);
     snprintf(p->data, sizeof p->data, "%s", data ? data : "");
@@ -528,7 +546,7 @@ static const char *snap_load(struct aoi_proc *p, const char *path, const char *r
     p->gpu = NULL; p->gpu_ctx = NULL; p->gpu_live = 0; p->snap_gpu_free = 0; p->clip = NULL; p->ime = NULL;
     p->samples = NULL; p->nsamples = p->maxsamples = 0;
     p->stop_request = 0; p->snap_path[0] = 0; p->snap_request = 0;
-    p->binder = NULL; p->sf = NULL; p->gralloc = NULL;
+    p->binder = NULL; p->sf = NULL; p->af = NULL; p->gralloc = NULL;
     p->vf = NULL; p->child = NULL; p->nchild = 0;               /* (child processes are not saved) */
     p->input_w = 0; p->nshm = 0; p->nfview = 0;
     memset(&p->vm, 0, sizeof p->vm);
@@ -571,9 +589,18 @@ static const char *snap_load(struct aoi_proc *p, const char *path, const char *r
     return NULL;
 fail:
     fclose(f);
-    if (!fds_ok) for (i = 0; i < AOI_PROC_FDS; i++) p->fd[i].used = 0;   /* not ours: aoi_proc_free must not close them */
-    if (eps) for (j = 0; j < nep; j++) if (eps[j] && !eps[j]->refs) { free(eps[j]->e); free(eps[j]); }
+    /* A shell may immediately exec a fresh image into p. Drop only the
+     * resources actually recreated by this load, including a partial VM. */
+    for (i = 0; i < AOI_PROC_FDS; i++) {
+        if (!fds_ok) p->fd[i].used = 0;
+        else if (i < 3 && p->fd[i].used && p->fd[i].host > 2) close(p->fd[i].host);
+        p->fd[i].ep = NULL;
+    }
+    if (eps) for (j = 0; j < nep; j++) if (eps[j]) { free(eps[j]->e); free(eps[j]); }
     free(eps);
+    p->linux_mode = 0;                   /* never registered under the saved pid */
+    aoi_proc_free(p);
+    memset(p, 0, sizeof *p);
     return e;
 }
 

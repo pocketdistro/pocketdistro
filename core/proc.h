@@ -29,6 +29,7 @@ struct aoi_proc_fd {
     int nonblock;                   /* guest O_NONBLOCK (pipes: the host end is always non-blocking) */
     uint64_t count;                 /* AOI_FD_EVENTFD: the counter */
     int sem;                        /* AOI_FD_EVENTFD: EFD_SEMAPHORE (reads take 1, not all) */
+    int stdio_source;               /* AOI_FD_FILE: caller's stdin/out/err plus one, also on dups */
     struct aoi_epoll *ep;           /* AOI_FD_EPOLL: the interest list (shared by dups) */
     int pair, end, ptype;           /* AOI_FD_PIPE: one end (0/1) of host pair `pair` (0: none);
                                      * ptype 0 pipe, else a socket type: a snapshot rebuilds it */

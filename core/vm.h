@@ -57,6 +57,11 @@ extern void (*aoi_vm_chunk_hook)(struct aoi_vm *vm, uint64_t guest, uint8_t *hos
 
 const char *aoi_vm_init(struct aoi_vm *vm, uint64_t size);
 void aoi_vm_free(struct aoi_vm *vm);
+/* Fill an in-bounds run of page table entries, maintaining the fork index.
+ * Used by mmap and snapshot restore. page and count are in guest pages. */
+void aoi_vm_set_pages(struct aoi_vm *vm, uint64_t page, uint64_t count, uint8_t value);
+/* Length and value of the run starting at an in-bounds page, for snapshots. */
+uint32_t aoi_vm_page_run(const struct aoi_vm *vm, uint64_t page, uint8_t *value);
 
 /* fork(): dst (uninitialised) becomes a private copy of src's mappings and bytes;
  * shared file mappings become private copies. NULL, or what went wrong. */

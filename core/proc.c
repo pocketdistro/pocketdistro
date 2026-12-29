@@ -523,6 +523,7 @@ static int fd_new(struct aoi_proc *p, int host, const char *path, int min)
         if (!p->fd[i].used) {
             p->fd[i].used = 1; p->fd[i].host = host; p->fd[i].dir = NULL; p->fd[i].kind = AOI_FD_FILE;
             p->fd[i].nonblock = 0; p->fd[i].count = 0; p->fd[i].sem = 0; p->fd[i].ep = NULL;
+            p->fd[i].stdio_source = 0;
             p->fd[i].pair = p->fd[i].end = p->fd[i].ptype = p->fd[i].seals = p->fd[i].pipesz = p->fd[i].evid = p->fd[i].cloexec = 0;
             p->fd[i].fifo = 0; p->fd[i].rcvto = p->fd[i].sndto = 0;
             if (p->fd[i].path != path) join(p->fd[i].path, AOI_PATH, "", path);
@@ -863,7 +864,10 @@ static const char *proc_exec(struct aoi_proc *p, const char *root, const char *p
     if ((e = aoi_vm_init(&p->vm, GUEST_SPACE))) return e;
     p->vm.hint = HIGH_START;
     p->mem.vm = &p->vm;
-    for (i = 0; i < 3; i++) { p->fd[i].used = 1; p->fd[i].host = i; snprintf(p->fd[i].path, AOI_PATH, "/dev/tty"); }
+    for (i = 0; i < 3; i++) {
+        p->fd[i].used = 1; p->fd[i].host = i; p->fd[i].stdio_source = i + 1;
+        snprintf(p->fd[i].path, AOI_PATH, "/dev/tty");
+    }
     {                                                              /* stdin a pipe or socket from the host (tools/lxrun under */
         struct stat hs;                                            /* a script): non-blocking underneath like the guest's own, */
         if (!fstat(0, &hs) && (S_ISFIFO(hs.st_mode) || S_ISSOCK(hs.st_mode))) {   /* so an empty read waits in its thread, */
@@ -1085,6 +1089,7 @@ static void futex_forget(struct aoi_proc *p)
 }
 
 static void children_free(struct aoi_proc *p);
+static void epoll_unref(struct aoi_epoll *ep);
 
 void aoi_proc_free(struct aoi_proc *p)
 {
@@ -1100,6 +1105,9 @@ void aoi_proc_free(struct aoi_proc *p)
     for (i = 3; i < AOI_PROC_FDS; i++)
         if (p->fd[i].used) {
             if (p->fd[i].kind == AOI_FD_PTM && nptm < 32 && (ptm[nptm] = aoi_tty_of_host(p->fd[i].host, &m))) nptm++;
+            if (p->fd[i].kind == AOI_FD_EPOLL) epoll_unref(p->fd[i].ep);
+            if (p->fd[i].kind == AOI_FD_DNS && p->fd[i].peer > 2) close(p->fd[i].peer);
+            free(p->fd[i].req);
             if (p->fd[i].dir) closedir(p->fd[i].dir);
             close(p->fd[i].host);
         }
@@ -1118,7 +1126,9 @@ void aoi_proc_free(struct aoi_proc *p)
 #define SF_FP        (SF_MC + 288)
 #define SF_RECORD    (SF_MC + 288 + 4096)
 #define SF_SIZE      (SF_RECORD + 16)
+#ifndef FPSIMD_MAGIC
 #define FPSIMD_MAGIC 0x46508001u
+#endif
 #define SA_RESTORER_ 0x04000000u
 #define SA_ONSTACK_  0x08000000u
 #define SA_NODEFER_  0x40000000u
@@ -1447,6 +1457,12 @@ static int sig_fault(struct aoi_proc *p)
 #ifdef __EMSCRIPTEN__
 #define AOI_ONE_THREAD 1
 #endif
+static pthread_mutex_t lx_mu = PTHREAD_MUTEX_INITIALIZER;
+#ifndef AOI_ONE_THREAD
+static pthread_cond_t child_changed = PTHREAD_COND_INITIALIZER;
+#endif
+#define WAIT_CHILD (-1)
+
 /* One-thread builds: the host's turn (the terminal's keys and output, through the web view's
  * bridge). Called when every process waits, with how long it may block, and every ~20 ms
  * while they run (0: just look). */
@@ -1604,12 +1620,17 @@ static uint64_t io_more(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t r, u
 /* Every thread waits: sleeps up to d ns, or until a host fd one of them waits for is ready. */
 static void idle_wait(struct aoi_proc *p, int64_t d)
 {
+    int waiting_child = 0;
     static _Thread_local struct pollfd pf[1024];
     static _Thread_local unsigned char who[1024];
     struct timespec ts;
     struct aoi_thread *input = NULL;
     int i, k, n = 0;
     for (i = 0; i < AOI_PROC_THREADS; i++) {
+        if (p->th[i].state == AOI_T_SLEEP && p->th[i].restart && p->th[i].wl == WAIT_CHILD) {
+            waiting_child = 1;
+            continue;
+        }
         struct aoi_thread *t = &p->th[i];
         if (t->state != AOI_T_SLEEP || !t->restart || !t->wl) continue;
         if (t->wl >= WAIT_TTY) { input = t; continue; }
@@ -1639,6 +1660,19 @@ static void idle_wait(struct aoi_proc *p, int64_t d)
         return;
     }
     if (n && d >= 1000000) return;
+    if (!n && waiting_child && d > 0) {
+        /* Check the signal bit under the same lock used by lx_post. A child
+         * that exited between wait4 and this sleep must not lose its wakeup.
+         * Keep the old deadline for signals, timers and non-notifying waits. */
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_nsec += (long)d;
+        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+        pthread_mutex_lock(&lx_mu);
+        while (!__atomic_load_n(&p->xsig, __ATOMIC_ACQUIRE) && !p->stop_request)
+            if (pthread_cond_timedwait(&child_changed, &lx_mu, &ts)) break;
+        pthread_mutex_unlock(&lx_mu);
+        return;
+    }
     ts.tv_sec = d / 1000000000; ts.tv_nsec = d % 1000000000;
     nanosleep(&ts, NULL);
 }
@@ -1684,7 +1718,7 @@ static int schedule(struct aoi_proc *p)
     for (;;) {
         int64_t now, soonest = 0;
         if (p->itimer_at || p->ptimer_at) itimer_check(p);
-        if (p->linux_mode && (p->stop_request || (p->xsig && !lx_take(p)))) return -2;   /* killed while all wait */
+        if (p->linux_mode && (p->stop_request || (__atomic_load_n(&p->xsig, __ATOMIC_ACQUIRE) && !lx_take(p)))) return -2;
         if (p->af) aoi_af_tick(p);                                 /* (it may wake a writer) */
         now = now_ns();
         if (p->wake_seen != aoi_wake_seq) {                        /* keys arrived: retried reads look again now */
@@ -1842,7 +1876,10 @@ static enum aoi_stop proc_run(struct aoi_proc *p, uint64_t max_steps)
         enum aoi_stop st;
         if (max_steps && end > max_steps) end = max_steps;
         if (p->itimer_at || p->ptimer_at) itimer_check(p);
-        if (p->xsig && !lx_take(p)) { shm_sync(p, 0, ~0ULL >> 1, 1); return AOI_STOP_EXIT; }   /* from another process */
+        if (__atomic_load_n(&p->xsig, __ATOMIC_ACQUIRE) && !lx_take(p)) {
+            shm_sync(p, 0, ~0ULL >> 1, 1);
+            return AOI_STOP_EXIT;
+        }
         if (p->stopped && !lx_stopped_wait(p)) { shm_sync(p, 0, ~0ULL >> 1, 1); return AOI_STOP_EXIT; }   /* Ctrl-Z */
         if (!sig_pending(p)) return p->cpu.stop;
         if (p->stop_request) return AOI_RUN;
@@ -3123,6 +3160,7 @@ void aoi_proc_attach_tty_to(struct aoi_proc *p, struct aoi_tty *tt)
         p->fd[i].used = 1;
         p->fd[i].host = h;
         p->fd[i].kind = AOI_FD_TTY;
+        p->fd[i].stdio_source = 0;
         p->fd[i].nonblock = 0;
         p->fd[i].cloexec = 0;
         snprintf(p->fd[i].path, AOI_PATH, "/dev/pts/%d", tt ? aoi_tty_index(tt) : 0);
@@ -3808,6 +3846,7 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
                         if (s < 64) {
                             struct aoi_proc_fd *t = &p->fd[g], *o = &inflight[s].f;
                             t->kind = o->kind; t->nonblock = o->nonblock; t->seals = o->seals; t->count = o->count;
+                            t->stdio_source = o->stdio_source;
                             t->sem = o->sem; t->pair = o->pair; t->end = o->end; t->ptype = o->ptype;
                             t->tnext = o->tnext; t->tint = o->tint; t->tclock = o->tclock; t->evid = o->evid;
                             if (t->kind == AOI_FD_EPOLL || t->kind == AOI_FD_DNS) t->kind = AOI_FD_FILE;   /* (their state stays) */
@@ -4012,7 +4051,8 @@ static void note_cloexec(struct aoi_proc *p, uint64_t nr, uint64_t a0, uint64_t 
 
 struct aoi_child {
     int pid;
-    volatile int done, status;                  /* wait4's status: code << 8, or the signal */
+    _Atomic int done;                           /* publishes status and cpu_ns to the waiting parent */
+    int status;                                 /* wait4's status: code << 8, or the signal */
     volatile int stop_sig, stop_new, cont_new;  /* job control: stopped by, not yet reported (WUNTRACED/WCONTINUED) */
     volatile int orphan;                        /* the parent went first: the thread frees this */
     uint64_t cpu_ns;                            /* its CPU time and its reaped children's, when done */
@@ -4137,15 +4177,17 @@ static int child_turn(struct aoi_child *ch, uint64_t steps)
         if (c->fd[i].used && c->fd[i].host > 2) close(c->fd[i].host);
     if (c->trace && !c->trace_shared) fclose(c->trace);
     aoi_proc_free(c);
-    free(c);
+    /* Serialize the last two owners: children_free can run concurrently
+     * when the tab closes. After publishing done, the parent may reap ch. */
+    pthread_mutex_lock(&lx_mu);
     ch->proc = NULL;
     ch->status = status;
-    {
-        int orphan = __atomic_load_n(&ch->orphan, __ATOMIC_SEQ_CST);   /* (read first: see children_free) */
-        __atomic_store_n(&ch->done, 1, __ATOMIC_SEQ_CST);
-        if (orphan) free(ch);
-        else if (linux_mode && ppid) lx_post_pid(ppid, 17);       /* SIGCHLD, once wait4 can see it */
-    }
+    int orphan = ch->orphan;
+    ch->done = 1;
+    pthread_mutex_unlock(&lx_mu);
+    free(c);
+    if (orphan) free(ch);
+    else if (linux_mode && ppid) lx_post_pid(ppid, 17);            /* SIGCHLD, once wait4 can see it */
 #ifdef AOI_ONE_THREAD
     aoi_wake_seq++;                                                /* its parent's wait4 */
 #endif
@@ -4528,7 +4570,7 @@ static int child_find(struct aoi_proc *p, int64_t pid, int done_only)
         struct aoi_child *ch = p->child[i];
         if (!ch || (pid > 0 && ch->pid != pid)) continue;
         any = 1;
-        if (!done_only || __atomic_load_n(&ch->done, __ATOMIC_SEQ_CST)) return i;
+        if (!done_only || ch->done) return i;
     }
     return any ? -1 : -2;
 }
@@ -4546,7 +4588,6 @@ static int lx_newpid(void) { return __atomic_fetch_add(&lx_pid_next, 1, __ATOMIC
 
 #define LX_PROCS 1024
 static struct aoi_proc *lx_procs[LX_PROCS];
-static pthread_mutex_t lx_mu = PTHREAD_MUTEX_INITIALIZER;
 volatile int aoi_tty_pgrp;
 
 static void lx_register(struct aoi_proc *p)
@@ -4599,6 +4640,9 @@ static void lx_unregister(struct aoi_proc *p)
 static void lx_post(struct aoi_proc *q, int sig)
 {
     if (sig > 0 && sig <= 64) __atomic_or_fetch(&q->xsig, SIGBIT(sig), __ATOMIC_SEQ_CST);
+#ifndef AOI_ONE_THREAD
+    if (sig == 17) pthread_cond_broadcast(&child_changed);          /* lx_mu held */
+#endif
 }
 
 static void lx_post_pid(int pid, int sig)
@@ -4644,6 +4688,11 @@ static int lx_take(struct aoi_proc *p)
     while (x) {
         int sig = __builtin_ctzll(x) + 1, i, k;
         x &= x - 1;
+        if (sig == 17) {                                           /* wait4 works even with SIGCHLD blocked */
+            for (k = 0; k < AOI_PROC_THREADS; k++)
+                if (p->th[k].state == AOI_T_SLEEP && p->th[k].restart && p->th[k].wl == WAIT_CHILD)
+                    p->th[k].deadline = 1;
+        }
         if (sig == 9) {                                            /* SIGKILL */
             p->term_sig = 9; p->cpu.exit_code = 128 + 9; p->cpu.stop = AOI_STOP_EXIT;
             return 0;
@@ -5451,11 +5500,13 @@ static void children_free(struct aoi_proc *p)
     for (i = 0; i < p->nchild; i++) {
         struct aoi_child *ch = p->child[i];
         if (!ch) continue;
-        if (__atomic_load_n(&ch->done, __ATOMIC_SEQ_CST)) free(ch);
+        pthread_mutex_lock(&lx_mu);
+        if (ch->done) free(ch);
         else {
-            if (ch->proc && !p->linux_mode) ch->proc->stop_request = 1;   /* (Linux: orphans live on) */
-            __atomic_store_n(&ch->orphan, 1, __ATOMIC_SEQ_CST);
+            if (!p->linux_mode && ch->proc) ch->proc->stop_request = 1;   /* (Linux: orphans live on) */
+            ch->orphan = 1;
         }
+        pthread_mutex_unlock(&lx_mu);
     }
     free(p->child);
     p->child = NULL; p->nchild = 0;
@@ -5968,6 +6019,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             if ((hfd = dup(f->host)) < 0) { r = herr(); break; }
             if ((fdn = fd_new(p, hfd, f->path, 0)) < 0) { close(hfd); r = err(L_EMFILE); break; }
             p->fd[fdn].kind = f->kind; p->fd[fdn].pair = f->pair; p->fd[fdn].end = f->end; p->fd[fdn].ptype = f->ptype;
+            p->fd[fdn].stdio_source = f->stdio_source;
             p->fd[fdn].nonblock = (a2 & 04000) != 0;
             r = (uint64_t)fdn;
             break;
@@ -6024,7 +6076,12 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             r = err(L_ENOENT);
             break;
         } else if (!strcmp(g, "/dev/aoi_snapshot")) {              /* aoi.Main: the app is up, save it */
-            if (p->snap_path[0]) p->snap_request = 1;
+            if (p->snap_path[0]) {
+                /* Save before the caller can fork, write output or exit.
+                 * Children and data in flight are not part of a snapshot. */
+                p->snap_request = 1;
+                c->stop = AOI_STOP_YIELD;
+            }
             r = err(L_ENOENT);
             break;
         } else if (!strcmp(g, "/dev/aoi_input")) {                 /* touches from the host (aoi_proc_touch) */
@@ -6282,6 +6339,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             if ((d = dup(f->host)) < 0) { r = herr(); break; }
             if ((n = fd_new(p, d, f->path, (int)a2)) < 0) { close(d); r = err(L_EMFILE); break; }
             p->fd[n].kind = f->kind; p->fd[n].nonblock = f->nonblock; p->fd[n].seals = f->seals;
+            p->fd[n].stdio_source = f->stdio_source;
             p->fd[n].fifo = f->fifo; p->fd[n].rcvto = f->rcvto; p->fd[n].sndto = f->sndto;
             p->fd[n].count = f->count; p->fd[n].tnext = f->tnext; p->fd[n].tint = f->tint; p->fd[n].tclock = f->tclock;
             p->fd[n].evid = f->evid; if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, 1);
@@ -6380,6 +6438,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             if (t->used && t->kind == AOI_FD_EPOLL) epoll_unref(t->ep);
             if (t->used && t->kind == AOI_FD_EVENTFD) ev_ref(p, t, -1);
             t->used = 1; t->host = d; t->dir = NULL; t->kind = f->kind; t->nonblock = f->nonblock;
+            t->stdio_source = f->stdio_source;
             t->pair = f->pair; t->end = f->end; t->ptype = f->ptype; t->seals = f->seals;
             t->count = f->count; t->sem = f->sem; t->evid = f->evid; t->cloexec = 0;
             t->fifo = f->fifo; t->rcvto = f->rcvto; t->sndto = f->sndto;
@@ -6390,6 +6449,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         } else {
             if ((n = fd_new(p, d, f->path, 0)) < 0) { close(d); r = err(L_EMFILE); break; }
             p->fd[n].kind = f->kind; p->fd[n].nonblock = f->nonblock; p->fd[n].seals = f->seals;
+            p->fd[n].stdio_source = f->stdio_source;
             p->fd[n].fifo = f->fifo; p->fd[n].rcvto = f->rcvto; p->fd[n].sndto = f->sndto;
             p->fd[n].count = f->count; p->fd[n].tnext = f->tnext; p->fd[n].tint = f->tint; p->fd[n].tclock = f->tclock;
             p->fd[n].evid = f->evid; if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, 1);
@@ -7489,7 +7549,9 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (nr == NR_kill && (int64_t)target >= 20000) {          /* a child process */
             int k = child_find(p, (int64_t)target, 0);
             if (k < 0) { r = err(L_ESRCH); break; }
+            pthread_mutex_lock(&lx_mu);
             if (sig && !p->child[k]->done && p->child[k]->proc) p->child[k]->proc->stop_request = 1;
+            pthread_mutex_unlock(&lx_mu);
             r = 0;
             break;
         }
@@ -7924,7 +7986,13 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             }
             if (k < p->nchild) break;
         }
-        if (i < 0) { r = (opts & 1) ? 0 : block_and_retry(p, 10000000); break; }   /* WNOHANG, else wait */
+        if (i < 0) {
+            r = (opts & 1) ? 0 : block_and_retry(p, 10000000);    /* WNOHANG, else wait */
+#ifndef AOI_ONE_THREAD
+            if (!(opts & 1) && p->linux_mode && !det()) p->th[p->cur].wl = WAIT_CHILD;
+#endif
+            break;
+        }
         {
             struct aoi_child *ch = p->child[i];
             int32_t st = ch->status, cpid = ch->pid;
