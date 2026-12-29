@@ -155,15 +155,17 @@ struct Distro: Identifiable, Hashable {
             let total = max(1, manifest.layers.reduce(0) { $0 + $1.size })
             try ProgramInstaller.needSpace(4 * total)
             var done: Int64 = 0
-            for layer in manifest.layers {
+            for (index, layer) in manifest.layers.enumerated() {
                 guard layer.mediaType.hasSuffix("gzip") else { throw Failure.format(layer.mediaType) }
                 let base = done
                 let file = try await reg.blob(layer.digest) { got in progress(0.95 * (Double(base) + 0.7 * Double(got)) / Double(total)) }
                 defer { try? fm.removeItem(at: file) }
                 guard try Distro.sha256(file) == layer.digest else { throw Failure.digest(String(layer.digest.prefix(19))) }
-                try Distro.unpack(file, into: tmpRoot) { f in progress(0.95 * (Double(base) + (0.7 + 0.3 * f) * Double(layer.size)) / Double(total)) }
+                let error = Archives.layer(file.path, tmpRoot.path, hasLower: index > 0) { f in
+                    progress(0.95 * (Double(base) + (0.7 + 0.3 * f) * Double(layer.size)) / Double(total))
+                }
+                if let error { throw Failure.unpack(error) }
                 done += layer.size
-                Distro.applyWhiteouts(tmpRoot)
             }
             image = "\(repo):\(tag) \(manifest.digest)\n"
         }
@@ -176,7 +178,7 @@ struct Distro: Identifiable, Hashable {
         // Complete before it takes the old one's place, and nothing of the old one is deleted before
         // that; from here on it is not stopped (finishRepair goes on if the app ends).
         try Data(image.utf8).write(to: tmpRoot.appendingPathComponent(".lxterm-image"))
-        fm.createFile(atPath: tmpRoot.appendingPathComponent(".lxterm-ok").path, contents: nil)
+        try Data().write(to: tmpRoot.appendingPathComponent(".lxterm-ok"), options: .atomic)
         let old = aside(keepUserFiles ? "old" : "gone")
         try? fm.removeItem(at: aside("gone"))
         if fm.fileExists(atPath: root.path) { try fm.moveItem(at: root, to: old) }
@@ -551,26 +553,6 @@ struct Distro: Identifiable, Hashable {
         if let err = Archives.untar(file.path, dir.path, progress) { throw Failure.unpack(err) }
     }
 
-    /// Layered images (OCI): a ".wh.NAME" file deletes NAME of the layers below, and
-    /// ".wh..wh..opq" empties its folder of them.
-    static func applyWhiteouts(_ root: URL) {
-        let fm = FileManager.default
-        guard let e = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: []) else { return }
-        var marks: [URL] = []
-        for case let u as URL in e where u.lastPathComponent.hasPrefix(".wh.") { marks.append(u) }
-        for m in marks {
-            let name = m.lastPathComponent
-            let dir = m.deletingLastPathComponent()
-            if name == ".wh..wh..opq" {
-                for c in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where !c.lastPathComponent.hasPrefix(".wh.") {
-                    try? fm.removeItem(at: c)
-                }
-            } else {
-                try? fm.removeItem(at: dir.appendingPathComponent(String(name.dropFirst(4))))
-            }
-            try? fm.removeItem(at: m)
-        }
-    }
 }
 
 /// Docker Hub's registry (the OCI distribution API), anonymous pulls.

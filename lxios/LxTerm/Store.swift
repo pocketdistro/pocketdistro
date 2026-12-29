@@ -15,10 +15,10 @@ final class Store: ObservableObject {
         didSet { UserDefaults.standard.set(defaultDistro, forKey: "defaultDistro") }
     }
 
-    static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    static let rootDir = support.appendingPathComponent("debian", isDirectory: true)
-    static let sessionsDir = support.appendingPathComponent("sessions", isDirectory: true)
-    static let okFile = rootDir.appendingPathComponent(".lxterm-ok")
+    nonisolated static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    nonisolated static let rootDir = support.appendingPathComponent("debian", isDirectory: true)
+    nonisolated static let sessionsDir = support.appendingPathComponent("sessions", isDirectory: true)
+    nonisolated static let okFile = rootDir.appendingPathComponent(".lxterm-ok")
     private static let idsKey = "sessionIDs"
     private static let fastKey = "acceleratedIDs"
     private static let distroKey = "sessionDistros"
@@ -88,10 +88,12 @@ final class Store: ObservableObject {
                 Unmanaged<ProgressBox>.fromOpaque(ctx).takeUnretainedValue().report(f)
             }, box.toOpaque())
             box.release()
-            DispatchQueue.main.async {
-                if let err { self.phase = .failed(String(cString: err)); return }
-                FileManager.default.createFile(atPath: Store.okFile.path, contents: nil)
-                self.ready()
+            do {
+                if let err { throw Distro.Failure.unpack(String(cString: err)) }
+                try Data().write(to: Store.okFile, options: .atomic)
+                DispatchQueue.main.async { self.ready() }
+            } catch {
+                DispatchQueue.main.async { self.phase = .failed(error.localizedDescription) }
             }
         }
     }
@@ -296,6 +298,9 @@ final class ProgressBox {
 /// Archives unpacked with their progress (0...1, one report for each percent): nil, or what went wrong.
 enum Archives {
     static func untar(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unpack(file, dir, $0, $1, $2) } }
+    static func layer(_ file: String, _ dir: String, hasLower: Bool, _ progress: @escaping (Double) -> Void) -> String? {
+        run(progress) { aoi_untar_layer(file, dir, hasLower ? 1 : 0, $0, $1, $2) }
+    }
     static func unzip(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unzip(file, dir, $0, $1, $2) } }
 
     private typealias Report = @convention(c) (UnsafeMutableRawPointer?, Double) -> Void
