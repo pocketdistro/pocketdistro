@@ -31,7 +31,8 @@ xcrun simctl spawn "$DEV" defaults write "$BUNDLE" fontSize -float 17
 SN='[{"id":"11111111-2222-4333-8444-555555555555","title":"My backup","command":"tar czf /root/b.tgz /root/Files"},{"id":"6C5A1E00-0000-4000-8000-000000000005","title":"Update packages","command":"apt update && apt upgrade -y"}]'
 xcrun simctl spawn "$DEV" defaults write "$BUNDLE" snippets -data "$(printf '%s' "$SN" | xxd -p | tr -d '\n')"
 BASH_BEFORE=$(stat -f %m "$ROOT/usr/bin/bash" 2>/dev/null); OK_BEFORE=$(stat -f %m "$ROOT/.lxterm-ok")
-N_BEFORE=$(find "$ROOT" -xdev | wc -l | tr -d ' ')
+names() { (cd "$ROOT" && find . -xdev | LC_ALL=C sort); }
+names > "${TMPDIR:-/tmp}/names-before"
 
 echo "== new: $(defaults read "$PWD/$NEW/Info.plist" CFBundleShortVersionString) ($(defaults read "$PWD/$NEW/Info.plist" CFBundleVersion))"
 xcrun simctl install "$DEV" "$NEW"
@@ -46,9 +47,14 @@ check "Debian not unpacked again (bash untouched)" '[ "$(stat -f %m "$ROOT/usr/b
 check "set-up mark untouched" '[ "$(stat -f %m "$ROOT/.lxterm-ok")" = "$OK_BEFORE" ]'
 check "file in /root kept" 'grep -q "kept across" "$ROOT/root/upgrade-marker.txt"'
 check "project in /root/Files kept" '[ -f "$ROOT/root/Files/project/main.py" ]'
-N_AFTER=$(find "$ROOT" -xdev | wc -l | tr -d ' ')
-echo "      files in Debian: $N_BEFORE before, $N_AFTER after"
-check "no files lost from Debian" '[ "$N_AFTER" -ge "$N_BEFORE" ]'
+names > "${TMPDIR:-/tmp}/names-after"
+echo "      files in Debian: $(wc -l < "${TMPDIR:-/tmp}/names-before") before, $(wc -l < "${TMPDIR:-/tmp}/names-after") after"
+LC_ALL=C comm -13 "${TMPDIR:-/tmp}/names-before" "${TMPDIR:-/tmp}/names-after" | head -40 | sed 's/^/      new:  /'
+GONE=$(LC_ALL=C comm -23 "${TMPDIR:-/tmp}/names-before" "${TMPDIR:-/tmp}/names-after")
+[ -n "$GONE" ] && printf '%s\n' "$GONE" | head -40 | sed 's/^/      gone: /'
+# (the notes up to 1.1.0 put in place of graphical programs are taken away on purpose)
+LOST=$(printf '%s\n' "$GONE" | grep -vxE '\./usr/local/bin/(firefox|firefox-esr|chromium|chromium-browser|google-chrome|gimp|libreoffice|thunderbird)' | grep . || true)
+check "no files lost from Debian" '[ -z "$LOST" ]'
 check "font size kept" '[ "$(xcrun simctl spawn "$DEV" defaults read "$BUNDLE" fontSize 2>/dev/null)" = "17" ]'
 SNT=$(xcrun simctl spawn "$DEV" defaults export "$BUNDLE" - 2>/dev/null | python3 -c 'import plistlib,sys
 p=plistlib.loads(sys.stdin.buffer.read()); sys.stdout.write(p.get("snippets", b"").decode())' 2>/dev/null || true)
