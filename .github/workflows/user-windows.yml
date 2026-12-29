@@ -1,0 +1,16 @@
+name: Does it compile
+on: { push: { branches: ['compile-*'] } }
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p licenses lxios/web && cp LICENSE NOTICE.md licenses/; tar czf rootfs-debian.tar.gz LICENSE
+          python3 -c "p='lxios/LxTerm/ContentView.swift';s=open(p).read();i=s.index('    if #available(iOS 27.1, *) {', s.index('func foldFrame'));j=s.index('    return nil',i);open(p,'w').write(s[:i]+s[j:])"
+          ls -d /Applications/Xcode*; xcodebuild -version
+          brew install xcodegen > /dev/null && xcodegen generate
+          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 && echo "xcodebuild ok" || echo "xcodebuild FAILED"
+          grep -E "error:" build.log | sort -u | head -n 60 || true; tail -n 5 build.log; grep -E "lxios.*warning:" build.log | sort -u | head -20 || true
