@@ -89,11 +89,11 @@ enum Appearance {
 
 extension SwiftUI.Color {
     /// A surface: this grey in the dark, one as far from white in the light.
-    static func shade(_ w: Double) -> Color {
-        Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 1 - 0.55 * w, alpha: 1) : UIColor(white: w, alpha: 1) })
+    static func shade(_ w: Double) -> SwiftUI.Color {
+        SwiftUI.Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 1 - 0.55 * w, alpha: 1) : UIColor(white: w, alpha: 1) })
     }
     /// On the accent colour, which is a light green in the dark.
-    static let onAccent = Color(UIColor { $0.userInterfaceStyle == .light ? .white : .black })
+    static let onAccent = SwiftUI.Color(UIColor { $0.userInterfaceStyle == .light ? .white : .black })
 }
 
 struct Theme: Identifiable, Equatable {
