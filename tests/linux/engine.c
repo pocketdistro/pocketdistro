@@ -22,6 +22,7 @@
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -540,6 +541,68 @@ static void displays(void)
     ok("another number: none", connect(fd, (struct sockaddr *)&un, sizeof un) && errno == ENOENT); close(fd);
 }
 
+static int reads_at(int dir, const char *name, const char *expected)
+{
+    char bytes[16];
+    int fd = openat(dir, name, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, bytes, sizeof bytes);
+    close(fd);
+    return n == (ssize_t)strlen(expected) && !memcmp(bytes, expected, (size_t)n);
+}
+
+static void path_checks(void)
+{
+    struct stat st;
+    char dir[] = "/tmp/path-test-XXXXXX", absolute[128];
+    int d, fd, good;
+    if (!mkdtemp(dir) || (d = open(dir, O_RDONLY | O_DIRECTORY)) < 0) {
+        ok("create a directory for stat tests", 0);
+        return;
+    }
+    fd = openat(d, "file", O_CREAT | O_WRONLY, 0644);
+    good = fd >= 0 && write(fd, "abc", 3) == 3;
+    if (fd >= 0) close(fd);
+    snprintf(absolute, sizeof absolute, "%s/file", dir);
+    ok("stat absolute path, dirfd, dots and root", good &&
+       !stat(absolute, &st) && st.st_size == 3 &&
+       !fstatat(d, "file", &st, 0) && st.st_size == 3 &&
+       !fstatat(d, "./file", &st, 0) && st.st_size == 3 &&
+       !stat("/", &st) && S_ISDIR(st.st_mode));
+    ok("stat follows guest links and lstat keeps the final link",
+       !symlinkat("file", d, "link") && !symlinkat(dir, d, "parent") &&
+       !fstatat(d, "link", &st, AT_SYMLINK_NOFOLLOW) && S_ISLNK(st.st_mode) &&
+       !fstatat(d, "parent/link", &st, 0) && st.st_size == 3 &&
+       !fstatat(d, "parent/file", &st, AT_SYMLINK_NOFOLLOW) && st.st_size == 3);
+    ok("read-only openat with dirfd, guest links, dots and a mount",
+       reads_at(d, "file", "abc") && reads_at(d, "parent/link", "abc") &&
+       reads_at(d, "./file", "abc") && reads_at(d, "/mnt/ro/k.md", "keep\n"));
+    fd = openat(d, "link", O_RDONLY | O_NOFOLLOW);
+    ok("read-only openat respects O_NOFOLLOW", fd < 0 && errno == ELOOP);
+    if (fd >= 0) close(fd);
+#ifdef SYS_statx
+    uint64_t sx[32] = {0};
+    ok("statx on a regular file and a mounted file",
+       !syscall(SYS_statx, d, "file", 0, 0x7ff, sx) && sx[5] == 3 &&
+       !syscall(SYS_statx, AT_FDCWD, "/mnt/ro/k.md", 0, 0x7ff, sx) && sx[5] == 5);
+#endif
+    ok("stat sees a rename and a dangling link",
+       !renameat(d, "file", d, "moved") && stat(absolute, &st) < 0 && errno == ENOENT &&
+       fstatat(d, "link", &st, 0) < 0 && errno == ENOENT &&
+       !fstatat(d, "link", &st, AT_SYMLINK_NOFOLLOW) && S_ISLNK(st.st_mode) &&
+       !fstatat(d, "moved", &st, 0) && st.st_size == 3);
+    fd = openat(d, "link", O_RDONLY);
+    ok("read-only openat sees a dangling link", fd < 0 && errno == ENOENT);
+    if (fd >= 0) close(fd);
+    fd = openat(d, "file", O_CREAT | O_EXCL | O_WRONLY, 0644);
+    good = fd >= 0 && write(fd, "new", 3) == 3;
+    if (fd >= 0) close(fd);
+    ok("read-only openat sees the replacement", good && reads_at(d, "link", "new") && reads_at(d, "moved", "abc"));
+    unlinkat(d, "moved", 0); unlinkat(d, "file", 0);
+    unlinkat(d, "link", 0); unlinkat(d, "parent", 0);
+    close(d); rmdir(dir);
+}
+
 int main(void)
 {
     long ms;
@@ -618,6 +681,7 @@ int main(void)
     child_wait();
     spawned_session();
     fflush(stdout);
+    path_checks();
     names();
     fflush(stdout);
     displays();

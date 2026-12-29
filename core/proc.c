@@ -380,10 +380,15 @@ static int is_passthrough(const char *g)
            !strcmp(g, "/dev/random") || !strcmp(g, "/dev/tty");
 }
 
+/* Optional stat result local to one pathname syscall. Check the host path
+ * again after to_host: /proc, devices and bind points can redirect a lookup. */
+struct path_stat { struct stat st; char host[AOI_PATH]; };
+
 /* Normalises `path` (relative to the guest directory `base`) into an absolute
  * guest path, following symlinks inside the root; the last component is
  * followed only if `follow`. Returns 0 or a Linux errno. */
-static int resolve(struct aoi_proc *p, const char *base, const char *path, int follow, char *out)
+static int resolve_info(struct aoi_proc *p, const char *base, const char *path, int follow, char *out,
+                        struct path_stat *info)
 {
     char work[AOI_PATH * 2], cur[AOI_PATH], hp[AOI_PATH], link[AOI_PATH];
     int links = 0;
@@ -449,7 +454,11 @@ static int resolve(struct aoi_proc *p, const char *base, const char *path, int f
             {
                 struct stat st;
                 ssize_t k;
-                if (lstat(hp, &st) != 0 || !S_ISLNK(st.st_mode)) continue;
+                if (lstat(hp, &st) != 0) continue;
+                if (!S_ISLNK(st.st_mode)) {
+                    if (last && info) { info->st = st; memcpy(info->host, hp, strlen(hp) + 1); }
+                    continue;
+                }
                 if (++links > 40) return L_ELOOP;
                 if ((k = readlink(hp, link, sizeof link - 1)) < 0) return lx_errno(errno);
                 link[k] = 0;
@@ -468,8 +477,38 @@ static int resolve(struct aoi_proc *p, const char *base, const char *path, int f
     return 0;
 }
 
+static int resolve(struct aoi_proc *p, const char *base, const char *path, int follow, char *out)
+{
+    return resolve_info(p, base, path, follow, out, NULL);
+}
+
+#if defined(__APPLE__) && defined(AT_SYMLINK_NOFOLLOW_ANY)
+/* A plain Linux path can be checked in one host lookup on Darwin. Let the
+ * kernel reject links in every ancestor. A final link, special path, mount,
+ * unsupported flag or failed lookup goes through the normal guest resolver. */
+static int plain_stat(struct aoi_proc *p, const char *base, const char *path, int follow, char *g, struct path_stat *info)
+{
+    if (!p->linux_mode || !path[0] || p->data[0]) return 0;
+    if (path[0] == '/') memcpy(g, path, strlen(path) + 1);
+    else {
+        char prefix[AOI_PATH];
+        if (*base != '/' || !join(prefix, sizeof prefix, base, !strcmp(base, "/") ? "" : "/") ||
+            !join(g, AOI_PATH, prefix, path)) return 0;
+    }
+    if (!strncmp(g, "/proc", 5) || !strncmp(g, "/dev", 4) || bind_of(g)) return 0;
+    for (const char *s = g; s; s = strchr(s, '/')) {
+        s++;
+        if (!*s || *s == '/' || (*s == '.' && (!s[1] || s[1] == '/' ||
+            (s[1] == '.' && (!s[2] || s[2] == '/'))))) return 0;
+    }
+    if (!join(info->host, AOI_PATH, p->root, g)) return 0;
+    return !fstatat(AT_FDCWD, info->host, &info->st, AT_SYMLINK_NOFOLLOW_ANY | AT_SYMLINK_NOFOLLOW) &&
+           (!follow || !S_ISLNK(info->st.st_mode));
+}
+#endif
+
 /* dirfd + path -> resolved guest path. */
-static int at_path(struct aoi_proc *p, int64_t dirfd, uint64_t upath, int follow, char *out)
+static int at_path_info(struct aoi_proc *p, int64_t dirfd, uint64_t upath, int follow, char *out, struct path_stat *info)
 {
     char big[4096], path[AOI_PATH];                        /* (PATH_MAX; repeated slashes fold into AOI_PATH) */
     const char *base = p->cwd;
@@ -486,7 +525,16 @@ static int at_path(struct aoi_proc *p, int64_t dirfd, uint64_t upath, int follow
         if (dirfd < 0 || dirfd >= AOI_PROC_FDS || !p->fd[dirfd].used) return L_EBADF;
         base = p->fd[dirfd].path;
     }
-    return resolve(p, base, path, follow, out);
+#if defined(__APPLE__) && defined(AT_SYMLINK_NOFOLLOW_ANY)
+    if (info && plain_stat(p, base, path, follow, out, info)) return 0;
+#endif
+    if (info) info->host[0] = 0;
+    return resolve_info(p, base, path, follow, out, info);
+}
+
+static int at_path(struct aoi_proc *p, int64_t dirfd, uint64_t upath, int follow, char *out)
+{
+    return at_path_info(p, dirfd, upath, follow, out, NULL);
 }
 
 /* The host path for a resolved guest path (devices pass through). */
@@ -2684,18 +2732,8 @@ static uint64_t sys_pselect(struct aoi_proc *p, uint64_t nfds, uint64_t rp, uint
     return 0;
 }
 
-/* Linux mode: the host mode for a guest chmod. Root may open anything, the host user
- * may not: the owner keeps read and write (and search on directories), as fakeroot. */
-static mode_t lx_mode(struct aoi_proc *p, int fd, const char *h, mode_t m)
-{
-    struct stat st;
-    if (!p->linux_mode) return m;
-    if (fd >= 0 ? fstat(fd, &st) : stat(h, &st)) return m | 0600;
-    return m | (S_ISDIR(st.st_mode) ? 0700 : 0600);
-}
-
 /* ---------- what the host file cannot hold (Linux mode): mode bits, owner, xattrs ----------
- * The host keeps the owner's read and write (lx_mode) and has one owner. A file whose guest
+ * The host keeps the owner's read and write and has one owner. A file whose guest
  * mode lacks those bits, or whose guest owner is not root, carries its guest mode, uid and gid
  * in the host xattr "user.lxmeta", and a marker the stat paths check before reading it (no
  * extra system call for the ordinary file): the sticky bit on Linux hosts, UF_NODUMP on
@@ -2945,6 +2983,28 @@ static struct aoi_tty *tty_of_path(struct aoi_proc *p, const char *g)
     if (!strncmp(g, "/dev/pts/", 9)) return aoi_tty_get_index(atoi(g + 9));
     if (!strcmp(g, "/dev/tty")) return p->ctty > 0 ? aoi_tty_get_index(p->ctty - 1) : p->ctty ? NULL : aoi_tty_retain(aoi_console);
     return aoi_tty_retain(aoi_console);
+}
+
+/* Reuse a lookup only in the syscall that made it, and only if the
+ * resolved host path still matches after special files and mounts. */
+static int path_status(const char *host, int nofollow, const struct path_stat *info, struct stat *st)
+{
+    if (info && info->host[0] && !strcmp(host, info->host)) { *st = info->st; return 0; }
+    return nofollow ? lstat(host, st) : stat(host, st);
+}
+
+/* Common non-empty pathname case of statx and newfstatat. */
+static int stat_path(struct aoi_proc *p, int64_t dir, uint64_t path, int nofollow,
+                     char *g, char *h, struct stat *st, int *tty)
+{
+    struct path_stat info;
+    int rc = at_path_info(p, dir, path, !nofollow, g, &info);
+    if (rc) return rc;
+    if (!nofollow && !strcmp(g, "/proc/self/exe")) snprintf(g, AOI_PATH, "%s", p->exe);
+    if (p->linux_mode && is_tty_path(g)) { *tty = 2; to_host(p, "/dev/null", h); }
+    else to_host(p, g, h);
+    if (path_status(h, nofollow, &info, st)) return lx_errno(errno);
+    return 0;
 }
 
 /* A terminal looks like /dev/pts/N (major 136), the multiplexer like /dev/ptmx (5, 2). */
@@ -5830,11 +5890,11 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     aoi_syscall_count++;
     struct aoi_proc *p = c->host_ctx;
     uint64_t nr = c->x[8], a0 = c->x[0], a1 = c->x[1], a2 = c->x[2], a3 = c->x[3], a4 = c->x[4],
-             a5 = c->x[5], r;
+             a5 = c->x[5], r = err(L_ENOSYS);
     int io = nr != 113 && nr != 22 && nr != 441 && nr != 72 && nr != 73 && nr != 98 && nr != 101 && nr != 115 && nr != 124 && nr != 169;
     if (io) p->io_seq++;                                               /* (EPOLLET: see sys_epoll_pwait) */
     char g[AOI_PATH], h[AOI_PATH];
-    struct aoi_proc_fd *f;
+    struct aoi_proc_fd *f = NULL;
     struct stat st;
     uint8_t sbuf[128];
     int rc;
@@ -6012,7 +6072,11 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     }
     case NR_openat: {
         int hfd, fdn;
-        if ((rc = at_path(p, sx32(a0), a1, !(a2 & 0100000), g))) { r = err(rc); break; }
+        /* Reading a small file otherwise walks its path and then does a
+         * separate stat to detect FIFOs. Keep writes and O_NOFOLLOW as-is. */
+        struct path_stat info;
+        struct path_stat *hint = p->linux_mode && !(a2 & (3 | 0100 | 01000 | 0100000)) ? &info : NULL;
+        if ((rc = at_path_info(p, sx32(a0), a1, !(a2 & 0100000), g, hint))) { r = err(rc); break; }
         if (p->linux_mode && !strncmp(g, "/proc/self/fd/", 14) && g[14] >= '0' && g[14] <= '9') {
             /* a pipe's or socket's fd (a file's resolves to its path): bash's <(...) and >(...) */
             if (!(f = fd_get(p, strtoull(g + 14, NULL, 10)))) { r = err(L_ENOENT); break; }
@@ -6111,7 +6175,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             struct stat fs;
             to_host(p, g, h);
             if (bind_ro(g) && ((a2 & 3) || (a2 & 01000) || ((a2 & 0100) && lstat(h, &fs)))) { r = err(L_EROFS); break; }
-            if (!stat(h, &fs) && S_ISFIFO(fs.st_mode)) {           /* a FIFO (mknod): a pipe, never blocking the host */
+            if (!path_status(h, 0, hint, &fs) && S_ISFIFO(fs.st_mode)) {   /* a FIFO: never block the host */
                 if ((hfd = open(h, host_oflags(a2) | O_NONBLOCK | O_CLOEXEC)) < 0) {
                     r = errno == ENXIO && !(a2 & 04000) ? block_and_retry(p, 5000000) : herr();   /* no reader yet */
                     break;
@@ -6217,11 +6281,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             tty = (f->kind == AOI_FD_TTY || f->kind == AOI_FD_PTM) ? 1 : 0;
             mfd = f->kind == AOI_FD_FILE ? f->host : -2;
         } else {
-            if ((rc = at_path(p, sx32(a0), a1, !(a2 & 0x100), g))) { r = err(rc); break; }
-            if (!(a2 & 0x100) && !strcmp(g, "/proc/self/exe")) snprintf(g, AOI_PATH, "%s", p->exe);
-            if (p->linux_mode && is_tty_path(g)) { tty = 2; to_host(p, "/dev/null", h); }
-            else to_host(p, g, h);
-            if ((a2 & 0x100) ? lstat(h, &st) : stat(h, &st)) { r = herr(); break; }
+            if ((rc = stat_path(p, sx32(a0), a1, (a2 & 0x100) != 0, g, h, &st, &tty))) { r = err(rc); break; }
             mfd = tty ? -2 : -1;
         }
         lx_stat(&st, sbuf, owner(p, g));
@@ -6246,11 +6306,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             tty = (f->kind == AOI_FD_TTY || f->kind == AOI_FD_PTM) ? 1 : 0;
             mfd = f->kind == AOI_FD_FILE ? f->host : -2;
         } else {
-            if ((rc = at_path(p, sx32(a0), a1, !(a3 & 0x100), g))) { r = err(rc); break; }
-            if (!(a3 & 0x100) && !strcmp(g, "/proc/self/exe")) snprintf(g, AOI_PATH, "%s", p->exe);   /* (linker64) */
-            if (p->linux_mode && is_tty_path(g)) { tty = 2; to_host(p, "/dev/null", h); }
-            else to_host(p, g, h);
-            if ((a3 & 0x100) ? lstat(h, &st) : stat(h, &st)) { r = herr(); break; }
+            if ((rc = stat_path(p, sx32(a0), a1, (a3 & 0x100) != 0, g, h, &st, &tty))) { r = err(rc); break; }
             mfd = tty ? -2 : -1;
         }
         lx_stat(&st, sbuf, owner(p, g));

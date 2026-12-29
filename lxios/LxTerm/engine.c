@@ -13,6 +13,7 @@
 #include <resolv.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -233,6 +234,15 @@ const char *lx_unpack(const char *archive, const char *dir, unsigned long *files
     return aoi_untar_gz_progress(archive, dir, files, progress, ctx);
 }
 
+/* Resolve host aliases (such as iOS /var) once per shell. Darwin can then
+ * check the common no-symlinks stat path in one lookup. Guest links still
+ * go through the guest resolver, relative to this root. */
+static const char *session_root(const char *root, char canonical[PATH_MAX])
+{
+    if (!root || !*root) root = g_root;
+    return realpath(root, canonical) && strlen(canonical) < AOI_PATH ? canonical : root;
+}
+
 static const char *const shell_env[] = {
     "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games", "HOME=/root", "USER=root", "LOGNAME=root",
     "SHELL=/bin/bash", "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8",
@@ -325,10 +335,10 @@ lx_session *lx_session_start(const char *root, const char *snap, int cols, int r
     const char *argv[] = { "/bin/bash", "-l", NULL };
     char display[24];
     const char *env[sizeof shell_env / sizeof *shell_env + 1];
-    char bash[1100];
+    char bash[1100], canonical[PATH_MAX];
     struct stat bs;
     size_t k;
-    if (!root || !*root) root = g_root;
+    root = session_root(root, canonical);
     for (k = 0; k < sizeof shell_env / sizeof *shell_env; k++) env[k] = shell_env[k];
     if (service) env[k - 1] = "LXTERM_SERVICE=1";                  /* (a program's window: it starts no systemctl services, they would end with it) */
     else {                                                         /* a tab: a program with windows finds a display (lx_engine_displays) */
@@ -377,10 +387,10 @@ lx_session *lx_session_run(const char *root, const char *command,
     lx_session *s;
     const char *argv[] = { "/bin/bash", "-lc", command, NULL };
     const char *env[sizeof shell_env / sizeof *shell_env + 1];
-    char bash[1100];
+    char bash[1100], canonical[PATH_MAX];
     struct stat bs;
     size_t k;
-    if (!root || !*root) root = g_root;
+    root = session_root(root, canonical);
     for (k = 0; k < sizeof shell_env / sizeof *shell_env; k++) env[k] = shell_env[k];
     env[k - 1] = "LXTERM_QUIET=1";                                 /* (no welcome text in a command's output) */
     env[k] = NULL;
