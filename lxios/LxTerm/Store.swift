@@ -151,14 +151,18 @@ final class Store: ObservableObject {
         if args.contains("-accel") || args.contains("-accel2") {     // CI: the accelerated engine
             UserDefaults.standard.set(true, forKey: "webEngine")
             sessions = [Session(accelerated: true)]
-            if args.contains("-accel") { DispatchQueue.main.asyncAfter(deadline: .now() + 175) { self.newSession() } }   // a second tab in the same engine
+        } else if args.contains("-demo") || args.contains("-distros") {
+            UserDefaults.standard.set(false, forKey: "webEngine")
+            sessions = [Session()]
         }
         let onDesktop = UserDefaults.standard.bool(forKey: "desktop") && Pro.shared.unlocked   // (the desktop may start with no shell)
         if sessions.isEmpty, !onDesktop, let d = Distro.preferred { sessions = [makeSession(d)] }
         selected = max(0, min(UserDefaults.standard.integer(forKey: "selected"), sessions.count - 1))
         persist()
         if ProcessInfo.processInfo.arguments.contains("-shots") { Tour.run(self) }
-        if args.contains("-distros") { DistroTest.run(self) }
+        if let mode = args.first(where: { ["-demo", "-distros", "-accel", "-accel2"].contains($0) }) {
+            DistroTest.run(self, mode: mode)
+        }
         #if DEBUG
         if args.contains("-closetest") { CloseTest.run(.debian) }
         if args.contains("-keytest") { KeyTest.run(self) }

@@ -16,7 +16,6 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     let distro: Distro
     private(set) var webID: Int?                 // its session in the accelerated engine
     private var webRunning: Bool { webID != nil }
-    static var accelTabs = 0                      // (CI: -accel)
     /// Set for a program that only serves a window of the desktop (Store.services).
     var service: String?
     @Published var title = "bash"
@@ -250,7 +249,6 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             let term = view.getTerminal()
             lock.lock(); history.removeAll(); lock.unlock()
             webID = WebEngine.shared.start(self, cols: size?.cols ?? max(term.cols, 20), rows: size?.rows ?? max(term.rows, 5))
-            if ProcessInfo.processInfo.arguments.contains("-accel") || ProcessInfo.processInfo.arguments.contains("-accel2") { accelTest() }
             return
         }
         let link = SessionLink(self)
@@ -284,24 +282,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             DispatchQueue.main.async { NotificationCenter.default.post(name: .lxCannotStart, object: d.id) }
         }
         if let size, let handle { lx_session_resize(handle, Int32(size.cols), Int32(size.rows)) }
-        if ProcessInfo.processInfo.arguments.contains("-demo"), !resumed { demo() }
         if resumed, !old.isEmpty {
             view.feed(byteArray: old[...])                    // what it showed before
         } else if !old.isEmpty {
             lock.lock(); history.removeFirst(min(old.count, history.count)); lock.unlock()
-        }
-    }
-
-    /// For screenshots (launch argument -demo): a few commands typed as a user would.
-    private func demo() {
-        let cmds = ["head -n 2 /etc/os-release\r", "python3 -c 'import sys; print(sys.version)'\r", "tmux\r", "echo inside tmux: $TMUX\r", "ls /\r"]
-        DispatchQueue.global().async { [weak self] in
-            Thread.sleep(forTimeInterval: 2)
-            for c in cmds {
-                guard let self, let h = self.handle else { return }
-                for ch in c.utf8 { var b = CChar(bitPattern: ch); lx_session_input(h, &b, 1); Thread.sleep(forTimeInterval: 0.03) }
-                Thread.sleep(forTimeInterval: 3)
-            }
         }
     }
 
@@ -313,29 +297,6 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// Output of the accelerated engine.
     func webOutput(_ d: Data) {
         d.withUnsafeBytes { p in if let b = p.baseAddress, p.count > 0 { output(b, p.count) } }
-    }
-
-    /// CI (launch argument -accel): commands typed into the accelerated shell; what it shows
-    /// goes to Documents/accel.log.
-    private func accelTest() {
-        Session.accelTabs += 1
-        let tab = Session.accelTabs
-        let again = ProcessInfo.processInfo.arguments.contains("-accel2")   // (the second launch: is the root still there?)
-        let cmds = again ? ["echo second launch; cat /root/accel-mark; ls /root/Files\r"] : tab > 1 ? ["echo second tab; cat /root/Files/hello.txt; sleep 8; ls /root/Files\r"] : ["uname -a; head -n 2 /etc/os-release; date > /root/accel-mark\r",
-                    "python3 -c 'import time; t=time.time(); s=sum(i*i for i in range(2000000)); print(\"py loop\", round(time.time()-t, 2), \"s\")'\r",
-                    "curl -sI https://deb.debian.org/ | head -n 1\r",
-                    "echo hello from Linux > /root/Files/hello.txt; ls -la /root/Files; cat /root/Files/hello.txt\r",
-                    "(cd /root/Files && python3 -m http.server 8000 > /tmp/srv.log 2>&1 &) ; for i in $(seq 40); do curl -s http://localhost:8000/ > /tmp/o && break; sleep 2; done; head -n 6 /tmp/o; cat /tmp/srv.log; time python3 -c pass\r",
-                    "apt-get update 2>&1 | tail -n 3\r"]
-        let log = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(tab > 1 ? "accel-\(tab).log" : "accel.log")
-        var i = 0, titles = ""
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
-            guard let self else { t.invalidate(); return }
-            i += 1
-            if !titles.hasSuffix(" " + self.title) { titles += " " + self.title }
-            try? Data((self.tail(64 * 1024) + "\n[titles]" + titles + "\n").utf8).write(to: log)
-            if i >= 20, i % 25 == 20, (i - 20) / 25 < cmds.count { WebEngine.shared.input(self, Array(cmds[(i - 20) / 25].utf8)) }
-        }
     }
 
     private func output(_ p: UnsafeRawPointer, _ n: Int) {
