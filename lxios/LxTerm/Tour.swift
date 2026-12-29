@@ -124,7 +124,7 @@ enum Tour {
             await type(deb, "clear; ls /root/Files/Examples\r")
             hideKeyboard(deb)
             var w = 0
-            while Ports.shared.list.isEmpty && w < 60 { Ports.shared.scan(); await sleep(1); w += 1 }
+            while Ports.shared.list.isEmpty && w < 60 { await Ports.shared.scan(fresh: false); await sleep(1); w += 1 }
             Ports.shared.announced = nil
             show("ports")
             await shot("ports")

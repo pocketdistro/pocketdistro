@@ -13,6 +13,7 @@ final class Ports: ObservableObject {
     private var known = Set<Int>()
     private var timer: Timer?
     private var first = true
+    private var scanTask: Task<Void, Never>?
 
     func start() {
         guard timer == nil else { return }
@@ -23,6 +24,27 @@ final class Ports: ObservableObject {
     }
 
     func scan() {
+        Task { await scan(fresh: false) }
+    }
+
+    /// Timer ticks share a scan. A launch decision may need a scan that
+    /// started after a just-closed service released its port.
+    func scan(fresh: Bool) async {
+        if let pending = scanTask {
+            await pending.value
+            if !fresh { return }
+            if let newer = scanTask { await newer.value; return }
+        }
+        let task = Task {
+            let result = await Task.detached(priority: .utility) { Ports.listeners() }.value
+            apply(result)
+            scanTask = nil
+        }
+        scanTask = task
+        await task.value
+    }
+
+    nonisolated private static func listeners() -> [Port] {
         var ports = [Int32](repeating: 0, count: 64)
         var names = [CChar](repeating: 0, count: 64 * 40)
         let n = Int(lx_engine_listening(&ports, &names, 64))
@@ -31,7 +53,10 @@ final class Ports: ObservableObject {
             let name = String(decoding: names[(i * 40)..<(i * 40 + 40)].prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             now.append(Port(port: Int(ports[i]), program: name))
         }
-        now.sort { $0.port < $1.port }
+        return now.sorted { $0.port < $1.port }
+    }
+
+    private func apply(_ now: [Port]) {
         if now != list { list = now }
         let fresh = now.filter { !known.contains($0.port) }
         known = Set(now.map(\.port))

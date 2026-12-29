@@ -101,12 +101,13 @@ struct Distro: Identifiable, Hashable {
     /// Bytes used on this iPhone (slow for big trees: call off the main thread). Hard links
     /// (Ubuntu's coreutils are one program under a hundred names) count once.
     func diskUsage() -> Int64 {
-        guard let e = FileManager.default.enumerator(atPath: root.path) else { return 0 }
+        let path = root.path
+        guard let e = FileManager.default.enumerator(atPath: path) else { return 0 }
         var n: Int64 = 0
         var seen = Set<UInt64>()
-        while let rel = e.nextObject() as? String {
+        while !Task.isCancelled, let rel = e.nextObject() as? String {
             var st = stat()
-            guard lstat(root.path + "/" + rel, &st) == 0 else { continue }
+            guard lstat(path + "/" + rel, &st) == 0 else { continue }
             if st.st_nlink > 1, !seen.insert(UInt64(st.st_ino)).inserted { continue }
             n += Int64(st.st_blocks) * 512
         }
@@ -657,7 +658,8 @@ private final class Registry: NSObject, URLSessionDownloadDelegate {
 @MainActor
 final class DistroManager: ObservableObject {
     static let shared = DistroManager()
-    @Published private(set) var installed: [Distro] = Distro.installed
+    private let catalog: [Distro]
+    @Published private(set) var installed: [Distro]
     @Published private(set) var progress: [String: Double] = [:]
     @Published private(set) var repairing: Set<String> = []
     @Published var failure: String?
@@ -665,6 +667,11 @@ final class DistroManager: ObservableObject {
 
     private var tasks: [String: Task<Void, Never>] = [:]           // (also a stopped one, until the next waited for it)
     private var runs: [String: UUID] = [:]                         // the one that counts
+
+    init(catalog: [Distro] = Distro.all) {
+        self.catalog = catalog
+        installed = catalog.filter(\.installed)
+    }
 
     /// Stops a download in progress (what was fetched so far is deleted).
     func cancel(_ d: Distro) {
@@ -679,6 +686,7 @@ final class DistroManager: ObservableObject {
     func download(_ d: Distro, keepUserFiles: Bool = false) {
         guard progress[d.id] == nil else { return }
         progress[d.id] = 0
+        invalidateSize(d)
         if keepUserFiles { repairing.insert(d.id) }
         let run = UUID(), before = tasks[d.id]
         runs[d.id] = run
@@ -695,6 +703,7 @@ final class DistroManager: ObservableObject {
     }
 
     private func finished(_ d: Distro, _ e: Error?, _ run: UUID) {
+        invalidateSize(d)
         guard runs[d.id] == run else {                             // (stopped; it may have been complete already)
             refresh()
             if runs[d.id] == nil { Store.shared?.distributionsChanged() }   // (a stopped Repair too: its tabs were closed)
@@ -717,13 +726,69 @@ final class DistroManager: ObservableObject {
         refresh()
     }
 
+    /// Starting a shell and opening Programs only need the installed list.
     func refresh() {
-        installed = Distro.installed
-        let list = installed
-        Task.detached(priority: .utility) {
-            var s: [String: Int64] = [:]
-            for d in list { s[d.id] = d.diskUsage() }
-            await MainActor.run { DistroManager.shared.sizes = s }
+        let list = catalog.filter(\.installed)
+        for d in installed where !list.contains(d) { invalidateSize(d) }
+        if list != installed { installed = list }
+        // Keep the cutoff fixed across this pass. A very slow second tree
+        // must not cause a new scan of the first one indefinitely.
+        sizeCutoff = Date().addingTimeInterval(-60)
+        measureNext()
+    }
+
+    private var sizeViews = 0
+    private var sizeCutoff = Date.distantPast
+    private var measuredAt: [String: Date] = [:]
+    private var measuring: String?
+    private var measurement: Task<Void, Never>?
+    private var generation = 0
+
+    func showSizes() {
+        sizeViews += 1
+        refresh()
+    }
+
+    func hideSizes() {
+        sizeViews = max(0, sizeViews - 1)
+        if sizeViews == 0 { stopMeasurement() }
+    }
+
+    private func invalidateSize(_ d: Distro) {
+        if d.id == measuring { stopMeasurement() }
+        if sizes[d.id] != nil { sizes[d.id] = nil }
+        measuredAt[d.id] = nil
+    }
+
+    private func stopMeasurement() {
+        measurement?.cancel()
+        measurement = nil
+        measuring = nil
+        generation += 1
+    }
+
+    /// One tree at a time. A cancelled scan cannot publish a partial count,
+    /// even if a fresh copy with the same id has already been installed.
+    private func measureNext() {
+        guard sizeViews > 0, measurement == nil else { return }
+        guard let d = installed.first(where: {
+            !$0.builtIn && progress[$0.id] == nil && (measuredAt[$0.id] ?? .distantPast) < sizeCutoff
+        }) else { return }
+        measuring = d.id
+        let token = generation
+        measurement = Task.detached(priority: .utility) { [weak self] in
+            let bytes = d.diskUsage()
+            guard !Task.isCancelled else { return }
+            await self?.measured(d, bytes, token)
         }
+    }
+
+    private func measured(_ d: Distro, _ bytes: Int64, _ token: Int) {
+        guard token == generation, measuring == d.id else { return }
+        measurement = nil
+        measuring = nil
+        sizes[d.id] = bytes
+        measuredAt[d.id] = Date()
+        measureNext()
     }
 }

@@ -515,8 +515,18 @@ final class Desktop: ObservableObject {
         let url = URL(string: Ports.url(port).absoluteString + l.path) ?? Ports.url(port)
         webPorts.insert(port)
         if !again, store.serving(l.id) { open(.page(url)); return }
-        Ports.shared.scan()                                        // (the list is up to 2 s old: one just closed was still in it)
-        if !again, Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
+        Task { @MainActor in
+            if !again {
+                await Ports.shared.scan(fresh: true)
+                if store.serving(l.id) || Ports.shared.list.contains(where: { $0.port == port }) { open(.page(url)); return }
+            }
+            guard l.home == d else { return }
+            launchService(l, store, d, port, url)
+        }
+    }
+
+    private func launchService(_ l: Launcher, _ store: Store, _ d: Distro, _ port: Int, _ url: URL) {
+        let apps = LinuxAppStore.shared
         if l.isLinuxApp, !l.linuxAppInstalled, apps.ready(l.short) {   // its ready-made archive first (a minute or two)
             Task { @MainActor in if await apps.install(l.short), l.linuxAppInstalled { self.launch(l, store) } }
             return
@@ -659,7 +669,8 @@ final class VSCode: ObservableObject {
             var again = false
             while mine == attempt {                                // (as long as it lives: a slow first start takes minutes)
                 await Pause.main(1)
-                Ports.shared.scan()
+                await Ports.shared.scan(fresh: false)
+                guard mine == attempt else { break }
                 if running { if let s = startedAt { OpeningTimes.learn("code-server", Date().timeIntervalSince(s)) }; opened = true; break }
                 if !store.serving("code-server") {
                     guard !again, store.service("code-server") != nil, Desktop.shared.windows.contains(where: { $0.kind == .vscode }) else { break }

@@ -6,7 +6,9 @@
 #include "untar.h"
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
+#include <netinet/tcp.h>
 #include <pthread.h>
 #include <resolv.h>
 #include <stdio.h>
@@ -113,38 +115,69 @@ void lx_engine_prepare_root(const char *root)
     mkdir(d, 0755);
 }
 
-int lx_engine_listening(int *ports, char *names, int max)
+static int add_listener(int fd, int *ports, char *names, int n)
 {
-    struct rlimit rl;
-    int fd, n = 0, top = 16384, i;                                /* (Ports: the listening sockets among them) */
-    if (!getrlimit(RLIMIT_NOFILE, &rl) && rl.rlim_cur < (rlim_t)top) top = (int)rl.rlim_cur;
-    for (fd = 0; fd < top && n < max; fd++) {
-        int acc = 0, type = 0;
-        socklen_t l = sizeof acc;
-        struct sockaddr_storage sa;
-        socklen_t sl = sizeof sa;
-        int port = 0;
+    int acc = 0, type = 0, port = 0;
+    socklen_t l = sizeof type;
+    struct sockaddr_storage sa;
+    socklen_t sl = sizeof sa;
+    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &l) || type != SOCK_STREAM) return n;
+    l = sizeof acc;
+    int known = !getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &acc, &l);
+    if (known && !acc) return n;
+    if (getsockname(fd, (struct sockaddr *)&sa, &sl)) return n;
+    if (sa.ss_family == AF_INET) port = ntohs(((struct sockaddr_in *)&sa)->sin_port);
+    else if (sa.ss_family == AF_INET6) port = ntohs(((struct sockaddr_in6 *)&sa)->sin6_port);
+    if (!port) return n;
+#if defined(__APPLE__) && defined(TCP_CONNECTION_INFO)
+    /* Darwin can return ENOPROTOOPT for SO_ACCEPTCONN. Check the TCP
+     * state instead of guessing from the port (including bind to port 0).
+     * TCPS_LISTEN is 1 in Darwin's tcp_fsm.h, not shipped in the iOS SDK. */
+    if (!known) {
+        struct tcp_connection_info tcp;
+        l = sizeof tcp;
+        if (!getsockopt(fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &tcp, &l) && l) {
+            if (tcp.tcpi_state != 1) return n;
+            known = 1;
+        }
+    }
+#endif
+    if (!known) {                                               /* neither query available */
         struct sockaddr_storage peer;
         socklen_t pl = sizeof peer;
-        int known;
-        l = sizeof type;
-        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &l) || type != SOCK_STREAM) continue;
-        l = sizeof acc;
-        known = !getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &acc, &l);
-        if (known && !acc) continue;
-        if (getsockname(fd, (struct sockaddr *)&sa, &sl)) continue;
-        if (sa.ss_family == AF_INET) port = ntohs(((struct sockaddr_in *)&sa)->sin_port);
-        else if (sa.ss_family == AF_INET6) port = ntohs(((struct sockaddr_in6 *)&sa)->sin6_port);
-        else continue;
-        if (!known) {                                              /* (no SO_ACCEPTCONN: not connected, not an ephemeral port) */
-            if (!getpeername(fd, (struct sockaddr *)&peer, &pl) || errno != ENOTCONN || port >= 49152) continue;
-        }
-        for (i = 0; i < n && ports[i] != port; i++) {}
-        if (!port || i < n) continue;                              /* (IPv4 and IPv6 on one port: once) */
-        ports[n] = port;
-        if (aoi_proc_listener_name(port, names + 40 * n, 40)) names[40 * n] = 0;
-        n++;
+        if (!getpeername(fd, (struct sockaddr *)&peer, &pl) || errno != ENOTCONN || port >= 49152) return n;
     }
+    for (int i = 0; i < n; i++) if (ports[i] == port) return n;
+    ports[n] = port;
+    if (aoi_proc_listener_name(port, names + 40 * n, 40)) names[40 * n] = 0;
+    return n + 1;
+}
+
+int lx_engine_listening(int *ports, char *names, int max)
+{
+    int n = 0;
+    /* The live descriptor list also includes WebKit bridge and proxy sockets.
+     * Recheck each socket's current state: a remembered fd can be reused. */
+    DIR *dir = opendir("/dev/fd");
+    if (dir) {
+        int visible = 0, complete = 0;
+        while (n < max) {
+            errno = 0;
+            struct dirent *entry = readdir(dir);
+            if (!entry) { complete = !errno; break; }
+            if (entry->d_name[0] < '0' || entry->d_name[0] > '9') continue;
+            int fd = atoi(entry->d_name);
+            if (fd == dirfd(dir)) { visible = 1; continue; }
+            n = add_listener(fd, ports, names, n);
+        }
+        closedir(dir);
+        if (n == max || (complete && visible)) return n;
+    }
+    /* Some sandboxes hide /dev/fd. Retain the bounded fallback there. */
+    struct rlimit rl;
+    int top = 16384;
+    if (!getrlimit(RLIMIT_NOFILE, &rl) && rl.rlim_cur < (rlim_t)top) top = (int)rl.rlim_cur;
+    for (int fd = 0; fd < top && n < max; fd++) n = add_listener(fd, ports, names, n);
     return n;
 }
 
