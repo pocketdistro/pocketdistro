@@ -31,7 +31,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     lazy var view: TerminalView = makeView()
 
     private let lock = NSLock()
-    private var pending = [UInt8]()
+    private var pending = TerminalOutput()
     private var flushQueued = false
     private var history = [UInt8]()              // the last output, replayed on resume
     private static let historyMax = 256 * 1024
@@ -359,14 +359,13 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         lock.lock()
         if !evenSelected, view.selectionActive, pending.count < 4 << 20 { flushQueued = false; held = true; lock.unlock(); return }
         // (a piece at a time, so that keys and touches come between them)
-        let n = evenSelected ? pending.count : min(pending.count, 256 * 1024)
-        let data = pending[pending.startIndex..<pending.startIndex + n]
-        pending = Array(pending[(pending.startIndex + n)...])
-        flushQueued = !pending.isEmpty
+        let data = pending.take(all: evenSelected)
+        flushQueued = pending.count > 0
         let more = flushQueued
         held = view.selectionActive
         lock.unlock()
-        if !data.isEmpty { view.feed(byteArray: data); (view as? ShellTerminalView)?.followClear() }
+        for part in data { view.feed(byteArray: part[...]) }
+        if !data.isEmpty { (view as? ShellTerminalView)?.followClear() }
         updateTitle()
         if more { DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in self?.flush() } }
     }
@@ -609,6 +608,36 @@ extension Notification.Name {
     static let lxFontChanged = Notification.Name("lxFontChanged")
     /// A tab's shell could not be started (object: the distribution's id): Repair is offered.
     static let lxCannotStart = Notification.Name("lxCannotStart")
+}
+
+/// Keep complete chunks so feeding a frame never copies the unconsumed suffix.
+/// The session lock protects both the chunks and the byte count.
+struct TerminalOutput {
+    private static let limit = 256 * 1024
+    private var chunks: [[UInt8]] = []
+    private(set) var count = 0
+
+    mutating func append(contentsOf bytes: UnsafeRawBufferPointer) {
+        var i = 0
+        while i < bytes.count {
+            if chunks.isEmpty || chunks.last?.count == Self.limit { chunks.append([]) }
+            let last = chunks.count - 1
+            let end = min(bytes.count, i + Self.limit - chunks[last].count)
+            chunks[last].append(contentsOf: bytes[i..<end])
+            count += end - i
+            i = end
+        }
+    }
+
+    mutating func take(all: Bool) -> [[UInt8]] {
+        if all || chunks.count <= 1 {
+            defer { chunks = []; count = 0 }
+            return chunks
+        }
+        let part = chunks.removeFirst()
+        count -= part.count
+        return [part]
+    }
 }
 
 /// What the engine holds instead of the session itself. Programs still print for a moment after

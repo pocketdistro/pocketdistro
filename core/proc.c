@@ -40,6 +40,7 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -1646,6 +1647,8 @@ static int futex_wake(struct aoi_proc *p, uint64_t addr, int n, uint32_t bitset)
     return woken;
 }
 
+static int live_threads(struct aoi_proc *p);
+
 /* Saves the running thread and loads the next runnable one (round robin).
  * Expired waits are woken first; if nobody can run but someone has a deadline,
  * the host sleeps until it. Returns 0, or -1 if every thread waits forever. */
@@ -1688,7 +1691,11 @@ static int schedule(struct aoi_proc *p)
             }
             if ((t->state == AOI_T_FUTEX || t->state == AOI_T_SLEEP) && t->deadline) {
                 int64_t at = t->deadline;
-                if (t->state == AOI_T_SLEEP && t->restart && t->wl && t->hot < 4) {   /* (idle_wait watches it) */
+                /* A lone reader can rely on the terminal notification and
+                 * the normal 10 ms signal check. Respect finite guest timers
+                 * and keep short retry deadlines for mixed waits. */
+                if (t->state == AOI_T_SLEEP && t->restart &&
+                    ((t->wl == 1 && t->hot < 4) || (t->wl > 1 && live_threads(p) == 1))) {
                     at = now + 10000000;
                     if (t->poll_deadline && t->poll_deadline < at) at = t->poll_deadline;
                     if (t->w_until && t->w_until < at) at = t->w_until;
@@ -2581,8 +2588,22 @@ static uint64_t sys_pselect(struct aoi_proc *p, uint64_t nfds, uint64_t rp, uint
         if (in[0][i / 64] >> (i % 64) & 1) want |= EP_IN;
         if (in[1][i / 64] >> (i % 64) & 1) want |= EP_OUT;
         if (!want) continue;
-        if (!fd_get(p, (uint64_t)i)) return err(L_EBADF);
-        rev = fd_ready(p, i, want);
+        struct aoi_proc_fd *fd = fd_get(p, (uint64_t)i);
+        if (!fd) return err(L_EBADF);
+#if defined(__APPLE__)
+        /* Zero-timeout poll is expensive on Darwin pipes. A select read set
+         * also reports EOF, which is all a read-only pselect request needs.
+         * High host fds and ppoll/epoll still use poll for its full results. */
+        if (want == EP_IN && fd->kind == AOI_FD_PIPE && (unsigned)fd->host < FD_SETSIZE) {
+            struct timeval zero = {0, 0};
+            fd_set reads;
+            FD_ZERO(&reads);
+            FD_SET(fd->host, &reads);
+            int ready = select(fd->host + 1, &reads, NULL, NULL, &zero);
+            rev = ready < 0 ? fd_ready(p, i, want) : ready ? EP_IN : 0;
+        } else
+#endif
+            rev = fd_ready(p, i, want);
         if (rev & (EP_IN | EP_HUP | EP_ERR) && (want & EP_IN)) { out[0][i / 64] |= 1ULL << (i % 64); n++; }
         if (rev & (EP_OUT | EP_ERR) && (want & EP_OUT)) { out[1][i / 64] |= 1ULL << (i % 64); n++; }
     }

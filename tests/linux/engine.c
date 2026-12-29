@@ -78,6 +78,32 @@ static int says(int m, int s, char c)
 
 /* A thread that waits for word on a descriptor and answers through a condition variable, as
  * Tcl's notifier (Thonny). Milliseconds for 500 questions. */
+static int read_ready(int fd)
+{
+    fd_set r;
+    struct timeval zero = {0, 0};
+    FD_ZERO(&r);
+    FD_SET(fd, &r);
+    int n = select(fd + 1, &r, NULL, NULL, &zero);
+    return n < 0 || n != !!FD_ISSET(fd, &r) ? -1 : n;
+}
+
+static void pipe_readiness(void)
+{
+    int fds[2];
+    char buf;
+    if (pipe(fds)) { ok("open pipe for select", 0); return; }
+    ok("select ignores an empty pipe", read_ready(fds[0]) == 0);
+    ok("select sees data and resets after read", write(fds[1], "x", 1) == 1 &&
+       read_ready(fds[0]) == 1 && read(fds[0], &buf, 1) == 1 && buf == 'x' && read_ready(fds[0]) == 0);
+    close(fds[1]);
+    ok("select reports EOF", read_ready(fds[0]) == 1 && read(fds[0], &buf, 1) == 0);
+    struct pollfd pf = {fds[0], POLLIN, 0};
+    ok("poll still distinguishes hangup", poll(&pf, 1, 0) == 1 && (pf.revents & POLLHUP));
+    close(fds[0]);
+    ok("select rejects a closed descriptor", read_ready(fds[0]) == -1 && errno == EBADF);
+}
+
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static int ask, answers, by_poll;
@@ -551,6 +577,7 @@ int main(void)
     for (i = 1; i <= 1000; i++) if (((int *)a)[i % 1000] != i + 1000) good = 0;
     ok("syncing does not undo another process's writes", good);
 
+    pipe_readiness();
     ms = pipe(p) ? -1 : asks(p[0], p[1], 0); printf("     500 answers through a pipe: %ld ms\n", ms);
     ok("a waiting thread hears at once (pipe, select)", ms >= 0 && ms < 400);
     fd = eventfd(0, 0); ms = asks(fd, fd, 1); printf("     500 answers through an eventfd: %ld ms\n", ms);
