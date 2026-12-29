@@ -87,7 +87,7 @@ enum Appearance {
     }
 }
 
-extension Color {
+extension SwiftUI.Color {
     /// A surface: this grey in the dark, one as far from white in the light.
     static func shade(_ w: Double) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 1 - 0.55 * w, alpha: 1) : UIColor(white: w, alpha: 1) })
