@@ -48,6 +48,12 @@ lx_session *lx_session_start(const char *root, const char *snap, int cols, int r
  * it ends (Shortcuts: Run Command and Get Output). */
 lx_session *lx_session_run(const char *root, const char *command,
                            void (*out)(void *ctx, const char *s, size_t n), void (*exited)(void *ctx), void *ctx);
+/* The caller owns one reference from start/run. Drop it once, even on
+ * natural exit. close requests termination, it does not release the handle.
+ * Optionally register a destructor for ctx before releasing: it runs once,
+ * after the worker, the caller and all in-flight output callbacks finish. */
+void lx_session_set_cleanup(lx_session *s, void (*cleanup)(void *ctx));
+void lx_session_release(lx_session *s);
 void lx_session_input(lx_session *s, const char *b, size_t n);
 /* Bytes given to it that its program has not read yet (it takes 64 KB; more is lost). */
 size_t lx_session_pending(lx_session *s);

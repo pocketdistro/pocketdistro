@@ -215,14 +215,12 @@ final class Store: ObservableObject {
     /// The app goes to the background: every idle shell is saved, so it comes back even if
     /// iOS ends the app.
     func saveAll() {
-        let app = UIApplication.shared
-        var task = UIBackgroundTaskIdentifier.invalid
-        task = app.beginBackgroundTask { app.endBackgroundTask(task) }
+        let task = BackgroundTime("Save terminals")
         let list = sessions, all = DispatchGroup()
         all.enter()
         WebEngine.shared.save { all.leave() }                      // (the ⚡ tabs share one engine)
         DispatchQueue.global(qos: .userInitiated).async(group: all) { for s in list where !s.accelerated { s.save() } }
-        all.notify(queue: .main) { app.endBackgroundTask(task) }
+        all.notify(queue: .main) { task.end() }
     }
 
     /// A file shared with LxTerm (share sheet, Files' "Open in"): copied into the shared

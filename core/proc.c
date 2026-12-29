@@ -52,6 +52,11 @@
 #include <time.h>
 #include <unistd.h>
 
+/* A lookup in the tty table pins that terminal for the whole syscall, including
+ * all error returns. Clang and GCC both run cleanup when leaving the scope. */
+static void put_tty(struct aoi_tty **t) { aoi_tty_release(*t); }
+#define SCOPED_TTY struct aoi_tty * __attribute__((cleanup(put_tty)))
+
 static void zyg_saved(struct aoi_proc *p, const char *snap);   /* (fast start, below) */
 
 /* 128 GiB of guest addresses (reserved, not committed): scudo alone reserves
@@ -1098,7 +1103,7 @@ void aoi_proc_free(struct aoi_proc *p)
             if (p->fd[i].dir) closedir(p->fd[i].dir);
             close(p->fd[i].host);
         }
-    for (i = 0; i < nptm; i++) aoi_tty_master_closed(ptm[i]);
+    for (i = 0; i < nptm; i++) { aoi_tty_master_closed(ptm[i]); aoi_tty_release(ptm[i]); }
     aoi_vm_free(&p->vm);
 }
 
@@ -1448,7 +1453,8 @@ static int sig_fault(struct aoi_proc *p)
 void (*aoi_host_poll)(int64_t wait_ns);
 /* Bumped by the host when keys arrive: threads sleeping in a retried syscall (a terminal
  * read) try again at once instead of at their deadline. */
-volatile unsigned aoi_wake_seq;
+_Atomic unsigned aoi_wake_seq;
+#define WAIT_TTY 2                  /* plus the guest fd, so a snapshot can reopen it */
 #ifdef AOI_ONE_THREAD
 #define ONE_MAX 512
 struct aoi_child;
@@ -1518,13 +1524,20 @@ static uint64_t block_and_retry(struct aoi_proc *p, int64_t ns)
 
 /* After block_and_retry: what the running thread waits for, so that an idle process sleeps in the
  * host's poll() until it happens (idle_wait) instead of looking every millisecond. wait_begin,
- * then each fd; one that the host cannot watch (a terminal) leaves the wait to the clock. */
+ * then each fd. A lone terminal read has its own condition; mixed waits keep their deadline. */
 static void wait_begin(struct aoi_proc *p) { p->th[p->cur].wl = p->linux_mode && !det(); }
 
 static void wait_fd(struct aoi_proc *p, struct aoi_proc_fd *f, uint32_t want)
 {
     struct aoi_thread *t = &p->th[p->cur];
     if (!t->wl || !f) return;
+#ifndef AOI_ONE_THREAD
+    if (t->wl >= WAIT_TTY) { t->wl = 0; return; }                 /* a second fd */
+    if (f->kind == AOI_FD_TTY) {
+        t->wl = want == 1 && !t->nw && !t->w_until ? WAIT_TTY + (int)(f - p->fd) : 0;
+        return;
+    }
+#endif
     switch (f->kind) {
     case AOI_FD_PIPE: case AOI_FD_INET: case AOI_FD_DNS: case AOI_FD_ULISTEN:
         if (t->nw == AOI_WAIT_FDS) { t->wl = 0; break; }
@@ -1594,13 +1607,25 @@ static void idle_wait(struct aoi_proc *p, int64_t d)
     static _Thread_local struct pollfd pf[1024];
     static _Thread_local unsigned char who[1024];
     struct timespec ts;
+    struct aoi_thread *input = NULL;
     int i, k, n = 0;
     for (i = 0; i < AOI_PROC_THREADS; i++) {
         struct aoi_thread *t = &p->th[i];
-        if (t->state != AOI_T_SLEEP || !t->restart || !t->wl || t->hot >= 4 || n + t->nw > 1024) continue;
+        if (t->state != AOI_T_SLEEP || !t->restart || !t->wl) continue;
+        if (t->wl >= WAIT_TTY) { input = t; continue; }
+        if (t->hot >= 4 || n + t->nw > 1024) continue;
         for (k = 0; k < t->nw; k++) {
             pf[n].fd = t->w[k].host; pf[n].events = t->w[k].ev; pf[n].revents = 0;
             who[n++] = (unsigned char)i;
+        }
+    }
+    if (!n && input && d > 0) {
+        struct aoi_proc_fd *f = fd_get(p, (uint64_t)(input->wl - WAIT_TTY));
+        int master = 0;
+        SCOPED_TTY t = f && f->kind == AOI_FD_TTY ? aoi_tty_of_host(f->host, &master) : NULL;
+        if (t && !master) {
+            if (aoi_tty_wait_input(t, d)) input->deadline = 1;
+            return;
         }
     }
     if (n && poll(pf, (nfds_t)n, (int)(d / 1000000)) > 0) {
@@ -2439,8 +2464,8 @@ static uint32_t fd_ready(struct aoi_proc *p, int fd, uint32_t want)
     }
     case AOI_FD_TTY: case AOI_FD_PTM: {
         int m = 0;
-        struct aoi_tty *t = aoi_tty_of_host(f->host, &m);
-        if (!t) t = aoi_console;
+        SCOPED_TTY t = aoi_tty_of_host(f->host, &m);
+        if (!t) t = aoi_tty_retain(aoi_console);
         if (t && (m ? aoi_tty_master_readable(t) : aoi_tty_readable(t))) r |= EP_IN;
         if (t && m && aoi_tty_hungup(t)) r |= EP_IN | EP_HUP;
         if (t && !m && aoi_tty_master_gone(t)) r |= EP_IN | EP_OUT | EP_HUP;
@@ -2881,8 +2906,8 @@ static int is_tty_path(const char *g)
 static struct aoi_tty *tty_of_path(struct aoi_proc *p, const char *g)
 {
     if (!strncmp(g, "/dev/pts/", 9)) return aoi_tty_get_index(atoi(g + 9));
-    if (!strcmp(g, "/dev/tty")) return p->ctty > 0 ? aoi_tty_get_index(p->ctty - 1) : p->ctty ? NULL : aoi_console;
-    return aoi_console;
+    if (!strcmp(g, "/dev/tty")) return p->ctty > 0 ? aoi_tty_get_index(p->ctty - 1) : p->ctty ? NULL : aoi_tty_retain(aoi_console);
+    return aoi_tty_retain(aoi_console);
 }
 
 /* A terminal looks like /dev/pts/N (major 136), the multiplexer like /dev/ptmx (5, 2). */
@@ -2906,6 +2931,7 @@ static int tty_stat_fd(struct aoi_proc_fd *f, uint8_t *sbuf)
     if (!f || (f->kind != AOI_FD_TTY && f->kind != AOI_FD_PTM)) return 0;
     t = aoi_tty_of_host(f->host, &m);
     tty_stat(sbuf, t ? aoi_tty_index(t) : 0, f->kind == AOI_FD_PTM);
+    aoi_tty_release(t);
     return 1;
 }
 
@@ -2941,14 +2967,14 @@ static void statx_from_stat(const uint8_t *s, uint8_t *x)
 static struct aoi_tty *fd_tty(struct aoi_proc_fd *f, int *master)
 {
     struct aoi_tty *t = aoi_tty_of_host(f->host, master);
-    return t ? t : (master && (*master = 0), aoi_console);
+    return t ? t : (master && (*master = 0), aoi_tty_retain(aoi_console));
 }
 
 static uint64_t tty_read(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t buf, uint64_t n)
 {
     static _Thread_local char b[16384];
     int m = 0;
-    struct aoi_tty *t = fd_tty(f, &m);
+    SCOPED_TTY t = fd_tty(f, &m);
     long k;
     if (!t || !n) return 0;
     k = m ? aoi_tty_master_read(t, b, n < sizeof b ? n : sizeof b) : aoi_tty_read(t, b, n < sizeof b ? n : sizeof b);
@@ -2963,7 +2989,12 @@ static uint64_t tty_read(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t buf
 #ifdef AOI_ONE_THREAD
     if (k < 0) return f->nonblock ? err(L_EAGAIN) : block_and_retry(p, 100000000);   /* aoi_wake_seq wakes it */
 #else
-    if (k < 0) return f->nonblock ? err(L_EAGAIN) : block_and_retry(p, 5000000);
+    if (k < 0) {
+        if (f->nonblock) return err(L_EAGAIN);
+        block_and_retry(p, 5000000);
+        if (!m && p->linux_mode && !det()) p->th[p->cur].wl = WAIT_TTY + (int)(f - p->fd);
+        return 0;
+    }
 #endif
     return put(p, buf, b, (uint64_t)k) ? (uint64_t)k : err(L_EFAULT);
 }
@@ -2973,7 +3004,7 @@ static uint64_t tty_write(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t bu
     static _Thread_local char b[16384];
     uint64_t done = 0;
     int m = 0;
-    struct aoi_tty *t = fd_tty(f, &m);
+    SCOPED_TTY t = fd_tty(f, &m);
     if (t && !m && n && aoi_tty_master_gone(t)) return err(L_EIO);
     while (done < n) {
         uint64_t k = n - done < sizeof b ? n - done : sizeof b, w;
@@ -2999,7 +3030,7 @@ static uint64_t tty_ioctl(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t re
     uint16_t ws[4];
     int32_t v;
     int m = 0;
-    struct aoi_tty *t = fd_tty(f, &m);
+    SCOPED_TTY t = fd_tty(f, &m);
     if (!t) return err(L_ENOTTY);
     req &= 0xffffffffu;                                            /* (an int in musl: sign-extended) */
     switch (req) {
@@ -3061,9 +3092,8 @@ static uint64_t tty_ioctl(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t re
 /* open() of a terminal path: the guest fd, or an error. */
 static uint64_t tty_open(struct aoi_proc *p, const char *g, uint64_t flags)
 {
-    struct aoi_tty *t;
     int master = !strcmp(g, "/dev/ptmx"), h, n;
-    t = master ? aoi_tty_new_pty() : tty_of_path(p, g);
+    SCOPED_TTY t = master ? aoi_tty_new_pty() : tty_of_path(p, g);
     if (!t) return err(master ? L_ENOSPC : 6);                     /* ENXIO */
     if ((h = aoi_tty_host_fd(t, master)) < 0) return herr();
     if ((n = fd_new(p, h, master ? "/dev/ptmx" : "/dev/pts/0", 0)) < 0) { close(h); return err(L_EMFILE); }
@@ -3101,7 +3131,9 @@ void aoi_proc_attach_tty_to(struct aoi_proc *p, struct aoi_tty *tt)
      * control on it; it stayed on /dev/null, and Ctrl-C did not reach what ran in that tab) */
     for (; tt && i < AOI_PROC_FDS; i++) {
         int m, h;
-        if (!p->fd[i].used || p->fd[i].kind != AOI_FD_TTY || aoi_tty_of_host(p->fd[i].host, &m)) continue;
+        if (!p->fd[i].used || p->fd[i].kind != AOI_FD_TTY) continue;
+        SCOPED_TTY current = aoi_tty_of_host(p->fd[i].host, &m);
+        if (current) continue;
         if ((h = aoi_tty_host_fd(tt, 0)) < 0) continue;
         if (p->fd[i].host > 2) close(p->fd[i].host);
         p->fd[i].host = h;
@@ -6066,7 +6098,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
                 if (!fstat(f->host, &hs)) rl_release(PID(p), &hs);
             }
             {   int m;
-                struct aoi_tty *tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
+                SCOPED_TTY tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
                 if (fd > 2 || f->host > 2 || p->own_stdio || p->vf) { if (f->dir) closedir(f->dir); close(f->host); }
                 if (tt) aoi_tty_master_closed(tt);
             }
@@ -6084,7 +6116,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
         if (lx_nrl && f->kind == AOI_FD_FILE && !(p->vf && p->cur == p->vf->thread)) { struct stat hs; if (!fstat(f->host, &hs)) rl_release(PID(p), &hs); }
         {   int m;
-            struct aoi_tty *tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
+            SCOPED_TTY tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
             if (a0 > 2 || f->host > 2 || p->own_stdio || p->vf) {   /* (0-2 of the host are the embedder's) */
                 if (f->dir) closedir(f->dir);
                 close(f->host);
@@ -6139,7 +6171,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (mfd != -2) meta_stat(p, mfd, h, (a2 & 0x100) != 0, &st, sbuf);
         dev_fix(sbuf, g);
         if (tty == 1) tty_stat_fd(f, sbuf);
-        else if (tty == 2) { struct aoi_tty *tt = tty_of_path(p, g); tty_stat(sbuf, tt ? aoi_tty_index(tt) : 0, !strcmp(g, "/dev/ptmx")); }
+        else if (tty == 2) { SCOPED_TTY tt = tty_of_path(p, g); tty_stat(sbuf, tt ? aoi_tty_index(tt) : 0, !strcmp(g, "/dev/ptmx")); }
         statx_from_stat(sbuf, sx);
         if (!strcmp(g, "/") || !strcmp(g, "/proc") || !strcmp(g, "/dev") || !strcmp(g, "/dev/pts")) {
             uint64_t at = 0x2000; memcpy(sx + 8, &at, 8);              /* STATX_ATTR_MOUNT_ROOT */
@@ -6168,7 +6200,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (mfd != -2) meta_stat(p, mfd, h, (a3 & 0x100) != 0, &st, sbuf);
         dev_fix(sbuf, g);
         if (tty == 1) tty_stat_fd(f, sbuf);
-        else if (tty == 2) { struct aoi_tty *tt = tty_of_path(p, g); tty_stat(sbuf, tt ? aoi_tty_index(tt) : 0, !strcmp(g, "/dev/ptmx")); }
+        else if (tty == 2) { SCOPED_TTY tt = tty_of_path(p, g); tty_stat(sbuf, tt ? aoi_tty_index(tt) : 0, !strcmp(g, "/dev/ptmx")); }
         r = put(p, a2, sbuf, 128) ? 0 : err(L_EFAULT);
         break;
     }
@@ -6722,7 +6754,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     case NR_fchmodat:
         if ((rc = at_path(p, sx32(a0), a1, 1, g))) { r = err(rc); break; }
-        if (p->linux_mode && is_tty_path(g)) { r = tty_of_path(p, g) ? 0 : err(L_ENOENT); break; }   /* a terminal */
+        if (p->linux_mode && is_tty_path(g)) { SCOPED_TTY tt = tty_of_path(p, g); r = tt ? 0 : err(L_ENOENT); break; }   /* a terminal */
         to_host(p, g, h);
         if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = lx_chmod(p, -1, h, (mode_t)a2 & 07777) ? herr() : 0;
@@ -6745,7 +6777,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             }
             if ((rc = at_path(p, sx32(a0), a1, !nofollow, g))) { r = err(rc); break; }
             if (p->linux_mode && is_tty_path(g)) {                 /* a terminal: sudo chowns its pty, as login does */
-                r = tty_of_path(p, g) ? 0 : err(L_ENOENT);
+                SCOPED_TTY tt = tty_of_path(p, g); r = tt ? 0 : err(L_ENOENT);
                 break;
             }
             to_host(p, g, h);

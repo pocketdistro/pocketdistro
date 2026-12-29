@@ -525,7 +525,7 @@ import UserNotifications
 final class AgentPipe: @unchecked Sendable {
     static let ready = "POCKET-READY"
     private let lock = NSLock()
-    private var handle: OpaquePointer?
+    private var handle: NativeSession?
     private var over = false
     private var buffer = Data()
     private var started = false
@@ -537,7 +537,7 @@ final class AgentPipe: @unchecked Sendable {
     func open(_ command: String, root: String?, ready: @escaping @MainActor () -> Void,
               messages: @escaping @MainActor ([[String: Any]]) -> Void, ended: @escaping @MainActor () -> Void) -> Bool {
         onReady = ready; onMessages = messages; onEnd = ended
-        let ctx = Unmanaged.passRetained(self).toOpaque()          // (kept: the engine may still print while it closes)
+        let ctx = Unmanaged.passRetained(self).toOpaque()
         let h = lx_session_run(root, command, { ctx, s, n in
             guard let ctx, let s else { return }
             Unmanaged<AgentPipe>.fromOpaque(ctx).takeUnretainedValue().took(Data(bytes: s, count: n))
@@ -545,14 +545,16 @@ final class AgentPipe: @unchecked Sendable {
             guard let ctx else { return }
             Unmanaged<AgentPipe>.fromOpaque(ctx).takeUnretainedValue().ended()
         }, ctx)
-        lock.lock(); handle = h; lock.unlock()
-        return h != nil
+        guard let session = NativeSession(h, context: ctx) else { return false }
+        lock.withLock { if !over { handle = session } }
+        return true
     }
 
     private func took(_ d: Data) {
         var found: [[String: Any]] = []
         var first = false
         lock.lock()
+        guard !over else { lock.unlock(); return }
         buffer.append(d)
         while let n = buffer.firstIndex(of: 10) {
             let line = buffer[buffer.startIndex..<n]
@@ -567,7 +569,11 @@ final class AgentPipe: @unchecked Sendable {
     }
 
     private func ended() {
-        lock.lock(); over = true; lock.unlock()
+        lock.lock()
+        guard !over else { lock.unlock(); return }
+        over = true
+        handle = nil
+        lock.unlock()
         DispatchQueue.main.async { MainActor.assumeIsolated { self.onEnd?() } }
     }
 
@@ -578,25 +584,26 @@ final class AgentPipe: @unchecked Sendable {
         out.async { [self] in
             var at = 0
             while at < d.count {
-                lock.lock()
-                let h = over ? nil : handle
-                let room = h.map { 32_768 - Int(lx_session_pending($0)) } ?? 0
-                if let h, room > 0 {
+                guard let h = lock.withLock({ over ? nil : handle }) else { return }
+                let room = 32_768 - Int(h.use(lx_session_pending))
+                if room > 0 {
                     let n = min(room, d.count - at)
-                    d.withUnsafeBytes { b in lx_session_input(h, b.baseAddress!.advanced(by: at).assumingMemoryBound(to: CChar.self), n) }
+                    d.withUnsafeBytes { b in
+                        h.use { lx_session_input($0, b.baseAddress!.advanced(by: at).assumingMemoryBound(to: CChar.self), n) }
+                    }
                     at += n
                 }
-                lock.unlock()
-                if h == nil { return }
                 if room <= 0 { usleep(5_000) }
             }
         }
     }
 
     func close() {
-        lock.lock(); defer { lock.unlock() }
-        guard !over, let h = handle else { return }
+        lock.lock()
+        let h = handle
+        handle = nil
         over = true
-        lx_session_close(h)
+        lock.unlock()
+        h?.close()
     }
 }

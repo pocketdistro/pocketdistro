@@ -73,51 +73,64 @@ struct RunCommandIntent: AppIntent {
 }
 
 /// One command on a terminal of its own; its output collected until it ends or time runs out.
-final class Headless {
-    fileprivate let lock = NSLock()
-    fileprivate var data = Data()
-    fileprivate var cont: CheckedContinuation<String, Error>?
-    private var handle: OpaquePointer?
+final class Headless: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+    private var cont: CheckedContinuation<String, Error>?
+    private var handle: NativeSession?
 
     static func run(_ command: String, root: String?, seconds: Int, input: String? = nil) async throws -> String {
         var command = command
+        var inputFile: URL?
+        defer { if let inputFile { try? FileManager.default.removeItem(at: inputFile) } }
         if let input {                                             // (standard input from a file in the guest's /tmp)
             let name = "lxterm-input-\(UUID().uuidString)"
-            let host = (root ?? Store.rootDir.path) + "/tmp/" + name
-            try? FileManager.default.createDirectory(atPath: (root ?? Store.rootDir.path) + "/tmp", withIntermediateDirectories: true)
-            try Data(input.utf8).write(to: URL(fileURLWithPath: host))
+            let base = await MainActor.run { root ?? Store.rootDir.path }
+            let folder = URL(fileURLWithPath: base).appendingPathComponent("tmp", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(name)
+            try Data(input.utf8).write(to: url)
+            inputFile = url
             command = "( \(command)\n) < /tmp/\(name); s=$?; rm -f /tmp/\(name); exit $s"
         }
         let h = Headless()
         return try await withCheckedThrowingContinuation { c in
             h.cont = c
             let ctx = Unmanaged.passRetained(h).toOpaque()
-            h.handle = lx_session_run(root, command, { ctx, s, n in
+            let raw = lx_session_run(root, command, { ctx, s, n in
                 guard let ctx, let s else { return }
                 let me = Unmanaged<Headless>.fromOpaque(ctx).takeUnretainedValue()
                 me.lock.lock(); if me.cont != nil { me.data.append(UnsafeRawPointer(s).assumingMemoryBound(to: UInt8.self), count: n) }; me.lock.unlock()
             }, { ctx in
                 guard let ctx else { return }
-                Unmanaged<Headless>.fromOpaque(ctx).takeUnretainedValue().finish()   // (kept, empty: what it left running may still print)
+                Unmanaged<Headless>.fromOpaque(ctx).takeUnretainedValue().finish()
             }, ctx)
-            if h.handle == nil { Unmanaged<Headless>.fromOpaque(ctx).release(); c.resume(throwing: IntentFailure.failed); return }
+            guard let handle = NativeSession(raw, context: ctx) else {
+                h.cont = nil
+                c.resume(throwing: IntentFailure.failed)
+                return
+            }
+            // A short command can exit before lx_session_run has returned.
+            h.lock.withLock { if h.cont != nil { h.handle = handle } }
             DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) { [weak h] in
-                guard let h, let handle = h.handle else { return }
-                lx_session_close(handle)                           // (a closed session does not call exited)
-                h.lock.lock(); h.data.append(contentsOf: Array(("\n" + String(localized: "[time limit reached]")).utf8)); h.lock.unlock()
-                h.finish()
+                h?.finish(timedOut: true)
             }
         }
     }
 
-    fileprivate func finish() {
+    private func finish(timedOut: Bool = false) {
         lock.lock()
-        let text = String(decoding: data, as: UTF8.self)
-        let c = cont
+        guard let c = cont else { lock.unlock(); return }
+        let session = handle
+        handle = nil
         cont = nil
+        let bytes = data
         data = Data()
         lock.unlock()
-        c?.resume(returning: Headless.plain(text))
+        if timedOut { session?.close() }
+        var text = String(decoding: bytes, as: UTF8.self)
+        if timedOut { text += "\n" + String(localized: "[time limit reached]") }
+        c.resume(returning: Headless.plain(text))
     }
 
     /// Without terminal colours and cursor moves.

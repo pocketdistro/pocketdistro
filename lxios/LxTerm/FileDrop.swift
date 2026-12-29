@@ -126,7 +126,7 @@ extension Session {
         let shared = ("/root/Files", SharedFiles.shared.root)
         guard !accelerated, let handle else { return shared }      // (⚡: its own system; /root/Files is what it shares)
         var b = [CChar](repeating: 0, count: 1024)
-        guard lx_session_cwd(handle, &b, b.count) == 0 else { return shared }
+        guard handle.use({ lx_session_cwd($0, &b, b.count) }) == 0 else { return shared }
         var path = String(cString: b)
         if ["/proc", "/dev", "/sys"].contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { path = "/root" }
         let host = LinuxPath.host(distro, path)
@@ -149,7 +149,7 @@ extension Session {
             guard let self else { return }
             let at = path == "/" ? "/" : path + "/"
             var name = [CChar](repeating: 0, count: 64)
-            if let h = self.handle { lx_session_title(h, &name, name.count) }
+            if let h = self.handle { h.use { lx_session_title($0, &name, name.count) } }
             let program = String(cString: name), t = self.view.getTerminal()
             let types = t.bracketedPasteMode && !self.atPrompt(program) && !["ssh", "mosh-client", "tmux"].contains(program)
             if !r.files.isEmpty {

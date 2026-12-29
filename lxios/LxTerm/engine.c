@@ -25,10 +25,11 @@ struct lx_session {
     struct aoi_proc *p;
     struct aoi_tty *tty;
     char snap[1024];
-    void (*out)(void *ctx, const char *s, size_t n);
+    void (*cleanup)(void *ctx);
     void (*exited)(void *ctx);
     void *ctx;
-    volatile int closing, running;
+    unsigned refs;
+    int closing;
     pthread_mutex_t mu;                                            /* p: its thread frees it when the shell ends, */
 };                                                                 /* while the app may be asking about it */
 
@@ -238,11 +239,53 @@ static const char *const shell_env[] = {
     "PROMPT_COMMAND=history -a",                                   /* the history survives the app being closed */
     "DEBCONF_NOWARNINGS=yes", NULL };
 
+static lx_session *session_new(void (*exited)(void *), void *ctx)
+{
+    lx_session *s = calloc(1, sizeof *s);
+    if (!s) return NULL;
+    s->p = calloc(1, sizeof *s->p);
+    if (!s->p || pthread_mutex_init(&s->mu, NULL)) { free(s->p); free(s); return NULL; }
+    s->exited = exited;
+    s->ctx = ctx;
+    s->refs = 1;
+    return s;
+}
+
+void lx_session_set_cleanup(lx_session *s, void (*cleanup)(void *))
+{
+    s->cleanup = cleanup;                                          /* caller still owns a reference */
+}
+
+void lx_session_release(lx_session *s)
+{
+    if (!s || __atomic_sub_fetch(&s->refs, 1, __ATOMIC_ACQ_REL)) return;
+    aoi_tty_release(s->tty);
+    if (s->cleanup) s->cleanup(s->ctx);
+    pthread_mutex_destroy(&s->mu);
+    free(s);
+}
+
+static void session_free_proc(struct aoi_proc *p)
+{
+    for (int i = 0; i < 3; i++)                                    /* (aoi_proc_free keeps fds 0-2: its terminal) */
+        if (p->fd[i].used && p->fd[i].host > 2) { close(p->fd[i].host); p->fd[i].used = 0; }
+    aoi_proc_free(p);
+    free(p);
+}
+
+static lx_session *session_failed(lx_session *s)
+{
+    session_free_proc(s->p);
+    aoi_tty_retire(s->tty);
+    lx_session_release(s);
+    return NULL;
+}
+
 static void *sess_main(void *arg)
 {
     lx_session *s = arg;
     struct aoi_proc *p;
-    int i;
+    int notify;
     for (;;) {
         enum aoi_stop st = aoi_proc_run(s->p, 0);
         if (st == AOI_RUN && !s->p->stop_request) continue;
@@ -251,24 +294,34 @@ static void *sess_main(void *arg)
     pthread_mutex_lock(&s->mu);
     p = s->p;
     s->p = NULL;
-    s->running = 0;
+    notify = !s->closing;
     pthread_mutex_unlock(&s->mu);
-    if (!s->closing && s->exited) s->exited(s->ctx);
-    for (i = 0; i < 3; i++)                                        /* (aoi_proc_free keeps fds 0-2: its terminal) */
-        if (p->fd[i].used && p->fd[i].host > 2) { close(p->fd[i].host); p->fd[i].used = 0; }
-    aoi_proc_free(p);                                              /* (its memory goes back now) */
-    free(p);
+    if (notify && s->exited) s->exited(s->ctx);
+    session_free_proc(p);
     aoi_tty_retire(s->tty);
+    lx_session_release(s);                                         /* worker */
     return NULL;
+}
+
+static lx_session *session_launch(lx_session *s)
+{
+    pthread_t th;
+    pthread_attr_t at;
+    if (pthread_attr_init(&at)) return session_failed(s);
+    s->refs = 2;                                                  /* caller and detached worker */
+    int failed = pthread_attr_setstacksize(&at, 8u << 20) ||
+                 pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED) ||
+                 pthread_create(&th, &at, sess_main, s);
+    pthread_attr_destroy(&at);
+    if (failed) { s->refs = 1; return session_failed(s); }
+    return s;
 }
 
 lx_session *lx_session_start(const char *root, const char *snap, int cols, int rows,
                              void (*out)(void *ctx, const char *s, size_t n),
                              void (*exited)(void *ctx), void *ctx, int service, int *resumed)
 {
-    lx_session *s = calloc(1, sizeof *s);
-    pthread_t th;
-    pthread_attr_t at;
+    lx_session *s;
     const char *argv[] = { "/bin/bash", "-l", NULL };
     char display[24];
     const char *env[sizeof shell_env / sizeof *shell_env + 1];
@@ -289,11 +342,9 @@ lx_session *lx_session_start(const char *root, const char *snap, int cols, int r
         argv[0] = "/bin/sh";
         for (k = 0; env[k]; k++) if (!strncmp(env[k], "SHELL=", 6)) env[k] = "SHELL=/bin/sh";
     }
-    if (!s || !(s->p = calloc(1, sizeof *s->p))) { free(s); return NULL; }
-    s->out = out; s->exited = exited; s->ctx = ctx;
-    pthread_mutex_init(&s->mu, NULL);
+    if (!(s = session_new(exited, ctx))) return NULL;
     snprintf(s->snap, sizeof s->snap, "%s", snap ? snap : "");
-    if (!(s->tty = aoi_tty_new(out, ctx, cols, rows))) { free(s->p); free(s); return NULL; }
+    if (!(s->tty = aoi_tty_retain(aoi_tty_new(out, ctx, cols, rows)))) return session_failed(s);
     *resumed = 0;
     if (snap && *snap && aoi_snap_this_build(snap) && !aoi_snap_load(s->p, snap, root, NULL)) {
         aoi_proc_attach_tty_to(s->p, s->tty);                     /* its terminal is this session's now */
@@ -312,26 +363,18 @@ lx_session *lx_session_start(const char *root, const char *snap, int cols, int r
         *resumed = 1;
     } else {
         memset(s->p, 0, sizeof *s->p);
-        if (aoi_proc_exec(s->p, root, argv[0], 2, argv, env)) { aoi_tty_retire(s->tty); free(s->p); free(s); return NULL; }
+        if (aoi_proc_exec(s->p, root, argv[0], 2, argv, env)) return session_failed(s);
         aoi_proc_linux(s->p, "/root");
         aoi_proc_attach_tty_to(s->p, s->tty);
     }
     if (g_trace) { s->p->trace = g_trace; s->p->log = g_trace; s->p->trace_shared = 1; }
-    s->running = 1;
-    pthread_attr_init(&at);
-    pthread_attr_setstacksize(&at, 8u << 20);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&th, &at, sess_main, s)) { pthread_attr_destroy(&at); return NULL; }
-    pthread_attr_destroy(&at);
-    return s;
+    return session_launch(s);
 }
 
 lx_session *lx_session_run(const char *root, const char *command,
                            void (*out)(void *ctx, const char *s, size_t n), void (*exited)(void *ctx), void *ctx)
 {
-    lx_session *s = calloc(1, sizeof *s);
-    pthread_t th;
-    pthread_attr_t at;
+    lx_session *s;
     const char *argv[] = { "/bin/bash", "-lc", command, NULL };
     const char *env[sizeof shell_env / sizeof *shell_env + 1];
     char bash[1100];
@@ -346,10 +389,8 @@ lx_session *lx_session_run(const char *root, const char *command,
         argv[0] = "/bin/sh";
         for (k = 0; env[k]; k++) if (!strncmp(env[k], "SHELL=", 6)) env[k] = "SHELL=/bin/sh";
     }
-    if (!s || !(s->p = calloc(1, sizeof *s->p))) { free(s); return NULL; }
-    s->out = out; s->exited = exited; s->ctx = ctx;
-    pthread_mutex_init(&s->mu, NULL);
-    if (!(s->tty = aoi_tty_new(out, ctx, 120, 40))) { free(s->p); free(s); return NULL; }
+    if (!(s = session_new(exited, ctx))) return NULL;
+    if (!(s->tty = aoi_tty_retain(aoi_tty_new(out, ctx, 120, 40)))) return session_failed(s);
     {   /* plain text out: no \r added before \n (OPOST off) */
         uint8_t tio[44];
         uint32_t of;
@@ -357,16 +398,10 @@ lx_session *lx_session_run(const char *root, const char *command,
         memcpy(&of, tio + 4, 4); of &= ~(uint32_t)1; memcpy(tio + 4, &of, 4);
         aoi_tty_set(s->tty, tio, 36, 0);
     }
-    if (aoi_proc_exec(s->p, root, argv[0], 3, argv, env)) { aoi_tty_retire(s->tty); free(s->p); free(s); return NULL; }
+    if (aoi_proc_exec(s->p, root, argv[0], 3, argv, env)) return session_failed(s);
     aoi_proc_linux(s->p, "/root");
     aoi_proc_attach_tty_to(s->p, s->tty);
-    s->running = 1;
-    pthread_attr_init(&at);
-    pthread_attr_setstacksize(&at, 8u << 20);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&th, &at, sess_main, s)) { pthread_attr_destroy(&at); return NULL; }
-    pthread_attr_destroy(&at);
-    return s;
+    return session_launch(s);
 }
 
 void lx_session_input(lx_session *s, const char *b, size_t n) { if (s && s->tty) { aoi_tty_input(s->tty, b, n); aoi_wake_seq++; } }   /* (a reader waiting on it looks again now, first) */
@@ -424,12 +459,13 @@ void lx_session_whole(lx_session *s)
 
 void lx_session_close(lx_session *s)
 {
-    int sid = 0;
+    int sid = 0, tag;
     if (!s) return;
-    s->closing = 1;
     pthread_mutex_lock(&s->mu);
+    s->closing = 1;
+    tag = s->tag;
     if (s->p) { s->p->stop_request = 1; sid = s->p->sid; }
     pthread_mutex_unlock(&s->mu);
     if (sid) aoi_proc_kill_session(sid, 9);
-    aoi_proc_kill_tag(s->tag, 9);                                  /* (also when the program ended by itself: its helpers) */
+    aoi_proc_kill_tag(tag, 9);                                  /* (also when the program ended by itself: its helpers) */
 }
