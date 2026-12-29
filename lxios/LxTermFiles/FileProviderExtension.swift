@@ -25,20 +25,18 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     static func path(of id: NSFileProviderItemIdentifier) -> String? {
         if id == .rootContainer { return "" }
         if id == .trashContainer || id == .workingSet { return nil }
-        return id.rawValue
+        let path = id.rawValue
+        guard !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { return nil }
+        return path
     }
 
     func url(_ id: NSFileProviderItemIdentifier) -> URL? {
         guard let p = FileProviderExtension.path(of: id) else { return nil }
-        if p.split(separator: "/").contains("..") { return nil }
         return p.isEmpty ? root : root.appendingPathComponent(p)
     }
 
     func item(at rel: String) -> FileItem? {
-        let u = rel.isEmpty ? root : root.appendingPathComponent(rel)
-        var st = stat()
-        guard lstat(u.path, &st) == 0 else { return nil }
-        return FileItem(rel: rel, st: st)
+        try? FileItem.read(root: root, path: rel)
     }
 
     // MARK: NSFileProviderReplicatedExtension
@@ -136,11 +134,11 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     }
 
     func enumerator(for containerItemIdentifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest) throws -> NSFileProviderEnumerator {
-        if containerItemIdentifier == .workingSet { return Enumerator(ext: self, dir: nil) }
+        if containerItemIdentifier == .workingSet { return try Enumerator(root: root, dir: nil) }
         guard let p = FileProviderExtension.path(of: containerItemIdentifier) else {
             throw NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.noSuchItem.rawValue)
         }
-        return Enumerator(ext: self, dir: p)
+        return try Enumerator(root: root, dir: p)
     }
 }
 
@@ -150,6 +148,17 @@ final class FileItem: NSObject, NSFileProviderItem {
     let st: stat
 
     init(rel: String, st: stat) { self.rel = rel; self.st = st }
+
+    static func read(root: URL, path: String) throws -> FileItem? {
+        let file = path.isEmpty ? root : root.appendingPathComponent(path)
+        var st = stat()
+        guard lstat(file.path, &st) == 0 else {
+            let code = errno
+            if code == ENOENT { return nil }   // removed since the scan, reported on the next diff
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        return FileItem(rel: path, st: st)
+    }
 
     var isDir: Bool { st.st_mode & S_IFMT == S_IFDIR }
     var itemIdentifier: NSFileProviderItemIdentifier { rel.isEmpty ? .rootContainer : NSFileProviderItemIdentifier(rel) }
@@ -171,80 +180,80 @@ final class FileItem: NSObject, NSFileProviderItem {
               : [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsDeleting]
     }
     var itemVersion: NSFileProviderItemVersion {
-        let d = Data("\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec).\(st.st_size)".utf8)
-        return NSFileProviderItemVersion(contentVersion: d, metadataVersion: d)
+        // A rename changes ctime. It must not create a spurious Linux
+        // conflict copy when Files also writes new contents in the same call.
+        let content = Data("\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec).\(st.st_size).\(st.st_ino)".utf8)
+        return NSFileProviderItemVersion(contentVersion: content, metadataVersion: Data(ListingIndex.version(st).utf8))
     }
 }
 
-/// A folder's items, or (working set) every item, and what changed since the last listing.
+/// Pages and sync anchors refer to a committed generation in the index.
+/// Only the page being handed to the observer needs live FileItem objects.
 final class Enumerator: NSObject, NSFileProviderEnumerator {
-    let ext: FileProviderExtension
-    let dir: String?                 // nil: the working set (everything)
+    private let root: URL
+    private let index: ListingIndex
+    private let queue = DispatchQueue(label: "files.enumerator", qos: .utility)
+    private var initial: ListingIndex.Cursor?
 
-    init(ext: FileProviderExtension, dir: String?) { self.ext = ext; self.dir = dir }
+    init(root: URL, dir: String?, storage: URL? = nil) throws {
+        self.root = root
+        let storage = storage ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("listings-v2", isDirectory: true)
+        index = try ListingIndex(root: root, dir: dir, storage: storage)
+    }
 
     func invalidate() {}
 
-    /// Every item below `dir` (one level), or all of them for the working set.
-    private static let most = 20_000
-    /// Whether the last listing left folders out: what is missing in it is not gone then.
-    private var cut = false
-    func listing() -> [FileItem] {
-        var out: [FileItem] = []
-        cut = false
-        func walk(_ rel: String, deep: Bool) {
-            let u = rel.isEmpty ? ext.root : ext.root.appendingPathComponent(rel)
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: u.path) else { return }
-            for n in names {
-                let r = rel.isEmpty ? n : rel + "/" + n
-                if let it = ext.item(at: r) {
-                    out.append(it)
-                    if deep && it.isDir { if out.count < Enumerator.most { walk(r, deep: true) } else { cut = true } }
-                }
-            }
-        }
-        walk(dir ?? "", deep: dir == nil)
-        return out
+    private func items(_ paths: [String]) throws -> [FileItem] {
+        try paths.compactMap { try FileItem.read(root: root, path: $0) }
     }
 
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
-        let items = listing()
-        observer.didEnumerate(items)
-        try? JSONEncoder().encode(snapshot(items)).write(to: stateFile)
-        observer.finishEnumerating(upTo: nil)
-    }
-
-    // the last listing given, per enumerator, in the extension's own storage
-    private var stateFile: URL {
-        let key = (dir ?? "#workingset").addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "x"
-        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("listings")
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d.appendingPathComponent(key + ".json")
-    }
-
-    private func snapshot(_ items: [FileItem]) -> [String: String] {
-        var m: [String: String] = [:]
-        for it in items { m[it.rel] = String(decoding: it.itemVersion.contentVersion, as: UTF8.self) }
-        return m
+        queue.async { [self] in
+            do {
+                let byDate = page.rawValue == NSFileProviderPage.initialPageSortedByDate as Data
+                var cursor: ListingIndex.Cursor
+                if byDate || page.rawValue == NSFileProviderPage.initialPageSortedByName as Data || page.rawValue.isEmpty {
+                    cursor = try initial ?? index.current()
+                    initial = nil
+                    cursor.byDate = byDate
+                } else if let next = try? JSONDecoder().decode(ListingIndex.Cursor.self, from: page.rawValue) {
+                    cursor = next
+                } else { throw NSFileProviderError(.pageExpired) }
+                let limit = max(1, min(500, observer.suggestedPageSize ?? 200))
+                let batch = try index.items(cursor, limit: limit)
+                let next = batch.more ? NSFileProviderPage(try batch.next.data()) : nil
+                observer.didEnumerate(try items(batch.updated))
+                observer.finishEnumerating(upTo: next)
+            } catch { observer.finishEnumeratingWithError(error) }
+        }
     }
 
     func enumerateChanges(for observer: NSFileProviderChangeObserver, from anchor: NSFileProviderSyncAnchor) {
-        let items = listing()
-        let now = snapshot(items)
-        let before = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: stateFile))) ?? [:]
-        let changed = items.filter { before[$0.rel] != now[$0.rel] }
-        let gone = before.keys.filter { now[$0] == nil && (!cut || ext.item(at: $0) == nil) }.map { NSFileProviderItemIdentifier($0) }
-        if !changed.isEmpty { observer.didUpdate(changed) }
-        if !gone.isEmpty { observer.didDeleteItems(withIdentifiers: gone) }
-        if now != before { try? JSONEncoder().encode(now).write(to: stateFile) }
-        observer.finishEnumeratingChanges(upTo: Enumerator.anchor(), moreComing: false)
+        queue.async { [self] in
+            initial = nil
+            do {
+                guard let cursor = try? JSONDecoder().decode(ListingIndex.Cursor.self, from: anchor.rawValue) else {
+                    throw NSFileProviderError(.syncAnchorExpired)
+                }
+                let limit = max(1, min(500, observer.suggestedBatchSize ?? 200))
+                let batch = try index.changes(from: cursor, limit: limit)
+                let next = NSFileProviderSyncAnchor(try batch.next.data())
+                let updated = try items(batch.updated)
+                if !updated.isEmpty { observer.didUpdate(updated) }
+                if !batch.deleted.isEmpty { observer.didDeleteItems(withIdentifiers: batch.deleted.map { NSFileProviderItemIdentifier($0) }) }
+                observer.finishEnumeratingChanges(upTo: next, moreComing: batch.more)
+            } catch { observer.finishEnumeratingWithError(error) }
+        }
     }
 
     func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-        completionHandler(Enumerator.anchor())
-    }
-
-    static func anchor() -> NSFileProviderSyncAnchor {
-        NSFileProviderSyncAnchor(Data(String(Date().timeIntervalSince1970).utf8))
+        queue.async { [self] in
+            do {
+                let cursor = try index.current()
+                initial = cursor
+                completionHandler(NSFileProviderSyncAnchor(try cursor.data()))
+            } catch { completionHandler(nil) }
+        }
     }
 }
