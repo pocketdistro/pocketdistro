@@ -212,7 +212,7 @@ extension Launcher {
     var byUser: Bool { id.hasPrefix("x-u-") }
     /// The display of a tab's programs.
     var ofTab: Bool { id.hasPrefix("x-tab-") }
-    var url: URL? { port.flatMap { URL(string: Ports.url($0).absoluteString + path) } }
+    @MainActor var url: URL? { port.flatMap { URL(string: Ports.url($0).absoluteString + path) } }
 
     /// Every program with a window of its own: the app's list, the person's, and those of tabs.
     @MainActor static var windows: [Launcher] { linuxApps + LinuxPrograms.shared.installed + LinuxPrograms.shared.tabs.values }
