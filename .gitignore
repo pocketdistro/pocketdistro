@@ -6,3 +6,4 @@ LxTerm.xcodeproj/
 licenses/
 lxios/web/lxweb.js
 lxios/web/lxweb.wasm
+__pycache__/
