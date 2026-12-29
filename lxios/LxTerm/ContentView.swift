@@ -133,7 +133,7 @@ struct MainView: View {
         }
         .background { KeyCommands(showSettings: $showSettings, showPorts: $showPorts, split: $split, showSearch: $showSearch, showSnippets: $showSnippets) }
         .background(Color(theme.background).ignoresSafeArea())
-        .preferredColorScheme(Appearance.scheme)
+        .preferredColorScheme(Appearance.scheme(appearance))
         .overlay(alignment: .top) {
             if let p = ports.announced {
                 PortToast(port: p, open: { ports.announced = nil; browser = BrowserPage(url: Ports.url(p.port)) },

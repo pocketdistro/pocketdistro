@@ -267,6 +267,7 @@ import WebKit
             check(await shown(l), "\(l.name) opens"); await Pause.main(3); await look("user-7-open")
             for c in ["light", "dark"] {
                 UserDefaults.standard.set(c, forKey: Appearance.key); Appearance.changed(); await Pause.main(4); await look("user-8-\(c)")
+                check(((UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.rootViewController?.traitCollection.userInterfaceStyle == .light) == (c == "light"), "the app is \(c)")
                 check((try? String(contentsOf: root.appendingPathComponent("var/lib/pocketdistro/appearance"), encoding: .utf8)) == c + "\n", "Linux knows: \(c)")
             }
             await end(l)

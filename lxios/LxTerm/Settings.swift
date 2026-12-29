@@ -54,7 +54,8 @@ enum Appearance {
         default: return true
         }
     }
-    static var scheme: ColorScheme? { choice == "auto" ? nil : dark ? .dark : .light }
+    /// (a view passes the choice it observes: one that never reads it is not drawn again when it changes)
+    static func scheme(_ choice: String) -> ColorScheme? { choice == "auto" ? nil : choice == "light" ? .light : .dark }
 
     /// Up to 1.1.0 it was one of the terminal's themes: Automatic, or Paper for light.
     static func migrate() {

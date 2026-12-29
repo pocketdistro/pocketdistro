@@ -881,7 +881,7 @@ struct DesktopView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true; desk.keyboardShownNow = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false; Pause.after(0.6) { desk.keyboardShownNow = false; desk.keepInside() } }
         .background(Color.shade(0).ignoresSafeArea())
-        .preferredColorScheme(Appearance.scheme)
+        .preferredColorScheme(Appearance.scheme(appearance))
         .onChange(of: store.sessions.map(\.id)) { _, _ in desk.sync(with: store) }
         .onReceive(NotificationCenter.default.publisher(for: .lxFontChanged)) { _ in for s in store.sessions { s.applySettings() } }
         .onChange(of: ports.announced) { _, p in                 // VS Code's own servers: no note
