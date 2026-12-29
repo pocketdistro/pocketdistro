@@ -75,7 +75,9 @@ import SwiftUI
         try? Data("\(Int(a.width * s))x\(Int(max(200, a.height - 120) * s))".utf8).write(to: LinuxAppPage.size(port, root))
         try? FileManager.default.removeItem(at: LinuxAppPage.step(port, root))
         store.startService(l.id, l.command, in: .debian)
-        note = Note(kind: .opening, display: d, program: l.name)
+        let n = Note(kind: .opening, display: d, program: l.name)
+        note = n
+        Pause.after(30) { if self.note == n { self.note = nil } }  // (one that only asked for a display, or takes long: its window still comes)
         look(d, l)
     }
 

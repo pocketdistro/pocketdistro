@@ -83,6 +83,9 @@ enum Appearance {
     /// The choice or the iPhone changed.
     @MainActor static func changed() {
         tellLinux()
+        // (at once, in every window: preferredColorScheme alone left the Desktop as it was at the first change)
+        let style: UIUserInterfaceStyle = choice == "auto" ? .unspecified : dark ? .dark : .light
+        for case let s as UIWindowScene in UIApplication.shared.connectedScenes { for w in s.windows { w.overrideUserInterfaceStyle = style } }
         NotificationCenter.default.post(name: .lxFontChanged, object: nil)
     }
 }

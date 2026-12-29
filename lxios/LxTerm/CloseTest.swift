@@ -273,6 +273,7 @@ import WebKit
         }
         UserDefaults.standard.set("light", forKey: Appearance.key); Appearance.changed()
         for w in desk.windows { desk.minimize(w.id) }; await Pause.main(2); await look("user-9-light-desk")
+        check(store.sessions.allSatisfy { ($0.view.nativeBackgroundColor.cgColor.components?.first ?? 0) > 0.9 }, "terminals are light")
         if let w = desk.windows.first { desk.windows[0].minimized = false; desk.focus(w.id); await Pause.main(2); await look("user-9-light-shell") }
         UserDefaults.standard.set("dark", forKey: Appearance.key); Appearance.changed()
     }

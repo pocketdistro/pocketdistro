@@ -883,6 +883,7 @@ struct DesktopView: View {
         .background(Color.shade(0).ignoresSafeArea())
         .preferredColorScheme(Appearance.scheme)
         .onChange(of: store.sessions.map(\.id)) { _, _ in desk.sync(with: store) }
+        .onReceive(NotificationCenter.default.publisher(for: .lxFontChanged)) { _ in for s in store.sessions { s.applySettings() } }
         .onChange(of: ports.announced) { _, p in                 // VS Code's own servers: no note
             guard let p else { return }
             if p.port == VSCode.port || Int(VSCodeProxy.port) == p.port || desk.webPorts.contains(p.port) || VSCode.shared.starting || VSCode.shared.running && p.program.contains("node") {
