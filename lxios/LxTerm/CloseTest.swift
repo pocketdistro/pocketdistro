@@ -135,9 +135,10 @@ import WebKit
             check(abs(after - before) > 20000, "a click with the trackpad opens the menu")
             await look("2-menu")
             _ = await mouse("click(0)"); await Pause.main(1)
-            if let f = desk.windows.first(where: { $0.id != w.id }) { desk.focus(f.id, keyboard: false) }
+            if let f = desk.windows.last(where: { $0.id != w.id && !$0.minimized }) { desk.focus(f.id, keyboard: false) }
             await Pause.main(4); await look("3-files-front")
-            desk.focus(w.id, keyboard: false); desk.keyboard(w).toggle(); await Pause.main(4); await look("4-keyboard"); return
+            desk.focus(w.id, keyboard: false); desk.keyboard(w).toggle(); await Pause.main(4); await look("4-keyboard")
+            check((await mouse("at()") as? [Double])?.first.map { $0 < 40 } == true, "the pointer stays at the edge"); return
         }
         if what == "user" { await user(store, say, look, check, until, why); return }
         if part == 0 {
