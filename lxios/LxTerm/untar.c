@@ -217,10 +217,14 @@ static int remove_entry(int dir, const char *name)
     return rc ? -1 : unlinkat(dir, name, AT_REMOVEDIR);
 }
 
-static const char *io_error(void)
+/* What went wrong and where (the caller copies it before this thread unpacks again). */
+static const char *io_error(const char *name)
 {
-    if (errno == EEXIST) return "conflicting archive names (a case-sensitive volume may be required)";
-    return errno == ENOSPC || errno == EDQUOT ? "out of space" : "cannot write archive entry";
+    static _Thread_local char text[TAR_PATH + 160];
+    int e = errno;
+    if (e == ENOSPC || e == EDQUOT) return "out of space";
+    snprintf(text, sizeof text, "%s: %s (%s)", e == EEXIST ? "conflicting archive names" : "cannot write archive entry", name, strerror(e));
+    return text;
 }
 
 static int write_all(int fd, const char *p, size_t n)
@@ -364,13 +368,15 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
             }
         } else if (pass != WHITEOUTS && name[0] && (regular || type == '5' || type == '2' || type == '1')) {
             int dir = output_dir(last, root, name, &base, pass == LAYER ? MERGE : CREATE), rc = 0;
-            if (dir < 0) return io_error();
+            if (dir < 0) return io_error(name);
             if (type == '5') {
                 int sub = openat(dir, base, DIR_FLAGS);
                 if (sub < 0 && pass == TAR && errno != ENOENT) sub = linked_dir(root, name);   /* (a link to a folder stays one) */
                 if (sub < 0) {
+                    int e = errno;
                     if (pass == LAYER && errno != ENOENT) rc = remove_entry(dir, base);
                     if (!rc && !mkdirat(dir, base, 0755)) sub = openat(dir, base, DIR_FLAGS);
+                    else if (!rc && errno == EEXIST && e != ENOTDIR && e != ELOOP) errno = e;   /* (it is there: why it could not be opened) */
                 }
                 if (sub < 0) rc = -1;
                 else { rc = fchmod(sub, mode | 0700); close(sub); }
@@ -387,18 +393,18 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
                     else if ((fd = openat(dir, base, O_WRONLY | O_CREAT | O_EXCL, 0600)) < 0) rc = -1;
                 }
             }
-            if (rc) return io_error();
+            if (rc) return io_error(name);
         }
         for (left = size; left;) {
             size_t k = left < sizeof buf ? (size_t)left : sizeof buf;
             if (!readn(g, buf, k)) { if (fd >= 0) close(fd); return "truncated archive"; }
-            if (fd >= 0 && write_all(fd, buf, k)) { close(fd); return io_error(); }
+            if (fd >= 0 && write_all(fd, buf, k)) { close(fd); return io_error(name); }
             left -= k;
         }
         if (fd >= 0) {
             int rc = fchmod(fd, mode | 0600);
             set_mtime(fd, mtime);
-            if (close(fd) || rc) return io_error();
+            if (close(fd) || rc) return io_error(name);
             count++;
         }
         if (pad && !readn(g, buf, (size_t)pad)) return "truncated archive";
