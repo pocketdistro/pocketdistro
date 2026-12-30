@@ -24,7 +24,12 @@ final class ClipboardTests: XCTestCase {
         session.sendKeys(Array("printf 'READY-%s\\n' terminal\r".utf8))
         try await waitUntil { session.tail(8192).contains("READY-terminal") }
         let bar = try XCTUnwrap(view.inputAccessoryView as? KeyBar)
-        let paste = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.menu != nil })
+        func find(_ v: UIView) -> UIButton? {
+            if let b = v as? UIButton { return b.accessibilityLabel == String(localized: "Paste") ? b : nil }
+            return v.subviews.lazy.compactMap(find).first
+        }
+        let paste = try XCTUnwrap(find(bar))
+        XCTAssertNotNil(paste.menu)
 
         session.sendKeys(Array("v='ab".utf8))
         UIPasteboard.general.string = "“中文”—"
