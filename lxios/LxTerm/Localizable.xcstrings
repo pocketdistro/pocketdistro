@@ -7773,13 +7773,6 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "Pocket Distro 意外關閉了" } }
       }
     },
-    "Don't Ask Again": {
-      "localizations": {
-        "tr": { "stringUnit": { "state": "translated", "value": "Bir Daha Sorma" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "不再询问" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "不再詢問" } }
-      }
-    },
     "Would you like to tell us about it? You see the report before it is sent.": {
       "localizations": {
         "tr": { "stringUnit": { "state": "translated", "value": "Bize bildirmek ister misin? Raporu gönderilmeden önce görürsün." } },
@@ -7869,6 +7862,13 @@
         "tr": { "stringUnit": { "state": "translated", "value": "İnternet bekleniyor…" } },
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在等待网络…" } },
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在等待網路…" } }
+      }
+    },
+    "Don't ask again": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bir daha sorma" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "不再询问" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "不再詢問" } }
       }
     },
     "Website": {

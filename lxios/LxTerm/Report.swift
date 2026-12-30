@@ -73,7 +73,7 @@ struct ReportButton: View {
     }
 }
 
-/// Once after a crash, unless the person wants none of it.
+/// Once after a crash, unless the person wants none of it: the box says so, whichever button follows.
 struct CrashQuestion: ViewModifier {
     @AppStorage(Report.crashKey) private var crash = ""
     @AppStorage("askAfterCrash") private var ask = true
@@ -82,11 +82,7 @@ struct CrashQuestion: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                Color.clear.alert("Pocket Distro closed unexpectedly", isPresented: $shown) {
-                    Button("Report…") { Report.open(crash: true) }
-                    Button("Don't Ask Again") { ask = false }
-                    Button("Not Now", role: .cancel) {}
-                } message: { Text("Would you like to tell us about it? You see the report before it is sent.") }
+                Color.clear.sheet(isPresented: $shown) { CrashSheet(ask: $ask) }
             }
             .task(id: crash) {
                 guard !crash.isEmpty else { return }
@@ -98,6 +94,45 @@ struct CrashQuestion: ViewModifier {
                 crash = ""
             }
     }
+}
+
+private struct CrashSheet: View {
+    @Binding var ask: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var never = false
+    @State private var height: CGFloat = 330
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "exclamationmark.bubble").font(.system(size: 34)).foregroundStyle(.tint).accessibilityHidden(true)
+                Text("Pocket Distro closed unexpectedly").font(.headline).multilineTextAlignment(.center)
+                Text("Would you like to tell us about it? You see the report before it is sent.")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button { close(); Report.open(crash: true) } label: { Text("Report…").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
+                Button { close() } label: { Text("Not Now").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                Button { never.toggle() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: never ? "checkmark.square.fill" : "square").font(.title3).foregroundStyle(never ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        Text("Don't ask again").foregroundStyle(.primary)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(never ? .isSelected : [])
+            }
+            .controlSize(.large)
+            .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 8)
+            .frame(maxWidth: 420).frame(maxWidth: .infinity)
+            .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { _, h in height = h } })
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
+        .interactiveDismissDisabled()                              // (one of the two buttons: the box counts with both)
+    }
+
+    private func close() { if never { ask = false }; dismiss() }
 }
 
 struct ReportView: View {
