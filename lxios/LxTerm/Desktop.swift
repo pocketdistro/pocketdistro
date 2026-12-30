@@ -181,7 +181,7 @@ final class Desktop: ObservableObject {
             }
         }
         if case .page(let u) = w.kind, Desktop.isLinuxApp(u) {
-            m.web.configuration.userContentController.addUserScript(WKUserScript(source: LinuxAppPage.script + TrackPad.Pad.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            m.web.configuration.userContentController.addUserScript(WKUserScript(source: LinuxAppPage.script + TrackPad.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
             m.web.allowsBackForwardNavigationGestures = false
             m.web.scrollView.isScrollEnabled = false
         }
