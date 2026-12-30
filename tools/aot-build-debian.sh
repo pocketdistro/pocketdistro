@@ -26,7 +26,10 @@ for cmd in 'apt-cache policy tree' 'apt-get install -s tree' 'apt-get install -s
            'apt-get install -y tree; apt-get remove -y tree' 'apt list --installed' 'apt-cache search json' \
            'apt-cache show python3' 'apt-get update' 'apt-get upgrade -s' 'dpkg -l' \
            'apt-get install -y --no-install-recommends htop; apt-get purge -y htop' \
-           'for ((i=0;i<30000;i++)); do ((s+=i)); done; echo "$s"'; do
+           'for ((i=0;i<30000;i++)); do ((s+=i)); done; echo "$s"' \
+           'exec ls -lR /usr/share' 'exec ls -lR --color=always /usr/lib' 'exec grep -rn license /usr/share/doc' 'exec grep -rnE "[a-z]+_[0-9]+" /etc /usr/share/doc' \
+           'exec find /usr -name "*.so*" -size +1k' 'exec sort /var/lib/dpkg/status' 'exec sort -k2 -n /var/lib/dpkg/status' \
+           'exec sed -E "s/([a-z]+)-([0-9.]+)/\2 \1/g" /var/lib/dpkg/status'; do
     k=$((k + 1))
     LXRUN_PROF=build/prof/$k.prof LXRUN_QUIET=1 timeout 1800 build/lxrun "$R" /bin/bash -c "$cmd" > /dev/null 2>&1
 done
@@ -45,13 +48,13 @@ echo "== debug symbols (function bounds), of the shipped versions"
 python3 tools/debug-symbols.py "$R" libapt-pkg7.0-dbgsym apt-dbgsym liblz4-1-dbgsym libxxhash0-dbgsym libc6-dbg \
     libstdc++6-dbgsym libgcc-s1-dbgsym dpkg-dbgsym bash-dbgsym zlib1g-dbgsym liblzma5-dbgsym libzstd1-dbgsym \
     libbz2-1.0-dbgsym libgnutls30t64-dbgsym libpython3.13-dbgsym libpython3.13-minimal-dbgsym python3.13-dbgsym \
-    libudev1-dbgsym libsystemd0-dbgsym
+    libudev1-dbgsym libsystemd0-dbgsym coreutils-dbgsym grep-dbgsym findutils-dbgsym sed-dbgsym libpcre2-8-0-dbgsym libselinux1-dbgsym
 PROF_EXCLUDE='^_*(mem(cpy|move|set|chr|cmp)|rawmemchr|str(len|nlen|chr|chrnul|rchr|cmp|ncmp|cpy)|stpcpy)(_|$)' \
     python3 tests/linux/prof_funcs.py "$R" 0.99 build/ranges build/prof/*.prof
 
 echo "== translated"
 A=usr/lib/aarch64-linux-gnu
-LIBS="deb_aptpkg:$A/libapt-pkg.so.7.0 deb_aptpriv:$A/libapt-private.so.0.0 deb_lz4:$A/liblz4.so.1 deb_xxhash:$A/libxxhash.so.0 deb_stdcxx:$A/libstdc++.so.6 deb_libc:$A/libc.so.6 deb_ldso:$A/ld-linux-aarch64.so.1 deb_dpkg:usr/bin/dpkg deb_bash:usr/bin/bash deb_z:$A/libz.so.1 deb_lzma:$A/liblzma.so.5 deb_zstd:$A/libzstd.so.1 deb_python:usr/bin/python3.13 deb_gcc:$A/libgcc_s.so.1"
+LIBS="deb_aptpkg:$A/libapt-pkg.so.7.0 deb_aptpriv:$A/libapt-private.so.0.0 deb_lz4:$A/liblz4.so.1 deb_xxhash:$A/libxxhash.so.0 deb_stdcxx:$A/libstdc++.so.6 deb_libc:$A/libc.so.6 deb_ldso:$A/ld-linux-aarch64.so.1 deb_dpkg:usr/bin/dpkg deb_bash:usr/bin/bash deb_z:$A/libz.so.1 deb_lzma:$A/liblzma.so.5 deb_zstd:$A/libzstd.so.1 deb_python:usr/bin/python3.13 deb_gcc:$A/libgcc_s.so.1 deb_ls:usr/bin/ls deb_sort:usr/bin/sort deb_grep:usr/bin/grep deb_find:usr/bin/find deb_sed:usr/bin/sed"
 rm -rf build/aot; mkdir -p build/aot
 TABLE="#include \"aot.h\"
 "; REFS=""; total=0
@@ -92,5 +95,10 @@ check "apt-cache depends"         'apt-cache depends --recurse --no-recommends -
 check "install, remove tree"      'apt-get install -y tree >/dev/null 2>&1; dpkg -s tree | grep Status; apt-get remove -y tree >/dev/null 2>&1; dpkg -s tree 2>&1 | grep -c installed'
 check "dpkg -l"                   'dpkg -l | sort'
 check "python3 json + re"         'python3 -c "import json, re; d=[{\"k\": i, \"v\": str(i)*5} for i in range(40000)]; s=json.dumps(d); print(len(s), len(re.findall(r\"[0-9]{5}\", s)), len(json.loads(s)))"'
+check "ls -lR"                    'ls -lR /usr/share'
+check "grep -r"                   'grep -rnE "[a-z]+_[0-9]+" /usr/share/doc /etc | sort'
+check "find"                      'find /usr -name "*.so*" -size +1k | sort'
+check "sort"                      'sort -k2 -n /var/lib/dpkg/status; sort -u /var/lib/dpkg/status'
+check "sed"                       'sed -E "s/([a-z]+)-([0-9.]+)/\2 \1/g" /var/lib/dpkg/status'
 [ $bad = 0 ] || { echo "outputs differ: no tables"; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT" && cp build/aot/*.c "$OUT/" && rm -f "$OUT/aot_table.c" && ls -l "$OUT"
