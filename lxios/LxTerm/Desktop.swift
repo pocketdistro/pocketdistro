@@ -862,6 +862,7 @@ struct DesktopView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { Text(verbatim: desk.asking.flatMap { id in desk.windows.first { $0.id == id } }.map { desk.title($0, store) } ?? "") }
             .alert("It could not be downloaded", isPresented: Binding(get: { linuxApps.failure != nil }, set: { if !$0 { linuxApps.failure = nil } })) {
+                ReportButton(error: linuxApps.failure)
                 Button("OK", role: .cancel) {}
             } message: { Text(verbatim: linuxApps.failure ?? "") }
             .overlay(alignment: .bottomLeading) {                  // the first time: where the menu and the way out are

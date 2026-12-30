@@ -164,6 +164,7 @@ struct LinuxAppPage: View {
         if let app {
             if !app.ofTab { Button("Open again") { step = ""; late = false; again(app); tries += 1 }
                 .buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent) }
+            if !app.byUser, !app.ofTab { ReportButton(error: String(localized: "\(app.name) did not open.")).font(.footnote) }
         }
         terminal
     }

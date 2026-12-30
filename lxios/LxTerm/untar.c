@@ -320,7 +320,10 @@ static int pax(const char *b, size_t n, char *path, char *link, size_t cap, long
 
 enum pass { TAR, WHITEOUTS, LAYER };
 
-static const char *extract(gzFile g, int root, struct parent_cache *last, enum pass pass, unsigned long *nfiles,
+/* Which entries are wanted (NULL: all of them). */
+struct filter { int (*want)(void *, const char *); void *ctx; };
+
+static const char *extract(gzFile g, int root, struct parent_cache *last, enum pass pass, const struct filter *only, unsigned long *nfiles,
                            void (*progress)(void *, double), void *ctx, double start, double scale)
 {
     static const char zero[512];
@@ -392,7 +395,7 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
                     if (rc) return "cannot apply whiteout";
                 }
             }
-        } else if (pass != WHITEOUTS && name[0] && (regular || type == '5' || type == '2' || type == '1')) {
+        } else if (pass != WHITEOUTS && name[0] && (regular || type == '5' || type == '2' || type == '1') && (!only || only->want(only->ctx, name))) {
             int dir = output_dir(last, root, name, &base, pass == LAYER ? MERGE : CREATE), rc = 0;
             if (dir < 0) return io_error(name);
             if (type == '5') {
@@ -415,7 +418,10 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
                 }
                 if (!rc) {
                     if (type == '2') rc = symlinkat(lnk, dir, base);
-                    else if (type == '1') rc = hard_link(root, lnk, dir, base, mode, mtime);
+                    else if (type == '1') {
+                        rc = hard_link(root, lnk, dir, base, mode, mtime);
+                        if (rc && only && errno == ENOENT) rc = 0;   /* (its source was not wanted) */
+                    }
                     else if ((fd = openat(dir, base, O_WRONLY | O_CREAT | O_EXCL, 0600)) < 0) rc = -1;
                 }
             }
@@ -437,7 +443,7 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
     }
 }
 
-static const char *unpack(const char *archive, const char *dest, enum pass first, unsigned long *nfiles,
+static const char *unpack(const char *archive, const char *dest, enum pass first, const struct filter *only, unsigned long *nfiles,
                           void (*progress)(void *, double), void *ctx)
 {
     struct stat st;
@@ -454,11 +460,11 @@ static const char *unpack(const char *archive, const char *dest, enum pass first
      * same layer's new files; apply all deletions before creating any of them. */
     struct parent_cache last = { .fd = -1 };
     if (!err && first == WHITEOUTS) {
-        err = extract(g, root, &last, WHITEOUTS, NULL, progress, ctx, 0, 0.5 / total);
+        err = extract(g, root, &last, WHITEOUTS, only, NULL, progress, ctx, 0, 0.5 / total);
         if (!err && gzrewind(g)) err = "cannot rewind archive";
     }
     double start = first == WHITEOUTS ? 0.5 : 0;
-    if (!err) err = extract(g, root, &last, first == TAR ? TAR : LAYER, nfiles, progress, ctx, start, (1 - start) / total);
+    if (!err) err = extract(g, root, &last, first == TAR ? TAR : LAYER, only, nfiles, progress, ctx, start, (1 - start) / total);
     if (last.fd >= 0) close(last.fd);
     if (root >= 0) close(root);
     if (gzclose(g) != Z_OK && !err) err = "damaged gzip stream";
@@ -467,17 +473,24 @@ static const char *unpack(const char *archive, const char *dest, enum pass first
 
 const char *aoi_untar_gz(const char *archive, const char *dest, unsigned long *nfiles)
 {
-    return unpack(archive, dest, TAR, nfiles, NULL, NULL);
+    return unpack(archive, dest, TAR, NULL, nfiles, NULL, NULL);
 }
 
 const char *aoi_untar_gz_progress(const char *archive, const char *dest, unsigned long *nfiles,
                                   void (*progress)(void *ctx, double f), void *ctx)
 {
-    return unpack(archive, dest, TAR, nfiles, progress, ctx);
+    return unpack(archive, dest, TAR, NULL, nfiles, progress, ctx);
+}
+
+const char *aoi_untar_gz_some(const char *archive, const char *dest, unsigned long *nfiles,
+                              void (*progress)(void *ctx, double f), int (*want)(void *ctx, const char *name), void *ctx)
+{
+    struct filter only = { want, ctx };
+    return unpack(archive, dest, TAR, &only, nfiles, progress, ctx);
 }
 
 const char *aoi_untar_layer(const char *archive, const char *dest, int has_lower, unsigned long *nfiles,
                             void (*progress)(void *ctx, double f), void *ctx)
 {
-    return unpack(archive, dest, has_lower ? WHITEOUTS : LAYER, nfiles, progress, ctx);
+    return unpack(archive, dest, has_lower ? WHITEOUTS : LAYER, NULL, nfiles, progress, ctx);
 }

@@ -37,14 +37,17 @@ class Extraction(unittest.TestCase):
 #include "untar.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 static double last;
 static void report(void *ctx, double f) {
     if (f < last || f > 1.0) abort();
     last = f;
 }
+static int some(void *ctx, const char *name) { (void)ctx; return !strstr(name, "mine"); }
 int main(int argc, char **argv) {
     unsigned long count = 0;
-    const char *err = *argv[3] == 't' ? aoi_untar_gz(argv[1], argv[2], &count)
+    const char *err = *argv[3] == 's' ? aoi_untar_gz_some(argv[1], argv[2], &count, report, some, NULL)
+        : *argv[3] == 't' ? aoi_untar_gz(argv[1], argv[2], &count)
         : aoi_untar_layer(argv[1], argv[2], *argv[3] == 'l', &count, report, NULL);
     if (err) { fprintf(stderr, "%s", err); return 1; }
     printf("%lu", count);
@@ -70,6 +73,15 @@ int main(int argc, char **argv) {
         self.assertEqual(result.returncode, 0 if valid else 1, result.stderr)
         if valid:
             return int(result.stdout)
+
+    def test_unwanted_entries_stay(self):
+        (self.root / "usr").mkdir(parents=True)
+        (self.root / "usr/mine").write_bytes(b"new")
+        data = gzip.compress(archive([("usr/mine", b"old"), ("usr/other", b"x"), ("usr/mine-only", b"old")]))
+        self.assertEqual(self.extract(data, "some"), 1)
+        self.assertEqual((self.root / "usr/mine").read_bytes(), b"new")
+        self.assertEqual((self.root / "usr/other").read_bytes(), b"x")
+        self.assertFalse((self.root / "usr/mine-only").exists())
 
     def test_markers_in_either_order(self):
         old = [("a/b/c/bar", b"gone"), ("d/old", b"gone"), ("e", b"gone"), ("keep", b"yes")]

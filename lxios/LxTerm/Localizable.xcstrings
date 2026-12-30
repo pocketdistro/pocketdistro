@@ -7738,6 +7738,139 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "這是您自行安裝的程式。並非所有 Linux 程式都能在這裡執行。" } }
       }
     },
+    "Report a Problem": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Sorun Bildir" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "报告问题" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "回報問題" } }
+      }
+    },
+    "Report…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bildir…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "报告…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "回報…" } }
+      }
+    },
+    "Ask after a crash": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Çökmeden sonra sor" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "崩溃后询问" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "閃退後詢問" } }
+      }
+    },
+    "A report is an email that you see before it goes. Nothing is sent by itself.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bildirim, gitmeden önce gördüğün bir e-postadır. Kendiliğinden hiçbir şey gönderilmez." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "报告是一封邮件，发送前你可以看到全部内容。不会自动发送任何内容。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "回報是一封郵件，寄出前你可以看到全部內容。不會自動傳送任何內容。" } }
+      }
+    },
+    "Pocket Distro closed unexpectedly": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Pocket Distro beklenmedik şekilde kapandı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Pocket Distro 意外关闭了" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Pocket Distro 意外關閉了" } }
+      }
+    },
+    "Don't Ask Again": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bir Daha Sorma" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "不再询问" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "不再詢問" } }
+      }
+    },
+    "Would you like to tell us about it? You see the report before it is sent.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Bize bildirmek ister misin? Raporu gönderilmeden önce görürsün." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "想告诉我们吗？报告发送前你可以先查看。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "想告訴我們嗎？回報寄出前你可以先查看。" } }
+      }
+    },
+    "What happened?": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ne oldu?" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发生了什么？" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "發生了什麼事？" } }
+      }
+    },
+    "What did you do, and what did you expect? We read every report.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ne yaptın, ne olmasını bekliyordun? Her bildirimi okuyoruz." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "你做了什么，期望的结果是什么？我们会阅读每一份报告。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "你做了什麼，預期的結果是什麼？我們會閱讀每一份回報。" } }
+      }
+    },
+    "Crash report from iOS": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "iOS'un çökme raporu" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "iOS 崩溃报告" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "iOS 閃退報告" } }
+      }
+    },
+    "Sent with it": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Birlikte gönderilenler" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "一并发送" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "一併傳送" } }
+      }
+    },
+    "Nothing from your terminal and none of your files are included.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Terminalindeki hiçbir şey ve hiçbir dosyan eklenmez." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "不包含终端中的任何内容，也不包含你的任何文件。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "不包含終端機中的任何內容，也不包含你的任何檔案。" } }
+      }
+    },
+    "Copy the Report": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Raporu Kopyala" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "复制报告" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拷貝回報" } }
+      }
+    },
+    "Without an email app, copy the report and send it to %@ from anywhere.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "E-posta uygulaman yoksa raporu kopyala ve istediğin yerden %@ adresine gönder." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "如果没有邮件应用，请复制报告并通过任意方式发送到 %@。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "如果沒有郵件 App，請拷貝回報並透過任何方式寄到 %@。" } }
+      }
+    },
+    "No email app is set up": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Ayarlı bir e-posta uygulaması yok" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未设置邮件应用" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚未設定郵件 App" } }
+      }
+    },
+    "The report was copied. Send it to %@ from anywhere.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Rapor kopyalandı. İstediğin yerden %@ adresine gönder." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "报告已复制。请通过任意方式发送到 %@。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "回報已拷貝。請透過任何方式寄到 %@。" } }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Devam" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "继续" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "繼續" } }
+      }
+    },
+    "There is no internet connection. Connect and try again.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İnternet bağlantısı yok. Bağlanıp yeniden dene." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "没有互联网连接。请连接后重试。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "沒有網際網路連線。請連線後再試一次。" } }
+      }
+    },
+    "Waiting for the internet…": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İnternet bekleniyor…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在等待网络…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在等待網路…" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

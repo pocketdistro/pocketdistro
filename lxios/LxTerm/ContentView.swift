@@ -11,7 +11,11 @@ struct LxTermApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .onAppear { Diagnostics.shared.start(); store.boot() }
+                .onAppear {
+                    Diagnostics.shared.start(); store.boot()
+                    DispatchQueue.global(qos: .utility).async { _ = ProgramInstaller.Downloader.shared }   // (what was downloaded without the app comes now)
+                }
+                .modifier(CrashQuestion())
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
                     if p == .active { KeepRunning.shared.back(); LinkedFolders.shared.lookAgain(); if VSCode.shared.running { VSCodeProxy.shared.start() } }
@@ -70,6 +74,7 @@ struct FailedView: View {
             Label("Debian could not be prepared", systemImage: "exclamationmark.triangle")
         } description: { Text(verbatim: error) } actions: {
             Button("Try again") { store.boot() }.buttonStyle(.borderedProminent)
+            ReportButton(error: error)
         }
     }
 }

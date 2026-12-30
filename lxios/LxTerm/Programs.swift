@@ -1,4 +1,5 @@
 import CryptoKit
+import Network
 import SwiftUI
 
 /// Programs: official Linux arm64 builds of popular programs (programs.json, made and checked
@@ -123,10 +124,11 @@ struct InstalledProgram: Codable {
 
 enum ProgramInstaller {
     enum Failure: LocalizedError {
-        case http(Int), checksum, unpack(String), missing(String), space(Int64)
+        case http(Int), checksum, unpack(String), missing(String), space(Int64), offline
         var errorDescription: String? {
             switch self {
             case .http(let c): return String(localized: "The download failed (HTTP \(c)).")
+            case .offline: return String(localized: "There is no internet connection. Connect and try again.")
             case .checksum: return String(localized: "The checksum of the download does not match: it was not used. Try again.")
             case .unpack(let e): return String(localized: "Could not unpack the download: \(e)")
             case .space(let n): return String(localized: "There is not enough free space on this device: \(ByteCountFormatter.string(fromByteCount: n, countStyle: .file)) is needed.")
@@ -170,8 +172,20 @@ enum ProgramInstaller {
         // (both made at once, by the one static let: a lazy one could be made twice by two installs)
         private var session: URLSession!
         private var direct: URLSession!
+        // A background download goes on when iOS has ended the app, and its file comes at the next
+        // start, when nobody waits for it any more. Those are kept here until they are asked for
+        // again; so is one that was being unpacked when the app was ended.
+        private let kept = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("downloads", isDirectory: true)
+        private var ended = Set<Int>()                             // (tasks of an earlier run that failed)
         override private init() {
             super.init()
+            let fm = FileManager.default, tmp = fm.temporaryDirectory
+            for n in (try? fm.contentsOfDirectory(atPath: tmp.path)) ?? [] where n.hasPrefix("program-dl-") { try? fm.removeItem(at: tmp.appendingPathComponent(n)) }
+            try? fm.createDirectory(at: kept, withIntermediateDirectories: true)
+            for n in (try? fm.contentsOfDirectory(atPath: kept.path)) ?? [] {
+                let u = kept.appendingPathComponent(n)             // (its age is that of its name's last change: when it was kept)
+                if let t = try? u.resourceValues(forKeys: [.attributeModificationDateKey]).attributeModificationDate, t.timeIntervalSinceNow < -3 * 86400 { try? fm.removeItem(at: u) }
+            }
             let c = URLSessionConfiguration.background(withIdentifier: "com.heyobi.lxterm.programs")
             c.isDiscretionary = false
             c.sessionSendsLaunchEvents = false
@@ -179,7 +193,32 @@ enum ProgramInstaller {
             direct = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
         }
 
+        func keptFile(_ url: URL) -> URL {
+            kept.appendingPathComponent(SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined())
+        }
+
+        /// It is unpacked, or of no use: not kept any longer.
+        func forget(_ url: URL) { try? FileManager.default.removeItem(at: keptFile(url)) }
+
+        /// Another name for the same file (no copy, no room).
+        private func link(_ from: URL, _ to: URL) throws {
+            do { try FileManager.default.linkItem(at: from, to: to) } catch { try FileManager.default.copyItem(at: from, to: to) }
+        }
+        private func fresh() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("program-dl-" + UUID().uuidString) }
+
+        /// The file, if an earlier run of the app got it. (With the lock held.)
+        private func claim(_ url: URL, _ size: Int64) -> URL? {
+            let k = keptFile(url)
+            guard let n = (try? FileManager.default.attributesOfItem(atPath: k.path))?[.size] as? Int64 else { return nil }
+            let u = fresh()
+            guard n > 0, size == 0 || n == size, (try? link(k, u)) != nil else { try? FileManager.default.removeItem(at: k); return nil }
+            return u
+        }
+        private func claimed(_ url: URL, _ size: Int64) -> URL? { lock.lock(); defer { lock.unlock() }; return claim(url, size) }
+
         func get(_ url: URL, size: Int64, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+            if let f = claimed(url, size) { progress(1); return f }
+            guard await Online.reachable() else { throw Failure.offline }   // (iOS's download service would wait for it without a word)
             do { return try await get(url, by: session, size, progress) } catch {
                 // iOS's download service itself can fail ("unknown error", seen in CI): the app gets the file then.
                 if Task.isCancelled || error is Failure || [.cancelled, .notConnectedToInternet, .dataNotAllowed].contains((error as? URLError)?.code) { throw error }
@@ -189,19 +228,30 @@ enum ProgramInstaller {
         }
 
         private func get(_ url: URL, by session: URLSession, _ size: Int64, _ progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-            let task = session.downloadTask(with: url)
+            // (one that an earlier run of the app began goes on, instead of a second one)
+            let begun = await session.allTasks.compactMap { $0 as? URLSessionDownloadTask }.filter { $0.originalRequest?.url == url && $0.state == .running }
+            let task = adopted(begun, session) ?? session.downloadTask(with: url)
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { c in
-                    lock.lock(); jobs[Key(session: ObjectIdentifier(session), task: task.taskIdentifier)] = Job(done: c, progress: progress, size: size); lock.unlock()
+                    let key = Key(session: ObjectIdentifier(session), task: task.taskIdentifier)
+                    lock.lock()
+                    if let f = claim(url, size) {                  // (it arrived just now)
+                        lock.unlock(); task.cancel(); progress(1); c.resume(returning: f); return
+                    }
+                    if ended.contains(task.taskIdentifier), begun.contains(task) { lock.unlock(); c.resume(throwing: URLError(.networkConnectionLost)); return }
+                    jobs[key] = Job(done: c, progress: progress, size: size)
+                    lock.unlock()
                     task.resume()
                 }
             } onCancel: { task.cancel() }
         }
 
-        private func take(_ s: URLSession, _ t: URLSessionTask) -> Job? {
+        /// One of them that nobody waits for.
+        private func adopted(_ begun: [URLSessionDownloadTask], _ s: URLSession) -> URLSessionDownloadTask? {
             lock.lock(); defer { lock.unlock() }
-            return jobs.removeValue(forKey: Key(session: ObjectIdentifier(s), task: t.taskIdentifier))
+            return begun.first { jobs[Key(session: ObjectIdentifier(s), task: $0.taskIdentifier)] == nil && !ended.contains($0.taskIdentifier) }
         }
+
 
         func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten w: Int64, totalBytesExpectedToWrite e: Int64) {
             lock.lock(); let j = jobs[Key(session: ObjectIdentifier(s), task: t.taskIdentifier)]; lock.unlock()
@@ -211,17 +261,29 @@ enum ProgramInstaller {
         }
 
         func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-            guard let j = take(s, t) else { return }
-            let code = (t.response as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200 else { j.done.resume(throwing: Failure.http(code)); return }
-            let keep = FileManager.default.temporaryDirectory.appendingPathComponent("program-dl-" + UUID().uuidString)
-            do { try FileManager.default.moveItem(at: location, to: keep); j.done.resume(returning: keep) }
-            catch { j.done.resume(throwing: error) }
+            let code = (t.response as? HTTPURLResponse)?.statusCode ?? 0, file = fresh()
+            lock.lock()
+            let j = jobs.removeValue(forKey: Key(session: ObjectIdentifier(s), task: t.taskIdentifier))
+            let r: Result<URL, Error> = Result {
+                guard code == 200 else { throw Failure.http(code) }
+                guard let url = t.originalRequest?.url else { throw Failure.http(0) }
+                let k = keptFile(url)
+                try? FileManager.default.removeItem(at: k)
+                try FileManager.default.moveItem(at: location, to: k)
+                if j != nil { try link(k, file) } else { Diagnostics.note("download: one that ended without the app is kept") }
+                return file
+            }
+            lock.unlock()
+            j?.done.resume(with: r)
         }
 
         func urlSession(_ s: URLSession, task t: URLSessionTask, didCompleteWithError error: Error?) {
-            guard let error, let j = take(s, t) else { return }
-            j.done.resume(throwing: error)
+            guard let error else { return }
+            lock.lock()
+            let j = jobs.removeValue(forKey: Key(session: ObjectIdentifier(s), task: t.taskIdentifier))
+            if j == nil, s === session { ended.insert(t.taskIdentifier) }
+            lock.unlock()
+            j?.done.resume(throwing: error)
         }
     }
 
@@ -234,6 +296,7 @@ enum ProgramInstaller {
         guard let url = URL(string: v.url) else { throw Failure.http(0) }
         try needSpace(v.format == "tar.gz" || v.format == "zip" ? v.size * 5 : v.size)
         let tmp = try await Downloader.shared.get(url, size: v.size) { progress(0.75 * $0) }
+        defer { Downloader.shared.forget(url) }                    // (kept only if the app is ended before it is unpacked)
         let bg = await BackgroundTime("program")                    // (unpacking: a little time in the background)
         defer { Task { @MainActor in bg.end() } }
         let file = work.appendingPathComponent("download")
@@ -376,6 +439,7 @@ enum VSCodeExtensions {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
         let tmp = try await ProgramInstaller.Downloader.shared.get(dl, size: 0) { progress(0.7 * $0) }
+        defer { ProgramInstaller.Downloader.shared.forget(dl) }
         let bg = await BackgroundTime("extension")                  // (unpacking: a little time in the background)
         defer { Task { @MainActor in bg.end() } }
         do {
@@ -638,6 +702,7 @@ struct ProgramsView: View {
             }
         }
         .alert("Could not install", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
+            ReportButton(error: m.failure)
             Button("OK", role: .cancel) {}
         } message: { Text(m.failure ?? "") }
         .confirmationDialog(Text("Remove \(removing?.program.name ?? "")?"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
@@ -645,6 +710,7 @@ struct ProgramsView: View {
         } message: { Text("What you installed with npm install -g goes with it: \(removing.map { ProgramInstaller.ownPackages($0.distro.root).joined(separator: ", ") } ?? "")") }
         .background {                                              // (a second alert on the same view would hide the first)
             Color.clear.alert("Could not install", isPresented: Binding(get: { apps.failure != nil }, set: { if !$0 { apps.failure = nil } })) {
+                ReportButton(error: apps.failure)
                 Button("OK", role: .cancel) {}
             } message: { Text(verbatim: apps.failure ?? "") }
         }
@@ -853,5 +919,35 @@ struct ProgramTile: View {
         .frame(width: 38, height: 38)
         .background(AppColor.of(symbol ?? id).gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .accessibilityHidden(true)
+    }
+}
+
+/// Whether there is a network at all.
+@MainActor final class Online: ObservableObject {
+    static let shared = Online()
+    @Published private(set) var now = true
+    private let monitor = NWPathMonitor()
+    private init() {
+        monitor.pathUpdateHandler = { p in
+            let on = p.status != .unsatisfied
+            Task { @MainActor in if Online.shared.now != on { Online.shared.now = on } }
+        }
+        monitor.start(queue: DispatchQueue(label: "network"))
+    }
+
+    /// Asked now. (A VPN that connects when it is needed counts as one.)
+    nonisolated static func reachable() async -> Bool {
+        let m = NWPathMonitor(), once = NSLock()
+        nonisolated(unsafe) var answered = false
+        return await withCheckedContinuation { c in
+            m.pathUpdateHandler = { p in
+                once.lock(); defer { once.unlock() }
+                if answered { return }
+                answered = true
+                m.cancel()
+                c.resume(returning: p.status != .unsatisfied)
+            }
+            m.start(queue: DispatchQueue(label: "network-once"))
+        }
     }
 }

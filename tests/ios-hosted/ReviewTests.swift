@@ -113,6 +113,83 @@ final class ReviewTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: r.appendingPathComponent("var/lib/pocketdistro/accounts").path))
     }
 
+    func testDebianVersions() {
+        let rising = ["1.0~rc1", "1.0", "1.0-1", "1.0-1+b1", "1.0-1+deb13u1", "1.0-2", "1.0a", "1.0+dfsg", "1.0.1", "1.9", "1.10", "1:0.5", "2:0.1"]
+        for (i, a) in rising.enumerated() {
+            for (j, b) in rising.enumerated() { XCTAssertEqual(DebianVersion.compare(a, b), i == j ? 0 : i < j ? -1 : 1, "\(a) \(b)") }
+        }
+        XCTAssertEqual(DebianVersion.compare("1.01", "1.1"), 0)
+    }
+
+    /// A ready-made archive leaves what `apt upgrade` brought, except where its program needs exactly its own version.
+    func testUpdatedPackagesStay() throws {
+        let fm = FileManager.default, w = fm.temporaryDirectory.appendingPathComponent("newer-" + UUID().uuidString), r = w.appendingPathComponent("root")
+        defer { try? fm.removeItem(at: w) }
+        func record(_ n: String, _ v: String, _ more: String = "") -> String { "Package: \(n)\nStatus: install ok installed\nArchitecture: arm64\nVersion: \(v)\n\(more)" }
+        try fm.createDirectory(at: r.appendingPathComponent("var/lib/dpkg"), withIntermediateDirectories: true)
+        try [record("libssl", "3.5-2"), record("libgtk", "4.1-2"), record("same", "1-1")].joined(separator: "\n").write(to: r.appendingPathComponent("var/lib/dpkg/status"), atomically: true, encoding: .utf8)
+
+        let files: [(String, String)] = [
+            ("usr/lib/libssl.so", "old"), ("usr/lib/libgtk.so", "old"), ("usr/bin/app", "app"),
+            ("var/lib/dpkg/info/libssl.list", "/.\n/usr\n/usr/lib\n/usr/lib/libssl.so\n"),
+            ("var/lib/dpkg/info/libgtk.list", "/.\n/usr\n/usr/lib\n/usr/lib/libgtk.so\n"),
+            ("var/lib/dpkg/info/app.list", "/.\n/usr\n/usr/bin\n/usr/bin/app\n"),
+            ("var/lib/pocketdistro/dpkg/app.status", [record("libssl", "3.5-1"), record("libgtk", "4.1-1"), record("same", "1-1"),
+                                                      record("app", "1", "Depends: libssl (>= 3.5), libgtk (= 4.1-1)\n")].joined(separator: "\n")),
+        ]
+        let gz = w.appendingPathComponent("app.tar.gz")
+        try tarGz(files).write(to: gz)
+        let a = LinuxAppStore.Archive(sha256: "", size: 0, unpacked: nil, packages: ["app", "libgtk", "libssl", "same"])
+        let n = try LinuxAppStore.newer(gz, a, "app", r, ["libssl", "libgtk", "same"])
+        XCTAssertEqual(n.packages, ["libssl"])
+        XCTAssertTrue(n.paths.isSuperset(of: ["usr/lib/libssl.so", "var/lib/dpkg/info/libssl.list"]))
+        XCTAssertTrue(n.paths.isDisjoint(with: ["usr/lib", "usr/lib/libgtk.so", "usr/bin/app"]))
+        XCTAssertTrue(try LinuxAppStore.newer(gz, a, "app", r, []).packages.isEmpty)
+    }
+
+    /// A small .tar.gz (stored, not compressed).
+    private func tarGz(_ files: [(String, String)]) -> Data {
+        var tar = Data()
+        for (name, text) in files {
+            var h = [UInt8](repeating: 0, count: 512)
+            func put(_ at: Int, _ s: String) { for (i, c) in s.utf8.enumerated() { h[at + i] = c } }
+            put(0, name); put(100, "0000644"); put(124, String(format: "%011o", text.utf8.count)); put(136, "00000000001"); put(156, "0"); put(257, "ustar"); put(263, "00")
+            for i in 148..<156 { h[i] = 32 }
+            put(148, String(format: "%06o", h.reduce(0) { $0 + Int($1) })); h[154] = 0
+            tar.append(contentsOf: h); tar.append(Data(text.utf8)); tar.append(Data(count: (512 - text.utf8.count % 512) % 512))
+        }
+        tar.append(Data(count: 1024))
+        var out = Data([31, 139, 8, 0, 0, 0, 0, 0, 0, 3]), i = 0
+        while i < tar.count {
+            let n = min(65535, tar.count - i)
+            out.append(contentsOf: [i + n == tar.count ? 1 : 0, UInt8(n & 255), UInt8(n >> 8), UInt8(~n & 255), UInt8(~n >> 8 & 255)])
+            out.append(tar[i..<i + n]); i += n
+        }
+        var crc = UInt32.max
+        for b in tar { crc ^= UInt32(b); for _ in 0..<8 { crc = crc & 1 == 1 ? crc >> 1 ^ 0xEDB8_8320 : crc >> 1 } }
+        for v in [~crc, UInt32(tar.count)] { for k in 0..<4 { out.append(UInt8(v >> (8 * UInt32(k)) & 255)) } }
+        return out
+    }
+
+    /// A download that ended without the app is there when it is asked for again, once.
+    func testKeptDownload() async throws {
+        let d = ProgramInstaller.Downloader.shared, u = URL(string: "https://example.invalid/kept.tar.gz")!
+        try Data("kept".utf8).write(to: d.keptFile(u))
+        let f = try await d.get(u, size: 4) { _ in }
+        XCTAssertEqual(try String(contentsOf: f, encoding: .utf8), "kept")
+        try FileManager.default.removeItem(at: f)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: d.keptFile(u).path))
+        d.forget(u)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: d.keptFile(u).path))
+    }
+
+    /// A report has the app's own events, not what the person opened or ran.
+    func testReportLeavesOutWhatWasRun() {
+        let log = "T launch 1.2.0 (1), footprint 5 MB\nT open link secret.example local=false\nT port 8000 opened by python3\nT download: NSURLErrorDomain -1, tried again directly\n"
+        XCTAssertEqual(Report.recent(log), ["T launch 1.2.0 (1), footprint 5 MB", "T download: NSURLErrorDomain -1, tried again directly"])
+        XCTAssertTrue(Report.details(error: "It broke").contains("Error: It broke"))
+    }
+
     /// A program that prints without end: the memory stays, and Ctrl-C is heard.
     func testEndlessOutput() async throws {
         try await waitUntil("a shell") { Store.shared?.current?.handle != nil }
