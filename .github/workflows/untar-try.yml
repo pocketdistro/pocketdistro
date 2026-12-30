@@ -1,0 +1,20 @@
+name: Program archives on a Mac
+on: { push: { branches: ['untar-try-*'] } }
+permissions: { actions: read, contents: read }
+jobs:
+  try:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh run download 52542965592 -n rootfs -D r & 
+          gh release download linux-apps-2 -p x-base.tar.gz -p librecad.tar.gz -p mousepad.tar.gz -p filezilla.tar.gz -D a & wait
+          sed 's/return io_error();/{ int e_ = errno; fprintf(stderr, "AT %s type %c link %s errno %d\\n", name, type, lnk, e_); errno = e_; return io_error(); }/' lxios/LxTerm/untar.c > /tmp/untar.c
+          cp lxios/LxTerm/untar.h /tmp/
+          printf '#include "untar.h"\n#include <stdio.h>\nint main(int c,char**v){unsigned long n;const char*e=aoi_untar_gz(v[1],v[2],&n);printf("%%s %%lu %%s\\n",v[1],n,e?e:"ok");return e!=0;}\n' > /tmp/m.c
+          cc -Wall -I/tmp /tmp/m.c /tmp/untar.c -lz -o /tmp/un
+          hdiutil create -size 3g -fs "Case-sensitive APFS" -volname CS /tmp/cs.dmg > /dev/null && hdiutil attach /tmp/cs.dmg > /dev/null
+          for v in "$PWD" /Volumes/CS; do echo "== $v"; /tmp/un r/rootfs-debian.tar.gz "$v/root" || true
+            for p in x-base librecad mousepad filezilla x-base; do /tmp/un a/$p.tar.gz "$v/root" || true; done; done
