@@ -112,6 +112,33 @@ import WebKit
             while Date().timeIntervalSince(t) < secs { if f() { return Date().timeIntervalSince(t) }; await Pause.main(0.3) }
             return nil
         }
+        if what == "cut" {
+            guard let s = store.sessions.first else { check(false, "a tab"); return }
+            s.cut = .init(agent: "claude", folder: "/root"); s.showKeyboard()
+            (s.view.inputAccessoryView as? KeyBar)?.setMicrophone(true)
+            await Pause.main(3); await look("cut"); s.dictate(); await Pause.main(2); await look("dictation"); return
+        }
+        if what == "fold" {
+            let l = Launcher.linuxApps.first { $0.short == "mousepad" }!
+            desk.open(.files("/root"))
+            desk.launch(l, store); await drawn([l], 300)
+            say("  fold \(String(describing: desk.fold)), area \(desk.area)")
+            guard let w = window(l) else { await why(l); return }
+            await Pause.main(12); await look("1-front")
+            let web = desk.page(w).web
+            @MainActor func mouse(_ s: String) async -> Any? { try? await web.evaluateJavaScript("pocketMouse.\(s)") }
+            func sum() async -> Double { (try? await web.evaluateJavaScript("(function(){var c=document.querySelector('#noVNC_container canvas'),d=c.getContext('2d').getImageData(0,0,Math.min(300,c.width),Math.min(300,c.height)).data,n=0;for(var i=0;i<d.length;i+=4)n+=d[i]+d[i+1]+d[i+2];return n;})()")) as? Double ?? 0 }
+            let before = await sum()
+            _ = await mouse("move(-5000,-5000)"); _ = await mouse("move(16,12)"); await Pause.main(1); _ = await mouse("click(0)"); await Pause.main(4)
+            let after = await sum()
+            say("  pointer at \(String(describing: await mouse("at()"))), picture \(before) then \(after)")
+            check(abs(after - before) > 20000, "a click with the trackpad opens the menu")
+            await look("2-menu")
+            _ = await mouse("click(0)"); await Pause.main(1)
+            if let f = desk.windows.first(where: { $0.id != w.id }) { desk.focus(f.id, keyboard: false) }
+            await Pause.main(4); await look("3-files-front")
+            desk.focus(w.id, keyboard: false); desk.keyboard(w).toggle(); await Pause.main(4); await look("4-keyboard"); return
+        }
         if what == "user" { await user(store, say, look, check, until, why); return }
         if part == 0 {
             let fm = FileManager.default, r = Distro.debian.root

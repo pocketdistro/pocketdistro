@@ -1,0 +1,128 @@
+# Terminals closed while programs in them still print (lxios/LxTerm/CloseTest.swift).
+name: Close test
+on:
+  push:
+    branches: ['untar-sim-*', 'fold-look-*']
+jobs:
+  roots:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tests/linux/test_untar_two.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: rootfs-debian.tar.gz
+          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/upload-artifact@v4
+        with: { name: rootfs, path: rootfs-debian.tar.gz, retention-days: 1 }
+  simulator:
+    needs: roots
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          mkdir -p licenses lxios/web && cp LICENSE NOTICE.md licenses/
+          brew install xcodegen && xcodegen generate
+          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
+            || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
+      - run: cd "$(dirname "$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)")" && tar czf "$GITHUB_WORKSPACE/app.tgz" LxTerm.app
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: app.tgz, retention-days: 1 }
+  try:
+    needs: simulator
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { part: ["pad", "phone"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app }
+      - name: The app on a simulator
+        run: |
+          tar xzf app.tgz
+          NAME="iPhone 16 Pro"; [ "${{ matrix.part }}" = pad ] && NAME="iPad mini (A17 Pro)"; UDID=$(bash scripts/sim-device.sh "$NAME"); echo "UDID=$UDID" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+          xcrun simctl install "$UDID" LxTerm.app
+          echo "D=$(xcrun simctl get_app_container "$UDID" com.heyobi.lxterm data)" >> "$GITHUB_ENV"; mkdir -p shots
+      - name: Close terminals that print
+        if: matrix.part == 'close'
+        run: |
+          ok=1
+          for n in 1 2; do
+            rm -f "$D/Documents/closetest.txt"
+            xcrun simctl launch "$UDID" com.heyobi.lxterm -closetest
+            for i in $(seq 60); do sleep 3; grep -q done "$D/Documents/closetest.txt" 2>/dev/null && break; done
+            echo "launch $n: $(cat "$D/Documents/closetest.txt" 2>/dev/null || echo nothing)"
+            grep -q done "$D/Documents/closetest.txt" || ok=0
+            xcrun simctl terminate "$UDID" com.heyobi.lxterm || true; sleep 3
+          done
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/LxTerm* 2>/dev/null | head -n 2); do echo "== $f"; python3 - "$f" <<'PY'
+          import json, sys
+          s = open(sys.argv[1]).read().split("\n", 1)[1]; j = json.loads(s)
+          print(j.get("exception")); t = j["threads"][j["faultingThread"]]
+          for f in t["frames"][:12]: print("  ", f.get("symbol"), f.get("sourceFile", ""), f.get("sourceLine", ""))
+          PY
+          done
+          [ $ok = 1 ]
+      - name: The fold and an interrupted agent
+        if: matrix.part == 'pad' || matrix.part == 'phone'
+        run: |
+          B=com.heyobi.lxterm; bad=0
+          for i in $(seq 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
+          runs="cut"; [ "${{ matrix.part }}" = pad ] && runs="laptop book flat"
+          for t in $runs; do
+            a="-desktop -emptydesk -keytest -tour fold -fakefold $t"; [ $t = cut ] && a="-keytest -tour cut -AppleLanguages (tr)"
+            rm -f "$D/Documents/keytest.txt" "$D/Documents/shots.txt"
+            xcrun simctl launch "$UDID" $B $a
+            seen=0; end=$(($(date +%s) + 420))
+            while [ $(date +%s) -lt $end ]; do
+              sleep 1; n=$(grep -c '^look' "$D/Documents/keytest.txt" 2>/dev/null || true)
+              if [ "${n:-0}" -gt $seen ]; then seen=$n; l=$(grep '^look' "$D/Documents/keytest.txt" | tail -n 1 | cut -c6-); xcrun simctl io "$UDID" screenshot "shots/$t-$l.png" > /dev/null 2>&1; echo $n > "$D/Documents/shots.txt"; fi
+              grep -q '^done' "$D/Documents/keytest.txt" 2>/dev/null && break
+            done
+            echo "== $t"; tee "shots/$t.txt" < "$D/Documents/keytest.txt" | grep -v '^  20'; grep -q '^done' "shots/$t.txt" || { xcrun simctl io "$UDID" screenshot "shots/$t-stuck.png"; bad=1; }
+            grep -q '^FAIL' "shots/$t.txt" && bad=1
+            xcrun simctl terminate "$UDID" $B || true; sleep 2
+          done
+          [ $bad = 0 ]
+      - name: Linux apps on the desktop
+        if: matrix.part != 'close' && matrix.part != 'pad' && matrix.part != 'phone'
+        run: |
+          # (a simulator that has just started keeps the Mac busy for minutes: load 550 seen, the app was killed)
+          for i in $(seq 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
+          bad=0; runs="tour"; [ "${{ matrix.part }}" = keys ] && runs="two after"
+          for t in $runs; do
+            a=""; [ $t = two ] && a="-two"; [ $t = tour ] && a="-tour ${{ matrix.part }}"
+            rm -f "$D/Documents/keytest.txt" "$D/Documents/shots.txt"
+            xcrun simctl launch "$UDID" com.heyobi.lxterm -desktop -emptydesk -keytest $a
+            seen=0; end=$(($(date +%s) + 2000))
+            while [ $(date +%s) -lt $end ]; do
+              sleep 1; b=$(stat -f %m "$D/Documents/beat.txt" 2>/dev/null || echo 0); now=$(date +%s)
+              if [ $b -gt 0 ] && [ $((now - b)) -gt 12 ] && [ $((now - ${last:-0})) -gt 40 ]; then
+                last=$now; echo "STALL since $((now - b)) s at $(date -u +%T)" | tee -a shots/stalls.txt; uptime; sample LxTerm 2 -file "shots/stall-$now.txt" > /dev/null 2>&1 || echo "no LxTerm to look at"; fi
+              n=$(grep -c '^look' "$D/Documents/keytest.txt" 2>/dev/null || true)
+              if [ "${n:-0}" -gt $seen ]; then seen=$n; l=$(grep '^look' "$D/Documents/keytest.txt" | tail -n 1 | cut -c6-); xcrun simctl io "$UDID" screenshot "shots/$t-$l.png" > /dev/null 2>&1; case "$l" in *failed) sample LxTerm 2 -file "shots/$t-$l-stacks.txt" > /dev/null 2>&1 || true ;; esac; echo $n > "$D/Documents/shots.txt"; fi
+              grep -q '^done' "$D/Documents/keytest.txt" 2>/dev/null && break
+              xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q com.heyobi.lxterm && miss=0 || { miss=$((${miss:-0} + 1)); [ $miss -ge 5 ] && { echo "the app is gone"; break; }; }
+            done
+            echo "== $t"; tee "shots/$t.txt" < "$D/Documents/keytest.txt"; grep -q '^done' "shots/$t.txt" || { xcrun simctl io "$UDID" screenshot "shots/$t-stuck.png"; bad=1; }
+            grep -q '^FAIL' "shots/$t.txt" && bad=1
+            xcrun simctl terminate "$UDID" com.heyobi.lxterm || true; sleep 2
+          done
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/LxTerm* 2>/dev/null | head -n 2); do echo "== $f"; cp "$f" shots/; done
+          [ $bad = 0 ]
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.part }}", path: shots }
