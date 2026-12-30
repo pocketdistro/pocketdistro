@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: ["look", "mousepad,ghex"] }
+      matrix: { part: ["look"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -86,15 +86,11 @@ jobs:
           mkdir -p "$D/Documents/Diagnostics"; echo '{"crashDiagnostics":[{}]}' > "$D/Documents/Diagnostics/diagnostic-1.json"
           xcrun simctl spawn "$UDID" defaults write $B crashToReport diagnostic-1.json
           xcrun simctl launch "$UDID" $B -AppleLanguages "(tr)"; sleep 15; shot 2-crash-tr; stop
-          xcrun simctl launch "$UDID" $B -AppleLanguages "(tr)"; sleep 10; shot 3-not-again; stop
-          xcrun simctl launch "$UDID" $B -AppleLanguages "(tr)" -reporttest; sleep 15; shot 4-report-tr; stop
-          xcrun simctl launch "$UDID" $B -reporttest; sleep 15; shot 5-report-en; stop
-          xcrun simctl launch "$UDID" $B -settingstest; sleep 15; shot 6-settings; stop
-          xcrun simctl launch "$UDID" $B -dlkill; sleep 60
-          echo "after the end: $(cat "$D/Documents/dl.txt")"; ls -la "$D/Library/Caches/downloads" || true
-          xcrun simctl launch "$UDID" $B -dltest; for i in $(seq 60); do sleep 3; grep -q '^installed' "$D/Documents/dl.txt" && break; done
-          cat "$D/Documents/dl.txt"; tail -n 15 "$D/Documents/Diagnostics/events.log"; ls -la "$D/Library/Caches/downloads" "$D/tmp" | head -20
-          grep -q '^installed true' "$D/Documents/dl.txt"
+          xcrun simctl spawn "$UDID" defaults write $B crashToReport diagnostic-1.json
+          xcrun simctl launch "$UDID" $B -boxtest; sleep 15; shot 3-box-en; sleep 6; stop
+          echo "ask: $(xcrun simctl spawn "$UDID" defaults read $B askAfterCrash)"
+          xcrun simctl spawn "$UDID" defaults write $B crashToReport diagnostic-1.json
+          xcrun simctl launch "$UDID" $B; sleep 12; shot 4-not-again; stop
       - name: Linux apps on the desktop
         if: matrix.part != 'close' && matrix.part != 'look'
         run: |

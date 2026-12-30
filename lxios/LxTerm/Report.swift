@@ -127,6 +127,7 @@ private struct CrashSheet: View {
             .frame(maxWidth: 420).frame(maxWidth: .infinity)
             .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { _, h in height = h } })
         }
+        .task { if ProcessInfo.processInfo.arguments.contains("-boxtest") { try? await Task.sleep(for: .seconds(2)); never = true; try? await Task.sleep(for: .seconds(14)); close() } }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(height)])
         .interactiveDismissDisabled()                              // (one of the two buttons: the box counts with both)
