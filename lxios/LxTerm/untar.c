@@ -13,10 +13,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <zlib.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 static unsigned long long oct(const char *s, size_t n)
 {
@@ -131,6 +135,28 @@ again:
     }
 }
 
+/* A new directory, opened. The iOS simulator looks names up by case on a Mac's volume that does not
+ * keep them apart: Debian's perl has Sys/ and sys/, and there the second is neither found nor made.
+ * It is then the first one; an iPhone's volume keeps both. */
+static int new_dir(int dir, const char *name)
+{
+    if (!mkdirat(dir, name, 0755)) return openat(dir, name, DIR_FLAGS);
+#if defined(TARGET_OS_SIMULATOR) && TARGET_OS_SIMULATOR
+    if (errno == EEXIST) {
+        int fd = openat(dir, ".", DIR_FLAGS), sub = -1;
+        DIR *dp = fd < 0 ? NULL : fdopendir(fd);
+        struct dirent *de;
+        if (!dp && fd >= 0) close(fd);
+        while (dp && sub < 0 && (de = readdir(dp)))
+            if (!strcasecmp(de->d_name, name)) sub = openat(dir, de->d_name, DIR_FLAGS);
+        if (dp) closedir(dp);
+        if (sub < 0) errno = EEXIST;
+        return sub;
+    }
+#endif
+    return -1;
+}
+
 /* Returns the open parent and the basename in path. */
 static int parent_fd(int root, char *path, const char **base, enum parents mode)
 {
@@ -149,8 +175,8 @@ static int parent_fd(int root, char *path, const char **base, enum parents mode)
                 if (mode != MERGE || !unlinkat(fd, p, 0)) errno = ENOENT;
             }
         }
-        if (next < 0 && (mode == CREATE || mode == MERGE) && errno == ENOENT && !mkdirat(fd, p, 0755))
-            next = openat(fd, p, DIR_FLAGS);
+        if (next < 0 && (mode == CREATE || mode == MERGE) && errno == ENOENT)
+            next = new_dir(fd, p);
         if (next < 0 && mode != EXISTING && errno != ENOENT) next = linked_dir(root, path);
         e = errno;
         *s = '/';
@@ -375,8 +401,8 @@ static const char *extract(gzFile g, int root, struct parent_cache *last, enum p
                 if (sub < 0) {
                     int e = errno;
                     if (pass == LAYER && errno != ENOENT) rc = remove_entry(dir, base);
-                    if (!rc && !mkdirat(dir, base, 0755)) sub = openat(dir, base, DIR_FLAGS);
-                    else if (!rc && errno == EEXIST && e != ENOTDIR && e != ELOOP) errno = e;   /* (it is there: why it could not be opened) */
+                    if (!rc) sub = new_dir(dir, base);
+                    if (!rc && sub < 0 && errno == EEXIST && e != ENOTDIR && e != ELOOP) errno = e;   /* (it is there: why it could not be opened) */
                 }
                 if (sub < 0) rc = -1;
                 else { rc = fchmod(sub, mode | 0700); close(sub); }
