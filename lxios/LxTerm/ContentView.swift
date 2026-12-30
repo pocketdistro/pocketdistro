@@ -327,7 +327,9 @@ struct TabStrip: View {
         .onAppear { Pause.after(2) { if pro.tellTrialEnded() { showPro = true } } }
         .onAppear { if ProcessInfo.processInfo.arguments.contains("-bartest") { Task { @MainActor in
             await Pause.main(8); store.current?.sendKeys(Array("cd /tmp; echo not found > index.html; python3 -m http.server 8000 &\r".utf8))
-            await Pause.main(7); NotificationCenter.default.post(name: .lxOpenBrowser, object: Ports.url(8000))
+            await Pause.main(6); _ = store.current?.view.becomeFirstResponder(); await Pause.main(2)
+            showPorts = true; await Pause.main(3)
+            NotificationCenter.default.post(name: Notification.Name("barTap"), object: nil)
         } } }
         .onAppear { if ProcessInfo.processInfo.arguments.contains("-pro") { showPro = true } }   // (CI's screenshot)
         .onAppear {                                                // (CI's screenshots: -show pro, programs, settings, folders)

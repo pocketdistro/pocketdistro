@@ -130,6 +130,7 @@ struct PortsView: View {
                     }
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("barTap"))) { _ in dismiss(); open(Ports.url(8000)) }
             .navigationTitle("Servers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

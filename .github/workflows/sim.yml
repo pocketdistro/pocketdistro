@@ -83,9 +83,10 @@ jobs:
           stop() { xcrun simctl terminate "$UDID" $B 2>/dev/null || true; sleep 2; }
           for i in $(seq 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
           xcrun simctl launch "$UDID" $B; sleep 40; stop
-          for t in light dark; do
-            xcrun simctl launch "$UDID" $B -bartest -oldbar -appearance $t; sleep 25; shot $t-1-before; stop
-            xcrun simctl launch "$UDID" $B -bartest -appearance $t; sleep 25; shot $t-2-after; stop
+          xcrun simctl list devices | grep -B30 "$UDID" | grep -E "^-- |$UDID" | tail -n 2
+          for t in before after; do
+            o=""; [ $t = before ] && o="-oldbar"
+            xcrun simctl launch "$UDID" $B -bartest $o -appearance light; for i in 1 2 3 4 5 6; do sleep 4; shot $t-$i; done; stop
           done
       - name: Linux apps on the desktop
         if: matrix.part != 'close' && matrix.part != 'look'
