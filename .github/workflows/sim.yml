@@ -82,15 +82,10 @@ jobs:
           B=com.heyobi.lxterm; shot() { xcrun simctl io "$UDID" screenshot "shots/$1.png" > /dev/null 2>&1; }
           stop() { xcrun simctl terminate "$UDID" $B 2>/dev/null || true; sleep 2; }
           for i in $(seq 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
-          xcrun simctl launch "$UDID" $B; sleep 40; shot 1-first; stop
-          mkdir -p "$D/Documents/Diagnostics"; echo '{"crashDiagnostics":[{}]}' > "$D/Documents/Diagnostics/diagnostic-1.json"
-          xcrun simctl spawn "$UDID" defaults write $B crashToReport diagnostic-1.json
-          xcrun simctl launch "$UDID" $B -AppleLanguages "(tr)"; sleep 15; shot 2-crash-tr; stop
-          xcrun simctl spawn "$UDID" defaults write $B crashToReport diagnostic-1.json
-          xcrun simctl launch "$UDID" $B -boxtest; sleep 15; shot 3-box-en; sleep 6; stop
-          echo "ask: $(xcrun simctl spawn "$UDID" defaults read $B askAfterCrash)"
-          xcrun simctl spawn "$UDID" defaults write $B crashToReport diagnostic-1.json
-          xcrun simctl launch "$UDID" $B; sleep 12; shot 4-not-again; stop
+          xcrun simctl launch "$UDID" $B; sleep 40; stop
+          xcrun simctl launch "$UDID" $B -crashToReport diagnostic-1.json -boxtest; sleep 9; shot 3-box-en; sleep 14; stop
+          xcrun simctl launch "$UDID" $B -crashToReport diagnostic-1.json; sleep 12; shot 4-not-again; stop
+          echo "ask: $(plutil -extract askAfterCrash raw "$D/Library/Preferences/$B.plist")"
       - name: Linux apps on the desktop
         if: matrix.part != 'close' && matrix.part != 'look'
         run: |
