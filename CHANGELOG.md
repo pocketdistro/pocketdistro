@@ -17,6 +17,7 @@ builds in between go to TestFlight first.
 - Claude Code 2.1.358, Codex 0.180.0.
 - From [@TheD0ubleC](https://github.com/TheD0ubleC), ten contributions (#7 to #16): a faster interpreter and faster translated code, quicker process starts, file lookups and terminal output, less work in the background, and large folders in the Files app listed page by page. Also stricter checks when archives are unpacked, terminal sessions that end cleanly, and more tests.
 - Fixed: `timeout` waited until its command ended.
+- Fixed: Claude Code's own port is no longer listed under Servers, and the tabs no longer show through the built-in browser's bar.
 
 ## 1.1.0
 

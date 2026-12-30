@@ -177,6 +177,7 @@ struct BrowserView: View {
         NavigationStack {
             WebPage(model: model)
                 .ignoresSafeArea(edges: .bottom)
+                .background(Color(.systemBackground).ignoresSafeArea())
                 .overlay {
                     if let f = model.failed {
                         ContentUnavailableView {
@@ -225,6 +226,7 @@ struct BrowserView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
         }
+        .presentationBackground { Color(.systemBackground).ignoresSafeArea() }   // (the tabs showed through the bar)
         .onAppear { model.load(start) }
     }
 
