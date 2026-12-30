@@ -105,9 +105,9 @@ struct TrackPad: UIViewRepresentable {
 
     /// Added to noVNC's page: a mouse whose pointer moves by steps.
     static let script = """
-    window.pocketMouse=(function(){var x=-1,y=-1,down=0;
+    window.pocketMouse=(function(){var x=0,y=0,here=false,down=0;
       function c(){return document.querySelector('#noVNC_container canvas');}
-      function place(){var e=c();if(!e)return null;var r=e.getBoundingClientRect();if(x<0){x=r.left+r.width/2;y=r.top+r.height/2;}
+      function place(){var e=c();if(!e)return null;var r=e.getBoundingClientRect();if(!here){here=true;x=r.left+r.width/2;y=r.top+r.height/2;}
         x=Math.min(r.right-1,Math.max(r.left,x));y=Math.min(r.bottom-1,Math.max(r.top,y));return e;}
       function bits(b){return b===2?2:b===1?4:1;}
       function send(t,b){var e=place();if(!e)return;e.dispatchEvent(new MouseEvent(t,{clientX:x,clientY:y,button:b||0,buttons:down,bubbles:true,cancelable:true,view:window}));}
