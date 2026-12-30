@@ -160,6 +160,12 @@ extension BrowserModel {
     }
 }
 
+struct BarTest: ViewModifier {
+    func body(content: Content) -> some View {
+        if ProcessInfo.processInfo.arguments.contains("-oldbar") { content } else { content.presentationBackground { Color(.systemBackground).ignoresSafeArea() } }
+    }
+}
+
 struct BrowserView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = BrowserModel()
@@ -177,7 +183,7 @@ struct BrowserView: View {
         NavigationStack {
             WebPage(model: model)
                 .ignoresSafeArea(edges: .bottom)
-                .background(Color(.systemBackground).ignoresSafeArea())
+                .background { if !ProcessInfo.processInfo.arguments.contains("-oldbar") { Color(.systemBackground).ignoresSafeArea() } }
                 .overlay {
                     if let f = model.failed {
                         ContentUnavailableView {
@@ -226,7 +232,7 @@ struct BrowserView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
         }
-        .presentationBackground { Color(.systemBackground).ignoresSafeArea() }   // (the tabs showed through the bar)
+        .modifier(BarTest())   // (the tabs showed through the bar)
         .onAppear { model.load(start) }
     }
 
