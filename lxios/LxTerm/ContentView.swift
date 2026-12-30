@@ -106,16 +106,16 @@ struct MainView: View {
         VStack(spacing: 0) {
             TabStrip(showSettings: $showSettings, showPorts: $showPorts, showSearch: $showSearch, showSnippets: $showSnippets, showPrograms: $showPrograms)
             GeometryReader { proxy in
-                let fold = foldFrame(proxy)
-                if let fold, fold.width > fold.height {                // laptop: above the fold
+                let fold = Fold.of(proxy)
+                if let fold, fold.across, fold.active {                // laptop: above the fold (flat: all of it)
                     terminal(store.current)
-                        .frame(height: max(120, fold.minY))
+                        .frame(height: max(120, min(fold.frame.minY, proxy.size.height)))
                         .frame(maxHeight: .infinity, alignment: .top)
-                } else if let fold, fold.height > fold.width, store.sessions.count > 0 {   // book: one shell per half
+                } else if let fold, !fold.across, store.sessions.count > 0 {   // book: one shell per half
                     HStack(spacing: 0) {
-                        terminal(store.current).frame(width: max(100, fold.minX))
-                        Color.clear.frame(width: fold.width)
-                        secondHalf.frame(width: max(100, proxy.size.width - fold.maxX))
+                        terminal(store.current).frame(width: max(100, fold.frame.minX))
+                        Color.clear.frame(width: fold.frame.width)
+                        secondHalf.frame(width: max(100, proxy.size.width - fold.frame.maxX))
                     }
                 } else if store.sessions.isEmpty {                       // every distribution removed
                     ContentUnavailableView {
@@ -205,7 +205,7 @@ struct MainView: View {
     }
 
     @ViewBuilder private func terminal(_ s: Session?) -> some View {
-        if let s { TerminalHost(session: s).id(s.id) } else { Color.clear }
+        if let s { ShellView(session: s).id(s.id) } else { Color.clear }
     }
 
     @ViewBuilder private var secondHalf: some View {
@@ -437,19 +437,6 @@ struct TerminalHost: UIViewRepresentable {
     }
 
     func updateUIView(_ v: TerminalView, context: Context) {}
-}
-
-/// The division (fold) of an iPhone Duo in this geometry's coordinates, if any; from the
-/// system, never assumed to be the middle.
-func foldFrame(_ proxy: GeometryProxy) -> CGRect? {
-    #if compiler(>=6.4)   // Xcode 26 SDKs have no reservedRegions
-    if #available(iOS 27.1, *) {
-        if let d = proxy.reservedRegions(kind: .division, options: [.includeInactive]).first {
-            return d.frame
-        }
-    }
-    #endif
-    return nil
 }
 
 /// The App Store's rating prompt: only for someone who came back to the app on three

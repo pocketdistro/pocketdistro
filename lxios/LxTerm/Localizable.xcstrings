@@ -7871,6 +7871,62 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "不再詢問" } }
       }
     },
+    "%@ was interrupted": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ yarıda kaldı" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 被中断了" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 被中斷了" } }
+      }
+    },
+    "Turn on dictation?": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Sesle yazma açılsın mı?" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "要开启语音输入吗？" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "要開啟語音輸入嗎？" } }
+      }
+    },
+    "Turn On": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Aç" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "开启" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "開啟" } }
+      }
+    },
+    "This types /voice tap in Claude Code. Send or clear what you have typed first. After that, tap the microphone to talk and tap it again to send.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Claude Code'a /voice tap yazar. Önce yazdığın metni gönder ya da sil. Sonra konuşmak için mikrofona, göndermek için yeniden mikrofona dokun." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这会在 Claude Code 中输入 /voice tap。请先发送或清除已输入的内容。之后轻点麦克风开始说话，再轻点一次即可发送。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "這會在 Claude Code 中輸入 /voice tap。請先傳送或清除已輸入的內容。之後點一下麥克風開始說話，再點一下即可傳送。" } }
+      }
+    },
+    "Dictate to Claude Code": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Claude Code'a sesle yaz" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向 Claude Code 语音输入" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向 Claude Code 語音輸入" } }
+      }
+    },
+    "Trackpad": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İzleme dörtgeni" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "触控板" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "觸控式軌跡板" } }
+      }
+    },
+    "Trackpad: tap to click, two fingers to scroll": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "İzleme dörtgeni: tıklamak için dokun, kaydırmak için iki parmak kullan" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "触控板：轻点即点按，双指滚动" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "觸控式軌跡板：點一下即點按，雙指捲動" } }
+      }
+    },
+    "Go on with the last conversation?": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Son konuşma kaldığı yerden sürsün mü?" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "要继续上次的对话吗？" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "要繼續上次的對話嗎？" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

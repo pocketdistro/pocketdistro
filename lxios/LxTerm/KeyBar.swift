@@ -15,6 +15,7 @@ final class KeyBar: UIInputView {
     private weak var session: Session?
     private let ctrlButton = UIButton(type: .system)
     private weak var pasteKey: UIButton?
+    private let micKey = UIButton(type: .system)
 
     private let toolbarHeight: CGFloat
 
@@ -122,13 +123,23 @@ final class KeyBar: UIInputView {
                 UIAction(title: String(localized: "Copy Selection"), attributes: view.getSelection()?.isEmpty == false ? [] : .disabled) { [weak view] _ in view?.copy(nil) }
             ])
         }])
-        paste.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(paste)
+        // Claude Code's dictation: there only while it runs, beside Paste, so that no key moves.
+        var mc = UIButton.Configuration.gray()
+        mc.cornerStyle = .medium
+        mc.image = UIImage(systemName: "mic.fill")
+        micKey.configuration = mc
+        micKey.accessibilityLabel = String(localized: "Dictate to Claude Code")
+        micKey.addAction(UIAction { [weak session] _ in UIDevice.current.playInputClick(); session?.dictate() }, for: .primaryActionTriggered)
+        micKey.isHidden = true
+        let ends = UIStackView(arrangedSubviews: [micKey, paste])
+        ends.spacing = 6
+        ends.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(ends)
         NSLayoutConstraint.activate([
-            paste.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
-            paste.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),
+            ends.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            ends.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),
         ])
-        scrollTrailing = paste.leadingAnchor
+        scrollTrailing = ends.leadingAnchor
         NSLayoutConstraint.activate([
             // (the safe area: on its side the Dynamic Island covers the row's ends)
             hide.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -6),
@@ -179,6 +190,8 @@ final class KeyBar: UIInputView {
         key.configuration = cfg
         key.accessibilityLabel = on ? String(localized: "Copy") : String(localized: "Paste")
     }
+
+    func setMicrophone(_ on: Bool) { if micKey.isHidden == on { micKey.isHidden = !on } }
 
     func updateCtrl() {
         guard var cfg = ctrlButton.configuration else { return }

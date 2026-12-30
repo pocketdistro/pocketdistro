@@ -20,6 +20,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     var service: String?
     @Published var title = "bash"
     @Published var exited = false
+    @Published var cut: AgentWork.Cut?           // (an agent's work that iOS cut off: ShellView offers to go on)
     private let handleLock = NSLock()
     private var native: NativeSession?
     private(set) var handle: NativeSession? {
@@ -97,6 +98,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if let bar = terminal.inputAccessoryView as? KeyBar, bar.layout == layout { keyBar = bar; return }
         let bar = KeyBar(session: self, layout: layout)
         keyBar = bar
+        bar.setMicrophone(program == "claude")
         if terminal.selectionActive { bar.setCopy(true) }          // (never through `view` in here: it is still being made)
         terminal.inputAccessoryView = bar
         if terminal.isFirstResponder { terminal.reloadInputViews() }
@@ -283,6 +285,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         handle = NativeSession(raw, context: ctx)
         if service != nil { handle?.use(lx_session_whole) }
         resumed = res != 0
+        if handle != nil, service == nil { cut = AgentWork.cut(id) }
         if handle == nil {                                         // (no blank tab: say why)
             self.link = nil
             let root = distro.root.path
@@ -370,10 +373,30 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         var buf = [CChar](repeating: 0, count: 64)
         handle.use { lx_session_title($0, &buf, 64) }
         let t = tabTitle(String(cString: buf))
-        if t != title { title = t }
+        if t != title { title = t; programChanged() }
+    }
+
+    /// Another program is in the foreground: the microphone key, and what an agent's work needs to go on.
+    private func programChanged() {
+        let p = program
+        keyBar?.setMicrophone(p == "claude")
+        guard service == nil else { return }
+        if AgentWork.names[p] != nil { cut = nil }                 // (started by hand)
+        AgentWork.note(id, program: p, atPrompt: atPrompt(p)) { [weak self] in self?.dropFolder().path }
+    }
+
+    /// Goes on with the agent's work that was cut off.
+    func goOn() {
+        guard let c = cut else { return }
+        cut = nil
+        AgentWork.forget(id)
+        sendKeys(Array((AgentWork.command(c) + "\r").utf8))
+        showKeyboard()
     }
 
     func shellEnded() {
+        AgentWork.forget(id)
+        cut = nil
         link?.cut()
         link = nil
         unsent = []
@@ -412,6 +435,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     }
 
     func close() {
+        AgentWork.forget(id)
         if webRunning { WebEngine.shared.close(self); webID = nil }
         link?.cut()
         link = nil

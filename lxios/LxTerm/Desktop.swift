@@ -181,7 +181,7 @@ final class Desktop: ObservableObject {
             }
         }
         if case .page(let u) = w.kind, Desktop.isLinuxApp(u) {
-            m.web.configuration.userContentController.addUserScript(WKUserScript(source: LinuxAppPage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            m.web.configuration.userContentController.addUserScript(WKUserScript(source: LinuxAppPage.script + TrackPad.Pad.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
             m.web.allowsBackForwardNavigationGestures = false
             m.web.scrollView.isScrollEnabled = false
         }
@@ -259,6 +259,33 @@ final class Desktop: ObservableObject {
     /// (the keyboard makes the area smaller too, for a moment: windows stay where they are)
     var keyboardShownNow = false
     var tall: CGFloat = 0                                          // (the desktop's height without the keyboard)
+
+    /// The fold of an iPhone Duo on the desktop, if it has one.
+    @Published var fold: Fold?
+    func see(_ f: Fold?) {
+        if f == nil, fold != nil, keyboardShownNow { return }      // (the keyboard's part of the display is not the desktop's: the fold is still there)
+        if f != fold { fold = f }
+    }
+    /// Half open: a window on each side of the fold, none across it.
+    var folded: Fold? { fold?.active == true ? fold : nil }
+
+    /// Where a window is while the display is half open. Like a laptop: the front one above, the one
+    /// before it below. Like a book: the front one and the one before it, the older on the left, so
+    /// that a tap changes no places.
+    func foldedPlace(_ id: UUID, _ f: Fold, _ area: CGSize) -> CGRect {
+        let (first, second) = f.halves(area), shown = windows.filter { !$0.minimized }
+        guard let front = shown.last else { return first }
+        if f.across { return id == front.id ? first : second }
+        guard let other = shown.dropLast().last else { return first }
+        let left = front.born < other.born ? front.id : other.id
+        return id == left || (id != front.id && other.id == left) ? first : second
+    }
+
+    /// Half open like a laptop with a Linux program in front: the lower half is its trackpad.
+    var trackPadFor: Window? {
+        guard let f = folded, f.across, let w = front, case .page(let u) = w.kind, Desktop.isLinuxApp(u) else { return nil }
+        return w
+    }
 
     /// A phone held upright: one window at a time, filling the desktop.
     var compact: Bool { area.width < 700 }
@@ -357,6 +384,10 @@ final class Desktop: ObservableObject {
         guard let i = windows.firstIndex(where: { $0.id == id }) else { return }
         let x = finger.x, y = finger.y                                  // (the finger, on the desktop)
         let half = CGSize(width: area.width / 2, height: keyboardShownNow ? max(area.height, tall) : area.height)
+        if let f = fold, !f.across, x < 24 || x > area.width - 24 {     // (an iPhone Duo lying flat: up to the fold, not over it)
+            let (l, r) = f.halves(CGSize(width: area.width, height: half.height))
+            windows[i].frame = x < 24 ? l : r; return
+        }
         if x < 24 { windows[i].frame = CGRect(origin: .zero, size: half); return }
         if x > area.width - 24 { windows[i].frame = CGRect(origin: CGPoint(x: area.width / 2, y: 0), size: half); return }
         if y < 12 { windows[i].maximized = true; return }
@@ -791,6 +822,7 @@ struct DesktopView: View {
                     ZStack(alignment: .topLeading) {
                         Wallpaper()
                         DesktopIcons(showPrograms: $showPrograms)
+                            .padding(.top, desk.folded.map { $0.across ? $0.frame.maxY : 0 } ?? 0)   // (like a laptop: below the fold)
                     }
                     .onDrop(of: [.item], isTargeted: nil) { desk.dropped($0); return true }   // (files from other apps)
                     ForEach(desk.windows) { w in
@@ -800,9 +832,21 @@ struct DesktopView: View {
                                 .transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))   // (opens, closes, minimizes like a Mac's)
                         }
                     }
+                    if let w = desk.trackPadFor, let f = desk.folded, f.halves(proxy.size).1.height > 80 {
+                        let r = f.halves(proxy.size).1
+                        TrackPad(web: desk.page(w).web)
+                            .background(RoundedRectangle(cornerRadius: 18).fill(.regularMaterial))
+                            .overlay {
+                                Text("Trackpad: tap to click, two fingers to scroll").font(.footnote).foregroundStyle(.secondary).allowsHitTesting(false)
+                            }
+                            .padding(10)
+                            .frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
+                            .zIndex(1000)
+                    }
                 }
                 .coordinateSpace(name: "desk")                     // (a window's drag measured on the desktop, not on the window that moves)
                 .animation(.spring(duration: 0.28), value: desk.windows.map { "\($0.id)\($0.minimized)" })
+                .onChange(of: Fold.of(proxy), initial: true) { _, f in desk.see(f) }
                 .onAppear {
                     desk.keyboardShownNow = false; desk.area = proxy.size; desk.tall = proxy.size.height
                     desk.sync(with: store); desk.keepInside()      // (the device may have been turned outside the Desktop)
@@ -1246,6 +1290,7 @@ struct DesktopWindowView: View {
     @State private var resize: CGSize = .zero
 
     private var frame: CGRect {
+        if let f = desk.folded { return desk.foldedPlace(window.id, f, area) }
         if window.maximized { return CGRect(origin: .zero, size: area) }      // (a phone too: green makes it a window you move)
         if desk.halves {                                           // a phone on its side: the front window right, the one before it left
             let w = (area.width - 6) / 2
@@ -1272,16 +1317,17 @@ struct DesktopWindowView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10))
         .overlay(RoundedRectangle(cornerRadius: window.maximized ? 0 : 10).stroke(.primary.opacity(isFront ? 0.25 : 0.1), lineWidth: 1))
-        .overlay(alignment: .bottomTrailing) { if !window.maximized && !desk.halves { resizeHandle } }
+        .overlay(alignment: .bottomTrailing) { if !window.maximized && !fixedPlace { resizeHandle } }
         .scaleEffect(drag == .zero ? 1 : 1.015)                  // lifted while it moves, set down with a little spring
         .shadow(color: .black.opacity(drag != .zero ? 0.65 : isFront ? 0.55 : 0.3), radius: drag != .zero ? 28 : isFront ? 18 : 8, y: drag != .zero ? 12 : 6)
         .animation(.spring(duration: 0.3, bounce: 0.25), value: drag == .zero)
         .frame(width: frame.width, height: frame.height)
+        .opacity(frame.height < 60 ? 0 : 1)                       // (half open like a laptop, the keyboard covers the lower one)
         .offset(x: frame.minX + (fixedPlace || window.maximized ? drag.width : 0), y: frame.minY + (fixedPlace ? drag.height : 0))
     }
 
     /// A phone on its side (two halves): a drag only hints (a swipe to the next window, down to put it away).
-    private var fixedPlace: Bool { desk.halves }
+    private var fixedPlace: Bool { desk.halves || desk.folded != nil }
 
     private var titleBar: some View {
         HStack(spacing: 8) {
@@ -1388,7 +1434,7 @@ struct DesktopWindowView: View {
     @ViewBuilder private var content: some View {
         switch window.kind {
         case .shell(let id):
-            if let s = store.session(id) { TerminalHost(session: s, focus: false).id(s.id) } else { Color.black }
+            if let s = store.session(id) { ShellView(session: s, focus: false).id(s.id) } else { Color.black }
         case .page(let u) where Desktop.isLinuxApp(u):
             LinuxAppPage(model: desk.page(window), app: Launcher.at(u.port), keyboard: desk.keyboard(window),
                          opened: { if let p = u.port { desk.opening.remove(p) } },

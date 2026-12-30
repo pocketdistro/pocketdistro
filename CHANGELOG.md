@@ -3,6 +3,12 @@
 Pocket Distro was called LxTerm until November 2026. Versions are App Store versions;
 builds in between go to TestFlight first.
 
+## Later
+
+- Claude Code or Codex was working when the app was ended: its tab offers to go on with the conversation.
+- A microphone key beside Paste while Claude Code runs: tap to talk, tap again to send.
+- iPhone Duo: windows on the Desktop keep to one side of the fold. Half open like a laptop, the lower half is a trackpad for Linux programs. Lying flat, the terminal uses the whole display.
+
 ## Next (in TestFlight)
 
 - A graphical program started in a terminal gets a window on the Desktop by itself: pygame, Tkinter, Matplotlib, xterm.
