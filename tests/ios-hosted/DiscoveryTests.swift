@@ -12,6 +12,14 @@ final class DiscoveryTests: XCTestCase {
         }
     }
 
+    /// Claude Code's own port is no server to open; one it starts is.
+    func testOwnPortsAreNotShown() {
+        for (program, port, inner) in [("claude", 55856, true), ("2.1.358", 55856, true), ("python3", 8000, false), ("python3.13", 55856, false),
+                                       ("node", 5173, false), ("", 8080, false), ("codex", 1455, true)] {
+            XCTAssertEqual(Ports.inner(.init(port: port, program: program)), inner, "\(program) \(port)")
+        }
+    }
+
     func testListeningSocketIsUniqueAndDisappearsOnReuse() async throws {
         let ports = Ports()
         let fd = socket(AF_INET, SOCK_STREAM, 0)

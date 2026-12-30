@@ -65,11 +65,16 @@ final class Ports: ObservableObject {
         first = false
     }
 
-    /// A Linux app's own display and its page (pocket-x), or a sign-in's way back: nothing to
-    /// open there, so no note and not in the lists (a tap showed a page that never loads).
+    /// A Linux app's own display and its page (pocket-x), a sign-in's way back, or what Claude Code
+    /// opens for itself: nothing to open there, so no note and not in the lists (a tap showed a page
+    /// that never loads, or "not found"). A server Claude Code starts is a program of its own.
     static func inner(_ p: Port) -> Bool {
-        p.program.hasPrefix("Xtigervnc") || p.program.contains("websockify")
+        claude(p.program) || p.program.hasPrefix("Xtigervnc") || p.program.contains("websockify")
             || (5910..<6000).contains(p.port) || (6010..<6100).contains(p.port) || (7010..<7100).contains(p.port) || p.port == 1455
+    }
+    /// Its file is called claude, or by its version once it has updated itself (…/versions/2.1.358).
+    private static func claude(_ program: String) -> Bool {
+        program == "claude" || program.wholeMatch(of: /\d+\.\d+\.\d+/) != nil
     }
     var shown: [Port] { list.filter { !Ports.inner($0) } }
 
