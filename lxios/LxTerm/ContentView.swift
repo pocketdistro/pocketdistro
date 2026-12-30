@@ -16,6 +16,7 @@ struct LxTermApp: App {
                     DispatchQueue.global(qos: .utility).async { _ = ProgramInstaller.Downloader.shared }   // (what was downloaded without the app comes now)
                 }
                 .modifier(CrashQuestion())
+                .task { await LookTest.run() }
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
                     if p == .active { KeepRunning.shared.back(); LinkedFolders.shared.lookAgain(); if VSCode.shared.running { VSCodeProxy.shared.start() } }
@@ -180,6 +181,7 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in
             if let u = n.object as? URL { browser = BrowserPage(url: BrowserView.local(u) ?? u) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .init("looksettings"))) { _ in showSettings = true }
         .onReceive(NotificationCenter.default.publisher(for: .lxCloseSheets)) { _ in showPrograms = false; showSettings = false }
         .onReceive(NotificationCenter.default.publisher(for: .lxTour)) { n in    // (screenshots: Tour.swift)
             switch n.object as? String {
@@ -467,5 +469,25 @@ enum ReviewAsk {
     static func asked() {
         d.set(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", forKey: "reviewAskedVersion")
         d.set(Date().timeIntervalSince1970, forKey: "reviewAskedAt")
+    }
+}
+
+@MainActor enum LookTest {
+    static func run() async {
+        let a = ProcessInfo.processInfo.arguments
+        func log(_ s: String) {
+            let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("dl.txt")
+            let t = ((try? String(contentsOf: u, encoding: .utf8)) ?? "") + s + "\n"; try? t.write(to: u, atomically: true, encoding: .utf8)
+        }
+        if a.contains("-reporttest") { try? await Task.sleep(for: .seconds(4)); Report.open(error: "Could not unpack the download: usr/lib/x: cannot write archive entry (Input/output error)") }
+        if a.contains("-settingstest") { try? await Task.sleep(for: .seconds(4)); NotificationCenter.default.post(name: .init("looksettings"), object: nil) }
+        guard a.contains("-dlkill") || a.contains("-dltest") else { return }
+        while !Distro.debian.installed { try? await Task.sleep(for: .seconds(1)) }
+        try? await Task.sleep(for: .seconds(4))
+        if a.contains("-dlkill") {
+            Task { while true { if let f = LinuxAppStore.shared.progress["x-base"], f > 0.01 { log("killed at \(f)"); kill(getpid(), SIGKILL) }; try? await Task.sleep(for: .milliseconds(5)) } }
+        }
+        let t = Date(); let ok = await LinuxAppStore.shared.installBase()
+        log("installed \(ok) after \(Date().timeIntervalSince(t)) s, \(LinuxAppStore.shared.failure ?? "-")")
     }
 }

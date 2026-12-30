@@ -190,6 +190,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button { Report.open() } label: { Label("Report a Problem", systemImage: "exclamationmark.bubble") }
+                    Toggle("Ask after a crash", isOn: $askAfterCrash)
+                } footer: {
+                    Text("A report is an email that you see before it goes. Nothing is sent by itself.")
+                }
                 Section { ProSettingsRow() }
                 Section("Text") {
                     HStack {
@@ -274,12 +280,6 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("Erases everything installed or changed in the chosen distribution and puts a fresh copy in its place: Debian from the app, the others downloaded again. Use it if a system no longer starts.")
-                }
-                Section {
-                    Button { Report.open() } label: { Label("Report a Problem", systemImage: "exclamationmark.bubble") }
-                    Toggle("Ask after a crash", isOn: $askAfterCrash)
-                } footer: {
-                    Text("A report is an email that you see before it goes. Nothing is sent by itself.")
                 }
                 Section("About") {
                     Text("Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this device in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.")

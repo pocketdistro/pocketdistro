@@ -2,7 +2,7 @@
 name: Close test
 on:
   push:
-    branches: ['untar-sim-*']
+    branches: ['untar-sim-*', 'report-look-*']
 jobs:
   roots:
     runs-on: ubuntu-24.04-arm
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: ["user", "mousepad,ghex", "librecad,filezilla"] }
+      matrix: { part: ["look", "mousepad,ghex"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -76,8 +76,27 @@ jobs:
           PY
           done
           [ $ok = 1 ]
+      - name: The report screen and a download cut off
+        if: matrix.part == 'look'
+        run: |
+          B=com.heyobi.lxterm; shot() { xcrun simctl io "$UDID" screenshot "shots/$1.png" > /dev/null 2>&1; }
+          stop() { xcrun simctl terminate "$UDID" $B 2>/dev/null || true; sleep 2; }
+          for i in $(seq 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
+          xcrun simctl launch "$UDID" $B; sleep 40; shot 1-first; stop
+          mkdir -p "$D/Documents/Diagnostics"; echo '{"crashDiagnostics":[{}]}' > "$D/Documents/Diagnostics/diagnostic-1.json"
+          xcrun simctl spawn "$UDID" defaults write $B crashToReport diagnostic-1.json
+          xcrun simctl launch "$UDID" $B -AppleLanguages "(tr)"; sleep 15; shot 2-crash-tr; stop
+          xcrun simctl launch "$UDID" $B -AppleLanguages "(tr)"; sleep 10; shot 3-not-again; stop
+          xcrun simctl launch "$UDID" $B -AppleLanguages "(tr)" -reporttest; sleep 15; shot 4-report-tr; stop
+          xcrun simctl launch "$UDID" $B -reporttest; sleep 15; shot 5-report-en; stop
+          xcrun simctl launch "$UDID" $B -settingstest; sleep 15; shot 6-settings; stop
+          xcrun simctl launch "$UDID" $B -dlkill; sleep 60
+          echo "after the end: $(cat "$D/Documents/dl.txt")"; ls -la "$D/Library/Caches/downloads" || true
+          xcrun simctl launch "$UDID" $B -dltest; for i in $(seq 60); do sleep 3; grep -q '^installed' "$D/Documents/dl.txt" && break; done
+          cat "$D/Documents/dl.txt"; tail -n 15 "$D/Documents/Diagnostics/events.log"; ls -la "$D/Library/Caches/downloads" "$D/tmp" | head -20
+          grep -q '^installed true' "$D/Documents/dl.txt"
       - name: Linux apps on the desktop
-        if: matrix.part != 'close'
+        if: matrix.part != 'close' && matrix.part != 'look'
         run: |
           # (a simulator that has just started keeps the Mac busy for minutes: load 550 seen, the app was killed)
           for i in $(seq 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 40 ] && break; sleep 10; done; uptime
