@@ -26,11 +26,30 @@ if [ -n "$lxrun" ]; then
 else
     printf '\177ELF program' > "$R/usr/bin/dash"; printf '\177ELF program' > "$R/usr/bin/dirname"
 fi
+# the name of a socket that an ended program left (LibreOffice in /tmp: it never opened again)
+if [ -n "$lxrun" ]; then
+    cat > "$T/s.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+int main(int c, char **v) {
+    struct sockaddr_un a = { AF_UNIX, "/tmp/left" };
+    struct stat st;
+    if (c > 1) return bind(socket(AF_UNIX, SOCK_STREAM, 0), (struct sockaddr *)&a, sizeof a) != 0;
+    puts(!lstat("/tmp/left", &st) && S_ISSOCK(st.st_mode) ? "socket" : "no socket");
+    return (void)v, 0;
+}
+C
+    cc -static -O1 -o "$R/usr/bin/left" "$T/s.c"
+    "$lxrun" "$R" /usr/bin/left bind; [ "$("$lxrun" "$R" /usr/bin/left)" = socket ] || { echo "FAIL: no socket was left"; exit 1; }
+fi
 printf '#!/bin/sh\ndirname /a/b\n' > "$R/usr/local/bin/tool"
 printf '#!/bin/sh\n' > "$R/mnt/linked/theirs"
 echo text > "$R/root/notes.txt"; : > "$R/root/empty"
 echo key > "$R/root/.ssh/id_ed25519"; echo pub > "$R/root/.ssh/id_ed25519.pub"; echo key > "$R/etc/ssh/ssh_host_rsa_key"
-find "$R" -type f -exec chmod 644 {} +; chmod 755 "$R/root/.ssh"
+find "$R" -type f ! -name left -exec chmod 644 {} +; find "$R" -type f -name left -exec chmod a-x {} +; chmod 755 "$R/root/.ssh"
 is() { m=$(ls -ld "$R/$1" | cut -c1-10); [ "$m" = "$2" ] || { echo "FAIL $1: $m, not $2"; exit 1; }; }
 runs() { "$lxrun" "$R" /bin/dash -c 'PATH=/usr/bin:/usr/local/bin; dirname /a/b' 2>&1; }
 
@@ -45,5 +64,6 @@ is usr/bin/dash -rwxr-xr-x; is usr/bin/dirname -rwxr-xr-x; is usr/local/bin/tool
 is root/notes.txt -rw-r--r--; is root/empty -rw-r--r--; is mnt/linked/theirs -rw-r--r--
 is root/.ssh drwx------; is root/.ssh/id_ed25519 -rw-------; is root/.ssh/id_ed25519.pub -rw-r--r--; is etc/ssh/ssh_host_rsa_key -rw-------
 if [ -n "$lxrun" ]; then out=$(runs); echo "after: $out"; [ "$out" = /a ] || { echo "FAIL"; exit 1; }; fi
+if [ -n "$lxrun" ]; then [ "$("$lxrun" "$R" /usr/bin/left)" = socket ] || { echo "FAIL: the socket's name became a plain file"; exit 1; }; fi
 [ "$("$T/m" restore "$R")" = 0 ] || { echo "FAIL: a second run changes files"; exit 1; }
 echo "modes: all checks passed"

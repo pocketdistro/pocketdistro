@@ -700,12 +700,13 @@ static uint32_t owner(const struct aoi_proc *p, const char *g)
 
 /* A bound AF_UNIX name is an empty file with this mode, one no program gives a file. Ordinary bits
  * only: an iPhone refuses set-group-ID, the mark until 1.1.0 (140) - there a name was a plain file,
- * LibreOffice did not clear away the one an ended app had left, and never opened again. */
+ * LibreOffice did not clear away the one an ended app had left, and never opened again. The same on
+ * a new iPhone, where files come without their execute bits: the mark without them is one too. */
 #define SOCK_MODE 0613
 static int is_sock(const struct stat *st)
 {
     mode_t m = st->st_mode & 07777;
-    return S_ISREG(st->st_mode) && !st->st_size && (m == SOCK_MODE || m == 02600);
+    return S_ISREG(st->st_mode) && !st->st_size && (m == SOCK_MODE || m == (SOCK_MODE & ~0111) || m == 02600);
 }
 
 static void lx_stat(const struct stat *st, uint8_t *o, uint32_t uid)
