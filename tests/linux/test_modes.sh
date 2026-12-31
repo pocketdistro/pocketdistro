@@ -2,7 +2,7 @@
 # A distribution whose files lost their execute bits on the way to another iPhone (modes.c): Debian's
 # sh finds no program, then finds them again after the repair.
 # usage: sh tests/linux/test_modes.sh [LXRUN]   (arm64 Debian or Ubuntu; without LXRUN only the files are checked)
-set -eu
+set -eu; export LXRUN_QUIET=1
 cd "$(dirname "$0")/../.."; lxrun=${1:-}; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cat > "$T/m.c" <<'C'
 #include <stdio.h>
