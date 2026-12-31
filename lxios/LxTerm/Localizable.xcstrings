@@ -7927,6 +7927,20 @@
         "zh-Hant": { "stringUnit": { "state": "translated", "value": "要繼續上次的對話嗎？" } }
       }
     },
+    "Getting Linux ready on this device": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Linux bu aygıtta hazırlanıyor" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在此设备上准备 Linux" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在此裝置上準備 Linux" } }
+      }
+    },
+    "Your files came from another device or a backup. Their permissions are put in order once. It can take a minute.": {
+      "localizations": {
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyaların başka bir aygıttan ya da yedekten geldi. İzinleri bir kez düzenleniyor. Bir dakika sürebilir." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "你的文件来自另一台设备或备份。文件权限只需整理一次，可能需要一分钟。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "你的檔案來自另一部裝置或備份。檔案權限只需整理一次，可能需要一分鐘。" } }
+      }
+    },
     "Website": {
       "localizations": {
         "tr": {

@@ -30,6 +30,7 @@ jobs:
           done
           if [ -f tests/linux/test_untar.py ]; then python3 tests/linux/test_untar.py -v; fi
           sh tests/linux/test_untar_two.sh
+          sh tests/linux/test_modes.sh "$PWD/build/lxrun"
           python3 tests/linux/test_simulator_status.py -v
       - name: Run the ARM64 guest checks
         run: |
@@ -108,6 +109,7 @@ jobs:
           xcrun simctl uninstall "$UDID" com.heyobi.lxterm
           xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/LxTerm.app
           bash scripts/check-simulator.sh "$UDID" shots
+          bash scripts/sim-moved.sh "$UDID" shots
       - name: Remove disposable simulator
         if: always() && env.UDID != ''
         run: xcrun simctl delete "$UDID"

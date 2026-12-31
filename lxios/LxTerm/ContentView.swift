@@ -36,7 +36,10 @@ struct RootView: View {
 
     var body: some View {
         switch store.phase {
-        case .unpacking(let f): SetupView(progress: f)
+        case .unpacking(let f):
+            SetupView(title: "Preparing Debian", detail: "Debian 13 is unpacked onto this device once. It takes a few seconds.") { ProgressView(value: f) }
+        case .moving:
+            SetupView(title: "Getting Linux ready on this device", detail: "Your files came from another device or a backup. Their permissions are put in order once. It can take a minute.") { ProgressView() }
         case .failed(let e): FailedView(error: e)
         case .ready:
             Group { if desktopOn && Pro.shared.unlocked { DesktopView() } else { MainView() } }
@@ -46,17 +49,18 @@ struct RootView: View {
     }
 }
 
-/// First launch: Debian is unpacked into the app's own storage.
-struct SetupView: View {
-    let progress: Double
+/// First launch: Debian is unpacked into the app's own storage. Or the first one on a new device.
+struct SetupView<Progress: View>: View {
+    let title: LocalizedStringKey, detail: LocalizedStringKey
+    @ViewBuilder let progress: Progress
     var body: some View {
         VStack(spacing: 22) {
             Image(systemName: "terminal")
                 .font(.system(size: 54, weight: .light))
                 .foregroundStyle(.green)
-            Text("Preparing Debian").font(.title2.bold())
-            ProgressView(value: progress).frame(maxWidth: 260)
-            Text("Debian 13 is unpacked onto this device once. It takes a few seconds.")
+            Text(title).font(.title2.bold()).multilineTextAlignment(.center)
+            progress.frame(maxWidth: 260)
+            Text(detail)
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 300)
         }
         .padding()

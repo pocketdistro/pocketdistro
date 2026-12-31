@@ -3,3 +3,4 @@
 /* The Programs screen's .zip extractor (unzip.c). */
 #include "unzip.h"
 #include "untar.h"
+#include "modes.h"

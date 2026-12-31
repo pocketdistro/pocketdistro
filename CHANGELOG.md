@@ -8,6 +8,7 @@ builds in between go to TestFlight first.
 - Claude Code or Codex was working when the app was ended: its tab offers to go on with the conversation.
 - A microphone key beside Paste while Claude Code runs: tap to talk, tap again to send.
 - iPhone Duo: windows on the Desktop keep to one side of the fold. Half open like a laptop, the lower half is a trackpad for Linux programs. Lying flat, the terminal uses the whole display.
+- Fixed: after moving to a new iPhone, or restoring a backup, scripts in Debian and VS Code said "Permission denied": files had lost their execute permission on the way. The app gives it back, once, and makes SSH keys private again.
 
 ## 1.2.0
 

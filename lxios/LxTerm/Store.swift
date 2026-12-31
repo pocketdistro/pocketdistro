@@ -5,7 +5,7 @@ import UIKit
 /// The app's state: is Debian unpacked, the open sessions (tabs), which one is shown.
 @MainActor
 final class Store: ObservableObject {
-    enum Phase: Equatable { case unpacking(Double), ready, failed(String) }
+    enum Phase: Equatable { case unpacking(Double), moving, ready, failed(String) }
 
     @Published var phase: Phase = .unpacking(0)
     @Published var sessions: [Session] = []
@@ -65,8 +65,25 @@ final class Store: ObservableObject {
         Appearance.migrate()
         try? FileManager.default.createDirectory(at: Store.sessionsDir, withIntermediateDirectories: true)
         Distro.finishRepairs()
-        if FileManager.default.fileExists(atPath: Store.okFile.path) || Distro.debianRemoved { ready(); return }
+        if FileManager.default.fileExists(atPath: Store.okFile.path) || Distro.debianRemoved { settle(); return }
         unpack()
+    }
+
+    /// Distributions that came from another iPhone or a backup without their files' execute bits (modes.h).
+    nonisolated private static var movedRoots: [URL] { Distro.installed.map(\.root).filter { aoi_modes_lost($0.path) != 0 } }
+
+    /// Those get them back before the first shell; everybody else starts at once.
+    private func settle() {
+        let roots = Store.movedRoots
+        guard !roots.isEmpty else { ready(); return }
+        phase = .moving
+        let files = SharedFiles.shared.root, time = BackgroundTime("Prepare files")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let began = Date()
+            let changed = (roots + [files]).reduce(UInt(0)) { $0 + aoi_modes_restore($1.path) }
+            Diagnostics.note("moved here: \(roots.count) distributions, \(changed) file modes given back in \(Int(Date().timeIntervalSince(began))) s")
+            DispatchQueue.main.async { time.end(); self.ready() }
+        }
     }
 
     private func unpack() {
@@ -103,6 +120,7 @@ final class Store: ObservableObject {
     static func prepareEngine(again: Bool = false) -> Bool {
         if !engineReady { Distro.finishRepairs() }
         guard FileManager.default.fileExists(atPath: okFile.path) || Distro.debianRemoved else { return false }
+        if !engineReady, !again, !movedRoots.isEmpty { return false }   // (a shortcut before the app put them in order)
         if !engineReady || again {                                 // (again: a fresh root after Reset)
             engineReady = true
             let fast = UserDefaults.standard.object(forKey: "acceleration") as? Bool ?? true   // Settings › Speed-ups
