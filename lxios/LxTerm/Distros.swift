@@ -334,6 +334,8 @@ struct Distro: Identifiable, Hashable {
             w=$!
             echo "$1 is on display :$n. Close its window, or press Ctrl-C here, to stop it."
             "$@"
+            r=$?
+            [ $r = 0 ] || echo "$1 ended with code $r."
             echo ended > $step
             kill $s $w $x 2> /dev/null
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n

@@ -161,12 +161,24 @@ struct LinuxAppPage: View {
 
     @ViewBuilder private var failed: some View {
         Text("\(app?.name ?? "Linux") did not open.").font(.headline)
+        if let w = lastWords {
+            Text(verbatim: w).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+                .lineLimit(8).frame(maxWidth: 520, alignment: .leading)
+        }
         if let app {
             if !app.ofTab { Button("Open again") { step = ""; late = false; again(app); tries += 1 }
                 .buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent) }
             if !app.byUser, !app.ofTab { ReportButton(error: String(localized: "\(app.name) did not open.")).font(.footnote) }
         }
         terminal
+    }
+
+    /// The last lines it printed: they say why it did not open.
+    private var lastWords: String? {
+        guard let app, let s = store.service(app.id) else { return nil }
+        let l = Headless.plain(s.tail(2000)).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.contains(" is on display :") }.suffix(4)
+        return l.isEmpty ? nil : l.joined(separator: "\n")
     }
 
     /// What it prints (its first lines say why it did not open).
