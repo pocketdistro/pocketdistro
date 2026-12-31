@@ -820,9 +820,11 @@ struct DesktopView: View {
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
                     ZStack(alignment: .topLeading) {
-                        Wallpaper()
+                        Wallpaper(mark: desk.trackPadFor == nil)
                         DesktopIcons(showPrograms: $showPrograms)
                             .padding(.top, desk.folded.map { $0.across ? $0.frame.maxY : 0 } ?? 0)   // (like a laptop: below the fold)
+                            .opacity(desk.trackPadFor == nil ? 1 : 0)   // (they showed through the trackpad)
+                            .accessibilityHidden(desk.trackPadFor != nil)
                     }
                     .onDrop(of: [.item], isTargeted: nil) { desk.dropped($0); return true }   // (files from other apps)
                     ForEach(desk.windows) { w in
@@ -971,6 +973,7 @@ struct DesktopView: View {
 
 /// The background: Pocket Distro's colours, quiet.
 struct Wallpaper: View {
+    var mark = true
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         ZStack {
@@ -983,6 +986,7 @@ struct Wallpaper: View {
                 Text("Pocket Distro").font(.system(size: 30, weight: .thin, design: .rounded))
             }
             .foregroundStyle(.primary.opacity(0.13))
+            .opacity(mark ? 1 : 0)
         }
         .ignoresSafeArea()
     }
@@ -1171,7 +1175,7 @@ struct Launcher: Identifiable {
         linuxApp(8, "meld", "Meld", "rectangle.split.2x1", "meld", "meld").needs(474, 406),
         linuxApp(9, "qalculate", "Qalculate!", "function", "qalculate-gtk", "qalculate-gtk").needs(788, 520),
         linuxApp(10, "wxmaxima", "wxMaxima", "sum", "wxmaxima", "wxmaxima").needs(719, 400),
-        linuxApp(11, "librecad", "LibreCAD", "pencil.and.ruler", "librecad", "librecad").needs(720, 440),
+        linuxApp(11, "librecad", "LibreCAD", "pencil.and.ruler", "librecad", "librecad").needs(720, 600),   // (its panels lay over each other when lower; it asks for 704, too small to read above a fold)
         linuxApp(12, "filezilla", "FileZilla", "arrow.up.arrow.down.circle", "filezilla", "filezilla").needs(696, 506),
         linuxApp(13, "dia", "Dia", "flowchart", "dia", "dia").needs(536, 423),
         linuxApp(14, "ghex", "GHex", "number", "ghex", "ghex").needs(418, 300),
