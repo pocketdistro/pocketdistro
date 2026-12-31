@@ -334,6 +334,15 @@ static long peak_rss_mib(void)
 
 extern uint64_t aoi_syscall_count;
 
+/* LXRUN_DISPLAY=N: X display N comes later (tests); every other one does not. */
+static int want_display;
+static int display_wanted(int n, const char *program)
+{
+    static int told;
+    if (!__atomic_fetch_or(&told, n == want_display, __ATOMIC_RELAXED) && n == want_display) printf("[lxrun] display %d for %s\n", n, program), fflush(stdout);
+    return n == want_display;
+}
+
 int main(int argc, char **argv)
 {
     static const char *base_env[] = {
@@ -363,6 +372,7 @@ int main(int argc, char **argv)
         }
         if (argc > a) aoi_proc_mount_points(argv[a]);
     }
+    if (getenv("LXRUN_DISPLAY")) { want_display = atoi(getenv("LXRUN_DISPLAY")); aoi_display_wanted = display_wanted; }
     enum aoi_stop st;
     double t0, t1;
     while (base_env[ne]) { envp[ne] = base_env[ne]; ne++; }

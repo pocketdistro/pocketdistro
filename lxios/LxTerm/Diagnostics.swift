@@ -7,8 +7,8 @@ import UIKit
 /// (links opened, servers started, memory warnings). Nothing leaves the phone.
 final class Diagnostics: NSObject, MXMetricManagerSubscriber {
     static let shared = Diagnostics()
-    private static let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Diagnostics")
-    private static let events = dir.appendingPathComponent("events.log")
+    static let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Diagnostics")
+    static let events = dir.appendingPathComponent("events.log")
     private static let queue = DispatchQueue(label: "diagnostics")
 
     func start() {
@@ -50,6 +50,7 @@ final class Diagnostics: NSObject, MXMetricManagerSubscriber {
         for p in payloads {
             let name = "diagnostic-\(Int(p.timeStampEnd.timeIntervalSince1970)).json"
             try? p.jsonRepresentation().write(to: Self.dir.appendingPathComponent(name))
+            if p.crashDiagnostics?.isEmpty == false { UserDefaults.standard.set(name, forKey: Report.crashKey) }
             Self.note("iOS report saved: \(name) (crashes \(p.crashDiagnostics?.count ?? 0), hangs \(p.hangDiagnostics?.count ?? 0))")
         }
     }

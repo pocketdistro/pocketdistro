@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Prints the UDID of an available simulator with this exact name, creating it on the newest iOS runtime when the
 # runner image does not have one. If that runtime does not support the model, takes the newest of the same family
-# ("iPhone NN Pro" → highest NN). Usage: sim-device.sh "<device name>"
+# ("iPhone NN Pro" → highest NN). Usage: sim-device.sh "<device name>" [--new]
+# --new always creates a disposable device, so CI never reuses an existing installation.
 set -euo pipefail
 NAME_DEV=$1
-DEV=$(xcrun simctl list devices available -j | python3 -c "
+DEV=
+if [ "${2:-}" != --new ]; then
+  DEV=$(xcrun simctl list devices available -j | python3 -c "
 import json, sys
 name = sys.argv[1]
 d = json.load(sys.stdin)['devices']
@@ -13,6 +16,7 @@ for r in sorted([r for r in d if 'iOS' in r], reverse=True):
         if x['name'] == name:
             print(x['udid']); sys.exit()
 " "$NAME_DEV")
+fi
 if [ -z "$DEV" ]; then
   read -r TYPE RT < <(xcrun simctl list runtimes -j | python3 -c "
 import json, re, sys

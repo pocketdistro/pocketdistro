@@ -142,7 +142,7 @@ struct FilesWindow: View {
         }
         .buttonStyle(.plain).font(.footnote)
         .padding(.horizontal, 6).frame(height: 36)
-        .background(Color(white: 0.11))
+        .background(Color.shade(0.11))
     }
 
     private func key(_ s: String) -> some View { Image(systemName: s).frame(width: 36, height: 36).contentShape(Rectangle()) }
@@ -363,7 +363,7 @@ struct EditorWindow: View {
                         .disabled(!file.unsaved).keyboardShortcut("s", modifiers: .command)
                 }
             }
-            .font(.footnote).padding(.horizontal, 10).frame(height: 36).background(Color(white: 0.11))
+            .font(.footnote).padding(.horizontal, 10).frame(height: 36).background(Color.shade(0.11))
             if file.changedOutside {
                 HStack {
                     Text("A program changed this file.").font(.caption)
@@ -377,9 +377,9 @@ struct EditorWindow: View {
                 TextEditor(text: $file.text)
                     .font(.system(size: 14, design: .monospaced))
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .scrollContentBackground(.hidden).background(Color(white: 0.06))
+                    .scrollContentBackground(.hidden).background(Color.shade(0.06))
             } else {
-                Color(white: 0.06)
+                Color.shade(0.06)
             }
         }
         .task { while !Task.isCancelled { file.look(); await Pause.main(2) } }

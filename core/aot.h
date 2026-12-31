@@ -46,6 +46,6 @@ void aoi_aot_mapped(struct aoi_proc *p, uint64_t a, uint64_t len, uint64_t off, 
 void aoi_aot_unmapped(struct aoi_proc *p, uint64_t a, uint64_t len);
 
 /* Calls into translated code, and instructions they ran (LXRUN_STATS). */
-extern uint64_t aoi_aot_runs, aoi_aot_insns;
+extern _Atomic uint64_t aoi_aot_runs, aoi_aot_insns;
 
 #endif

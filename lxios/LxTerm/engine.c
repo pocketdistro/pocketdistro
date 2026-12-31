@@ -6,11 +6,14 @@
 #include "untar.h"
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
+#include <netinet/tcp.h>
 #include <pthread.h>
 #include <resolv.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -23,10 +26,11 @@ struct lx_session {
     struct aoi_proc *p;
     struct aoi_tty *tty;
     char snap[1024];
-    void (*out)(void *ctx, const char *s, size_t n);
+    void (*cleanup)(void *ctx);
     void (*exited)(void *ctx);
     void *ctx;
-    volatile int closing, running;
+    unsigned refs;
+    int closing;
     pthread_mutex_t mu;                                            /* p: its thread frees it when the shell ends, */
 };                                                                 /* while the app may be asking about it */
 
@@ -113,39 +117,115 @@ void lx_engine_prepare_root(const char *root)
     mkdir(d, 0755);
 }
 
-int lx_engine_listening(int *ports, char *names, int max)
+static int add_listener(int fd, int *ports, char *names, int n)
 {
-    struct rlimit rl;
-    int fd, n = 0, top = 16384, i;                                /* (Ports: the listening sockets among them) */
-    if (!getrlimit(RLIMIT_NOFILE, &rl) && rl.rlim_cur < (rlim_t)top) top = (int)rl.rlim_cur;
-    for (fd = 0; fd < top && n < max; fd++) {
-        int acc = 0, type = 0;
-        socklen_t l = sizeof acc;
-        struct sockaddr_storage sa;
-        socklen_t sl = sizeof sa;
-        int port = 0;
+    int acc = 0, type = 0, port = 0;
+    socklen_t l = sizeof type;
+    struct sockaddr_storage sa;
+    socklen_t sl = sizeof sa;
+    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &l) || type != SOCK_STREAM) return n;
+    l = sizeof acc;
+    int known = !getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &acc, &l);
+    if (known && !acc) return n;
+    if (getsockname(fd, (struct sockaddr *)&sa, &sl)) return n;
+    if (sa.ss_family == AF_INET) port = ntohs(((struct sockaddr_in *)&sa)->sin_port);
+    else if (sa.ss_family == AF_INET6) port = ntohs(((struct sockaddr_in6 *)&sa)->sin6_port);
+    if (!port) return n;
+#if defined(__APPLE__) && defined(TCP_CONNECTION_INFO)
+    /* Darwin can return ENOPROTOOPT for SO_ACCEPTCONN. Check the TCP
+     * state instead of guessing from the port (including bind to port 0).
+     * TCPS_LISTEN is 1 in Darwin's tcp_fsm.h, not shipped in the iOS SDK. */
+    if (!known) {
+        struct tcp_connection_info tcp;
+        l = sizeof tcp;
+        if (!getsockopt(fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &tcp, &l) && l) {
+            if (tcp.tcpi_state != 1) return n;
+            known = 1;
+        }
+    }
+#endif
+    if (!known) {                                               /* neither query available */
         struct sockaddr_storage peer;
         socklen_t pl = sizeof peer;
-        int known;
-        l = sizeof type;
-        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &l) || type != SOCK_STREAM) continue;
-        l = sizeof acc;
-        known = !getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &acc, &l);
-        if (known && !acc) continue;
-        if (getsockname(fd, (struct sockaddr *)&sa, &sl)) continue;
-        if (sa.ss_family == AF_INET) port = ntohs(((struct sockaddr_in *)&sa)->sin_port);
-        else if (sa.ss_family == AF_INET6) port = ntohs(((struct sockaddr_in6 *)&sa)->sin6_port);
-        else continue;
-        if (!known) {                                              /* (no SO_ACCEPTCONN: not connected, not an ephemeral port) */
-            if (!getpeername(fd, (struct sockaddr *)&peer, &pl) || errno != ENOTCONN || port >= 49152) continue;
-        }
-        for (i = 0; i < n && ports[i] != port; i++) {}
-        if (!port || i < n) continue;                              /* (IPv4 and IPv6 on one port: once) */
-        ports[n] = port;
-        if (aoi_proc_listener_name(port, names + 40 * n, 40)) names[40 * n] = 0;
-        n++;
+        if (!getpeername(fd, (struct sockaddr *)&peer, &pl) || errno != ENOTCONN || port >= 49152) return n;
     }
+    for (int i = 0; i < n; i++) if (ports[i] == port) return n;
+    ports[n] = port;
+    if (aoi_proc_listener_name(port, names + 40 * n, 40)) names[40 * n] = 0;
+    return n + 1;
+}
+
+int lx_engine_listening(int *ports, char *names, int max)
+{
+    int n = 0;
+    /* The live descriptor list also includes WebKit bridge and proxy sockets.
+     * Recheck each socket's current state: a remembered fd can be reused. */
+    DIR *dir = opendir("/dev/fd");
+    if (dir) {
+        int visible = 0, complete = 0;
+        while (n < max) {
+            errno = 0;
+            struct dirent *entry = readdir(dir);
+            if (!entry) { complete = !errno; break; }
+            if (entry->d_name[0] < '0' || entry->d_name[0] > '9') continue;
+            int fd = atoi(entry->d_name);
+            if (fd == dirfd(dir)) { visible = 1; continue; }
+            n = add_listener(fd, ports, names, n);
+        }
+        closedir(dir);
+        if (n == max || (complete && visible)) return n;
+    }
+    /* Some sandboxes hide /dev/fd. Retain the bounded fallback there. */
+    struct rlimit rl;
+    int top = 16384;
+    if (!getrlimit(RLIMIT_NOFILE, &rl) && rl.rlim_cur < (rlim_t)top) top = (int)rl.rlim_cur;
+    for (int fd = 0; fd < top && n < max; fd++) n = add_listener(fd, ports, names, n);
     return n;
+}
+
+/* ---------- displays for the programs of a tab ---------- */
+
+static struct { int asked, no; time_t at; } g_disp[LX_DISPLAYS];
+static pthread_mutex_t g_disp_mu = PTHREAD_MUTEX_INITIALIZER;
+static void (*g_disp_wanted)(int display, const char *program);
+
+/* Programs that only look for a display in passing (a clipboard, a setting, a bus): none for them. */
+static int only_looks(const char *name)
+{
+    static const char *const l[] = { "xclip", "xsel", "xset", "xdpyinfo", "xprop", "xhost", "xrdb", "xrandr", "xwininfo", "xlsclients", "xauth",
+        "vi", "vim", "vim.basic", "vim.gtk3", "vimdiff", "nvim", "dbus-launch", "at-spi-bus-launcher", "dbus-daemon", NULL };
+    int k;
+    for (k = 0; l[k]; k++) if (!strcmp(l[k], name)) return 1;
+    return 0;
+}
+
+static int display_wanted(int display, const char *program)
+{
+    int k = display - LX_DISPLAY0, call = 0, wait;
+    time_t now = time(NULL);
+    if (k < 0 || k >= LX_DISPLAYS || !g_disp_wanted || only_looks(program)) return 0;
+    pthread_mutex_lock(&g_disp_mu);
+    if (g_disp[k].no && now - g_disp[k].at > 1) g_disp[k].no = 0;  /* (all that waited have heard it) */
+    wait = !g_disp[k].no;
+    if (wait && !g_disp[k].asked) { g_disp[k].asked = 1; call = 1; }
+    pthread_mutex_unlock(&g_disp_mu);
+    if (call) g_disp_wanted(display, program);
+    return wait;
+}
+
+void lx_engine_displays(void (*wanted)(int display, const char *program))
+{
+    g_disp_wanted = wanted;
+    aoi_display_wanted = display_wanted;
+}
+
+void lx_engine_no_display(int display)
+{
+    int k = display - LX_DISPLAY0;
+    if (k < 0 || k >= LX_DISPLAYS) return;
+    pthread_mutex_lock(&g_disp_mu);
+    g_disp[k].asked = 0; g_disp[k].no = 1; g_disp[k].at = time(NULL);
+    pthread_mutex_unlock(&g_disp_mu);
 }
 
 const char *lx_unpack(const char *archive, const char *dir, unsigned long *files,
@@ -154,17 +234,68 @@ const char *lx_unpack(const char *archive, const char *dir, unsigned long *files
     return aoi_untar_gz_progress(archive, dir, files, progress, ctx);
 }
 
+/* Resolve host aliases (such as iOS /var) once per shell. Darwin can then
+ * check the common no-symlinks stat path in one lookup. Guest links still
+ * go through the guest resolver, relative to this root. */
+static const char *session_root(const char *root, char canonical[PATH_MAX])
+{
+    if (!root || !*root) root = g_root;
+    return realpath(root, canonical) && strlen(canonical) < AOI_PATH ? canonical : root;
+}
+
 static const char *const shell_env[] = {
     "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games", "HOME=/root", "USER=root", "LOGNAME=root",
     "SHELL=/bin/bash", "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8",
     "PROMPT_COMMAND=history -a",                                   /* the history survives the app being closed */
     "DEBCONF_NOWARNINGS=yes", NULL };
 
+static lx_session *session_new(void (*exited)(void *), void *ctx)
+{
+    lx_session *s = calloc(1, sizeof *s);
+    if (!s) return NULL;
+    s->p = calloc(1, sizeof *s->p);
+    if (!s->p || pthread_mutex_init(&s->mu, NULL)) { free(s->p); free(s); return NULL; }
+    s->exited = exited;
+    s->ctx = ctx;
+    s->refs = 1;
+    return s;
+}
+
+void lx_session_set_cleanup(lx_session *s, void (*cleanup)(void *))
+{
+    s->cleanup = cleanup;                                          /* caller still owns a reference */
+}
+
+void lx_session_release(lx_session *s)
+{
+    if (!s || __atomic_sub_fetch(&s->refs, 1, __ATOMIC_ACQ_REL)) return;
+    aoi_tty_release(s->tty);
+    if (s->cleanup) s->cleanup(s->ctx);
+    pthread_mutex_destroy(&s->mu);
+    free(s);
+}
+
+static void session_free_proc(struct aoi_proc *p)
+{
+    for (int i = 0; i < 3; i++)                                    /* (aoi_proc_free keeps fds 0-2: its terminal) */
+        if (p->fd[i].used && p->fd[i].host > 2) { close(p->fd[i].host); p->fd[i].used = 0; }
+    aoi_proc_free(p);
+    free(p);
+}
+
+static lx_session *session_failed(lx_session *s)
+{
+    session_free_proc(s->p);
+    aoi_tty_retire(s->tty);
+    lx_session_release(s);
+    return NULL;
+}
+
 static void *sess_main(void *arg)
 {
     lx_session *s = arg;
     struct aoi_proc *p;
-    int i;
+    int notify;
     for (;;) {
         enum aoi_stop st = aoi_proc_run(s->p, 0);
         if (st == AOI_RUN && !s->p->stop_request) continue;
@@ -173,42 +304,57 @@ static void *sess_main(void *arg)
     pthread_mutex_lock(&s->mu);
     p = s->p;
     s->p = NULL;
-    s->running = 0;
+    notify = !s->closing;
     pthread_mutex_unlock(&s->mu);
-    if (!s->closing && s->exited) s->exited(s->ctx);
-    for (i = 0; i < 3; i++)                                        /* (aoi_proc_free keeps fds 0-2: its terminal) */
-        if (p->fd[i].used && p->fd[i].host > 2) { close(p->fd[i].host); p->fd[i].used = 0; }
-    aoi_proc_free(p);                                              /* (its memory goes back now) */
-    free(p);
+    if (notify && s->exited) s->exited(s->ctx);
+    session_free_proc(p);
     aoi_tty_retire(s->tty);
+    lx_session_release(s);                                         /* worker */
     return NULL;
+}
+
+static lx_session *session_launch(lx_session *s)
+{
+    pthread_t th;
+    pthread_attr_t at;
+    if (pthread_attr_init(&at)) return session_failed(s);
+    s->refs = 2;                                                  /* caller and detached worker */
+    int failed = pthread_attr_setstacksize(&at, 8u << 20) ||
+                 pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED) ||
+                 pthread_create(&th, &at, sess_main, s);
+    pthread_attr_destroy(&at);
+    if (failed) { s->refs = 1; return session_failed(s); }
+    return s;
 }
 
 lx_session *lx_session_start(const char *root, const char *snap, int cols, int rows,
                              void (*out)(void *ctx, const char *s, size_t n),
                              void (*exited)(void *ctx), void *ctx, int service, int *resumed)
 {
-    lx_session *s = calloc(1, sizeof *s);
-    pthread_t th;
-    pthread_attr_t at;
+    lx_session *s;
     const char *argv[] = { "/bin/bash", "-l", NULL };
+    char display[24];
     const char *env[sizeof shell_env / sizeof *shell_env + 1];
-    char bash[1100];
+    char bash[1100], canonical[PATH_MAX];
     struct stat bs;
     size_t k;
-    if (!root || !*root) root = g_root;
+    root = session_root(root, canonical);
     for (k = 0; k < sizeof shell_env / sizeof *shell_env; k++) env[k] = shell_env[k];
-    if (service) { env[k - 1] = "LXTERM_SERVICE=1"; env[k] = NULL; }   /* (a program's window: it starts no systemctl services, they would end with it) */
+    if (service) env[k - 1] = "LXTERM_SERVICE=1";                  /* (a program's window: it starts no systemctl services, they would end with it) */
+    else {                                                         /* a tab: a program with windows finds a display (lx_engine_displays) */
+        static int tabs;
+        snprintf(display, sizeof display, "DISPLAY=:%d", LX_DISPLAY0 + __atomic_fetch_add(&tabs, 1, __ATOMIC_RELAXED) % LX_DISPLAYS);
+        env[k - 1] = display;
+    }
+    env[k] = NULL;
     snprintf(bash, sizeof bash, "%s/bin/bash", root);
     if (lstat(bash, &bs)) {                                        /* no bash (Alpine): its own shell */
         argv[0] = "/bin/sh";
         for (k = 0; env[k]; k++) if (!strncmp(env[k], "SHELL=", 6)) env[k] = "SHELL=/bin/sh";
     }
-    if (!s || !(s->p = calloc(1, sizeof *s->p))) { free(s); return NULL; }
-    s->out = out; s->exited = exited; s->ctx = ctx;
-    pthread_mutex_init(&s->mu, NULL);
+    if (!(s = session_new(exited, ctx))) return NULL;
     snprintf(s->snap, sizeof s->snap, "%s", snap ? snap : "");
-    if (!(s->tty = aoi_tty_new(out, ctx, cols, rows))) { free(s->p); free(s); return NULL; }
+    if (!(s->tty = aoi_tty_retain(aoi_tty_new(out, ctx, cols, rows)))) return session_failed(s);
     *resumed = 0;
     if (snap && *snap && aoi_snap_this_build(snap) && !aoi_snap_load(s->p, snap, root, NULL)) {
         aoi_proc_attach_tty_to(s->p, s->tty);                     /* its terminal is this session's now */
@@ -227,32 +373,24 @@ lx_session *lx_session_start(const char *root, const char *snap, int cols, int r
         *resumed = 1;
     } else {
         memset(s->p, 0, sizeof *s->p);
-        if (aoi_proc_exec(s->p, root, argv[0], 2, argv, env)) { aoi_tty_retire(s->tty); free(s->p); free(s); return NULL; }
+        if (aoi_proc_exec(s->p, root, argv[0], 2, argv, env)) return session_failed(s);
         aoi_proc_linux(s->p, "/root");
         aoi_proc_attach_tty_to(s->p, s->tty);
     }
     if (g_trace) { s->p->trace = g_trace; s->p->log = g_trace; s->p->trace_shared = 1; }
-    s->running = 1;
-    pthread_attr_init(&at);
-    pthread_attr_setstacksize(&at, 8u << 20);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&th, &at, sess_main, s)) { pthread_attr_destroy(&at); return NULL; }
-    pthread_attr_destroy(&at);
-    return s;
+    return session_launch(s);
 }
 
 lx_session *lx_session_run(const char *root, const char *command,
                            void (*out)(void *ctx, const char *s, size_t n), void (*exited)(void *ctx), void *ctx)
 {
-    lx_session *s = calloc(1, sizeof *s);
-    pthread_t th;
-    pthread_attr_t at;
+    lx_session *s;
     const char *argv[] = { "/bin/bash", "-lc", command, NULL };
     const char *env[sizeof shell_env / sizeof *shell_env + 1];
-    char bash[1100];
+    char bash[1100], canonical[PATH_MAX];
     struct stat bs;
     size_t k;
-    if (!root || !*root) root = g_root;
+    root = session_root(root, canonical);
     for (k = 0; k < sizeof shell_env / sizeof *shell_env; k++) env[k] = shell_env[k];
     env[k - 1] = "LXTERM_QUIET=1";                                 /* (no welcome text in a command's output) */
     env[k] = NULL;
@@ -261,10 +399,8 @@ lx_session *lx_session_run(const char *root, const char *command,
         argv[0] = "/bin/sh";
         for (k = 0; env[k]; k++) if (!strncmp(env[k], "SHELL=", 6)) env[k] = "SHELL=/bin/sh";
     }
-    if (!s || !(s->p = calloc(1, sizeof *s->p))) { free(s); return NULL; }
-    s->out = out; s->exited = exited; s->ctx = ctx;
-    pthread_mutex_init(&s->mu, NULL);
-    if (!(s->tty = aoi_tty_new(out, ctx, 120, 40))) { free(s->p); free(s); return NULL; }
+    if (!(s = session_new(exited, ctx))) return NULL;
+    if (!(s->tty = aoi_tty_retain(aoi_tty_new(out, ctx, 120, 40)))) return session_failed(s);
     {   /* plain text out: no \r added before \n (OPOST off) */
         uint8_t tio[44];
         uint32_t of;
@@ -272,16 +408,10 @@ lx_session *lx_session_run(const char *root, const char *command,
         memcpy(&of, tio + 4, 4); of &= ~(uint32_t)1; memcpy(tio + 4, &of, 4);
         aoi_tty_set(s->tty, tio, 36, 0);
     }
-    if (aoi_proc_exec(s->p, root, argv[0], 3, argv, env)) { aoi_tty_retire(s->tty); free(s->p); free(s); return NULL; }
+    if (aoi_proc_exec(s->p, root, argv[0], 3, argv, env)) return session_failed(s);
     aoi_proc_linux(s->p, "/root");
     aoi_proc_attach_tty_to(s->p, s->tty);
-    s->running = 1;
-    pthread_attr_init(&at);
-    pthread_attr_setstacksize(&at, 8u << 20);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&th, &at, sess_main, s)) { pthread_attr_destroy(&at); return NULL; }
-    pthread_attr_destroy(&at);
-    return s;
+    return session_launch(s);
 }
 
 void lx_session_input(lx_session *s, const char *b, size_t n) { if (s && s->tty) { aoi_tty_input(s->tty, b, n); aoi_wake_seq++; } }   /* (a reader waiting on it looks again now, first) */
@@ -339,12 +469,13 @@ void lx_session_whole(lx_session *s)
 
 void lx_session_close(lx_session *s)
 {
-    int sid = 0;
+    int sid = 0, tag;
     if (!s) return;
-    s->closing = 1;
     pthread_mutex_lock(&s->mu);
+    s->closing = 1;
+    tag = s->tag;
     if (s->p) { s->p->stop_request = 1; sid = s->p->sid; }
     pthread_mutex_unlock(&s->mu);
     if (sid) aoi_proc_kill_session(sid, 9);
-    aoi_proc_kill_tag(s->tag, 9);                                  /* (also when the program ended by itself: its helpers) */
+    aoi_proc_kill_tag(tag, 9);                                  /* (also when the program ended by itself: its helpers) */
 }

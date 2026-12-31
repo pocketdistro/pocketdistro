@@ -101,12 +101,13 @@ struct Distro: Identifiable, Hashable {
     /// Bytes used on this iPhone (slow for big trees: call off the main thread). Hard links
     /// (Ubuntu's coreutils are one program under a hundred names) count once.
     func diskUsage() -> Int64 {
-        guard let e = FileManager.default.enumerator(atPath: root.path) else { return 0 }
+        let path = root.path
+        guard let e = FileManager.default.enumerator(atPath: path) else { return 0 }
         var n: Int64 = 0
         var seen = Set<UInt64>()
-        while let rel = e.nextObject() as? String {
+        while !Task.isCancelled, let rel = e.nextObject() as? String {
             var st = stat()
-            guard lstat(root.path + "/" + rel, &st) == 0 else { continue }
+            guard lstat(path + "/" + rel, &st) == 0 else { continue }
             if st.st_nlink > 1, !seen.insert(UInt64(st.st_ino)).inserted { continue }
             n += Int64(st.st_blocks) * 512
         }
@@ -155,15 +156,17 @@ struct Distro: Identifiable, Hashable {
             let total = max(1, manifest.layers.reduce(0) { $0 + $1.size })
             try ProgramInstaller.needSpace(4 * total)
             var done: Int64 = 0
-            for layer in manifest.layers {
+            for (index, layer) in manifest.layers.enumerated() {
                 guard layer.mediaType.hasSuffix("gzip") else { throw Failure.format(layer.mediaType) }
                 let base = done
                 let file = try await reg.blob(layer.digest) { got in progress(0.95 * (Double(base) + 0.7 * Double(got)) / Double(total)) }
                 defer { try? fm.removeItem(at: file) }
                 guard try Distro.sha256(file) == layer.digest else { throw Failure.digest(String(layer.digest.prefix(19))) }
-                try Distro.unpack(file, into: tmpRoot) { f in progress(0.95 * (Double(base) + (0.7 + 0.3 * f) * Double(layer.size)) / Double(total)) }
+                let error = Archives.layer(file.path, tmpRoot.path, hasLower: index > 0) { f in
+                    progress(0.95 * (Double(base) + (0.7 + 0.3 * f) * Double(layer.size)) / Double(total))
+                }
+                if let error { throw Failure.unpack(error) }
                 done += layer.size
-                Distro.applyWhiteouts(tmpRoot)
             }
             image = "\(repo):\(tag) \(manifest.digest)\n"
         }
@@ -176,7 +179,7 @@ struct Distro: Identifiable, Hashable {
         // Complete before it takes the old one's place, and nothing of the old one is deleted before
         // that; from here on it is not stopped (finishRepair goes on if the app ends).
         try Data(image.utf8).write(to: tmpRoot.appendingPathComponent(".lxterm-image"))
-        fm.createFile(atPath: tmpRoot.appendingPathComponent(".lxterm-ok").path, contents: nil)
+        try Data().write(to: tmpRoot.appendingPathComponent(".lxterm-ok"), options: .atomic)
         let old = aside(keepUserFiles ? "old" : "gone")
         try? fm.removeItem(at: aside("gone"))
         if fm.fileExists(atPath: root.path) { try fm.moveItem(at: root, to: old) }
@@ -229,14 +232,50 @@ struct Distro: Identifiable, Hashable {
                 + "case \"$1\" in http://*|https://*) : > /tmp/.lxterm-asks; printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
                 + "*) echo \"Pocket Distro opens web links (http, https): $1\" >&2; exit 1 ;; esac\n"),
         ]
-        // graphical programs need a display, which iOS does not give: a word instead of a crash
-        // (--headless goes to the real program, if there is one)
+        // The iPhone's microphone (Microphone.swift), under the names programs look for: ALSA's arecord and
+        // SoX's rec, 16-bit samples. Claude Code's voice dictation records with arecord.
+        let mic = """
+            #!/bin/sh
+            # Pocket Distro: records with the iPhone's microphone, 16-bit. arecord -r 16000 -c 1 [-t raw|wav] [-d seconds] [file]
+            r=16000; c=1; t=; d=0; out=-; me=${0##*/}
+            while [ $# -gt 0 ]; do
+                case $1 in
+                    -l|-L|--list-devices|--list-pcms) echo "card 0: iPhone [iPhone microphone], device 0: Pocket Distro"; exit 0 ;;
+                    --version) echo "$me: Pocket Distro"; exit 0 ;;
+                    -r|--rate) r=$2; shift ;;  --rate=*) r=${1#*=} ;;
+                    -c|--channels) c=$2; shift ;;  --channels=*) c=${1#*=} ;;
+                    -t|--file-type) t=$2; shift ;;  --file-type=*) t=${1#*=} ;;
+                    -d|--duration) [ $me = rec ] || { d=$2; shift; } ;;  --duration=*) d=${1#*=} ;;
+                    -f|--format|-b|-e|-D|--device|--buffer|--buffer-size|--period-size|-B|-F) shift ;;
+                    silence|trim) break ;;
+                    -) out=- ;;  -*) ;;  *) out=$1 ;;
+                esac
+                shift
+            done
+            [ "$out" = - ] || exec > "$out" || exit 1
+            f=/tmp/.pocket-mic-$$
+            trap 'rm -f $f $f.on $f.no' EXIT; trap 'exit 0' INT TERM HUP PIPE
+            rm -f $f.no; : > $f; : > $f.on; exec 3< $f; : > /tmp/.lxterm-asks
+            { printf '\\033]777;mic;%s;%s;%s\\007' "$f" "$r" "$c" > /dev/tty; } 2> /dev/null || { echo "$me: the microphone needs a terminal of Pocket Distro" >&2; exit 1; }
+            le() { v=$1; k=$2; while [ $k -gt 0 ]; do printf "\\\\$(printf %03o $((v & 255)))"; v=$((v >> 8)); k=$((k - 1)); done; }
+            if [ "${t:-wav}" = wav ]; then            # (as arecord into a pipe: a length that is not known yet)
+                printf RIFF; le 2147483684 4; printf 'WAVEfmt '; le 16 4; le 1 2; le $c 2; le $r 4; le $((r * c * 2)) 4; le $((c * 2)) 2; le 16 2; printf data; le 2147483648 4
+            fi
+            end=$(($(date +%s) + d))
+            while [ -e $f ]; do
+                cat <&3 || exit 0
+                [ -e $f.no ] && { cat $f.no >&2; exit 1; }
+                [ "$d" -gt 0 ] && [ $(date +%s) -ge $end ] && exit 0
+                : > $f.on; sleep 0.1
+            done
+
+            """
+        helpers += [("arecord", mic), ("rec", mic)]
+        // (up to 1.1.0 these names said that graphical programs open from Programs only: every program
+        // finds a display now, and one that is not installed says so itself)
         for name in ["firefox", "firefox-esr", "chromium", "chromium-browser", "google-chrome", "gimp", "libreoffice", "thunderbird"] {
-            helpers.append((name, "#!/bin/sh\n# Pocket Distro: graphical programs need a display server, which iOS does not have\n"
-                + "[ -n \"$DISPLAY\" ] && [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\"\n"
-                + "for a in \"$@\"; do case \"$a\" in --headless*) [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\" ;; esac; done\n"
-                + "echo '\(name) is a graphical program: open it from Programs on Pocket Distro Desktop, where it gets a window.' >&2\n"
-                + "echo 'Terminal programs and anything with a web page work: open links with xdg-open, web servers show up as windows on the Desktop.' >&2\nexit 1\n"))
+            let f = bin.appendingPathComponent(name)
+            if let old = try? String(contentsOf: f, encoding: .utf8), old.contains("# Pocket Distro: graphical programs need a display server") { try? fm.removeItem(at: f) }
         }
         // Linux programs with windows (Desktop, Programs): a display of their own (TigerVNC),
         // JWM keeping them full size, noVNC (websockify) for the window's page. Installed once.
@@ -250,7 +289,10 @@ struct Distro: Identifiable, Hashable {
             [ -f /usr/share/novnc/vnc.html ] && [ -x /usr/bin/websockify ] || base="$base novnc python3-websockify"
             step=/tmp/pocket-x-$n.step                # (the window reads it: installing, starting, failed, ended)
             echo starting > $step
-            look() { missing=""; for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done; }
+            # Settings > Appearance: dark programs in the dark (GTK's own dark look)
+            if [ -z "$GTK_THEME" ] && grep -qs dark /var/lib/pocketdistro/appearance; then export GTK_THEME=Adwaita:dark ADW_DEBUG_COLOR_SCHEME=prefer-dark; fi
+            # (their lists, not dpkg -s: seven programs started one after another at every opening)
+            look() { missing=""; for p in $base $pk; do [ -e "/var/lib/dpkg/info/$p.list" ] || [ -e "/var/lib/dpkg/info/$p:arm64.list" ] || missing="$missing $p"; done; }
             look
             if [ -n "$missing" ]; then
                 echo installing > $step
@@ -284,17 +326,70 @@ struct Distro: Identifiable, Hashable {
             size=$(cat /tmp/pocket-x-$n.size 2> /dev/null)   # (the window's)
             Xtigervnc :$n -geometry ${size:-1024x768} -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
             x=$!
-            i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
+            websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &   # (Python: it starts while the display does)
+            s=$!
+            i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i + 1)); done
             export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo
             jwm -f $rc > /dev/null 2>&1 &
             w=$!
-            websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &
-            s=$!
             echo "$1 is on display :$n. Close its window, or press Ctrl-C here, to stop it."
             "$@"
             echo ended > $step
             kill $s $w $x 2> /dev/null
             rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
+
+            """))
+        // On the display of a tab's programs (LinuxPrograms.swift) and of those the person installed: it
+        // ends when nobody has a window there any more, and says how large the window must be.
+        helpers.append(("pocket-x-screen", """
+            #!/bin/bash
+            # Pocket Distro: keeps a display while programs use it, and starts one there. pocket-x-screen [command [arguments]]
+            n=${DISPLAY#:}; out=/tmp/pocket-x-$n.window; step=/tmp/pocket-x-$n.step
+            rm -f $out; child=; seen=; open=; least='minimum size: ([0-9]+) by ([0-9]+)'
+            if [ $# -gt 0 ]; then "$@" & child=$!; fi
+            # (JWM makes the list; xprop -spy started before that never tells of it)
+            for i in {1..50}; do case $(xprop -root _NET_CLIENT_LIST 2> /dev/null) in *"window id"*) break ;; esac; sleep 0.2; done
+            exec 3< <(exec xprop -root -spy _NET_CLIENT_LIST 2> /dev/null)
+            using() {   # (a program has windows here, shown or not, besides JWM's; or the one started here runs)
+                [ -n "$child" ] && kill -0 $child 2> /dev/null && return 0
+                local l own= all=
+                while read -r l; do
+                    [[ $l =~ ^0x([0-9a-f]+) ]] || continue
+                    if [[ $l == *'"JWM"'* ]]; then own=$((16#${BASH_REMATCH[1]} >> 21)); else all="$all $((16#${BASH_REMATCH[1]} >> 21))"; fi
+                done <<< "$(xwininfo -root -children 2> /dev/null)"
+                for l in $all; do [ "$l" != "$own" ] && return 0; done
+                return 1
+            }
+            size() {    # (the smallest its main window can be)
+                local id w=0 h=0 t
+                for id in ${1//,/ }; do
+                    case $id in 0x*) ;; *) continue ;; esac
+                    t=$(xprop -id $id WM_TRANSIENT_FOR WM_NORMAL_HINTS 2> /dev/null)
+                    [[ $t == *"window id"* ]] && continue
+                    if [[ $t =~ $least ]]; then
+                        [ ${BASH_REMATCH[1]} -gt $w ] && w=${BASH_REMATCH[1]}
+                        [ ${BASH_REMATCH[2]} -gt $h ] && h=${BASH_REMATCH[2]}
+                    fi
+                done
+                echo ${w}x$h > $out.new && mv -f $out.new $out
+            }
+            heard() { case $1 in *0x*) open=1; seen=1; size "${1#*#}"; echo open > $step ;; *) [ -n "$open" ] && since=$SECONDS; open= ;; esac; }
+            since=$SECONDS
+            while :; do
+                [ -n "$open" ] && t=30 || t=1
+                read -r -t $t -u 3 line; rc=$?
+                if [ $rc = 0 ]; then heard "$line"; continue; fi
+                [ $rc -gt 128 ] || break                  # (the display is gone)
+                heard "$(xprop -root _NET_CLIENT_LIST 2> /dev/null)"
+                [ -n "$open" ] && continue
+                if using; then [ -n "$seen" ] && most=60 || most=600
+                elif [ -n "$seen" ]; then most=1
+                else most=90; fi                          # (Matplotlib asks for a display, builds its font list, then opens)
+                [ $((SECONDS - since)) -ge $most ] && break
+            done
+            [ -n "$child" ] && kill $child 2> /dev/null
+            rm -f $out
+            exit 0
 
             """))
         helpers += [("sensible-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n"),
@@ -321,6 +416,9 @@ struct Distro: Identifiable, Hashable {
         let pathText = "# Pocket Distro: programs installed for this user (claude install, pip --user) are found at once\n"
             + "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) PATH=\"$HOME/.local/bin:$PATH\"; export PATH ;; esac\n"
             + "[ -n \"$BROWSER\" ] || export BROWSER=/usr/local/bin/xdg-open\n"
+            + "# programs with windows (DISPLAY is a window on the Desktop): no sound device, drawing without a graphics chip\n"
+            + "[ -n \"$DISPLAY\" ] && export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy} NO_AT_BRIDGE=1 GSK_RENDERER=${GSK_RENDERER:-cairo}\n"
+            + "[ -n \"$DISPLAY\" ] && [ -z \"$GTK_THEME\" ] && grep -qs dark /var/lib/pocketdistro/appearance && export GTK_THEME=Adwaita:dark ADW_DEBUG_COLOR_SCHEME=prefer-dark\n"
             + "# opencode's background server starts too slowly here for its interface: its own server instead\n"
             + "opencode() { case \"$1\" in \"\"|-c|--continue|-s|--session|-p|--prompt|--auto|.|/*|./*) command opencode --standalone \"$@\" ;; *) command opencode \"$@\" ;; esac; }\n"
         if (try? String(contentsOf: pathHook, encoding: .utf8)) != pathText { try? Data(pathText.utf8).write(to: pathHook) }
@@ -456,26 +554,6 @@ struct Distro: Identifiable, Hashable {
         if let err = Archives.untar(file.path, dir.path, progress) { throw Failure.unpack(err) }
     }
 
-    /// Layered images (OCI): a ".wh.NAME" file deletes NAME of the layers below, and
-    /// ".wh..wh..opq" empties its folder of them.
-    static func applyWhiteouts(_ root: URL) {
-        let fm = FileManager.default
-        guard let e = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: []) else { return }
-        var marks: [URL] = []
-        for case let u as URL in e where u.lastPathComponent.hasPrefix(".wh.") { marks.append(u) }
-        for m in marks {
-            let name = m.lastPathComponent
-            let dir = m.deletingLastPathComponent()
-            if name == ".wh..wh..opq" {
-                for c in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where !c.lastPathComponent.hasPrefix(".wh.") {
-                    try? fm.removeItem(at: c)
-                }
-            } else {
-                try? fm.removeItem(at: dir.appendingPathComponent(String(name.dropFirst(4))))
-            }
-            try? fm.removeItem(at: m)
-        }
-    }
 }
 
 /// Docker Hub's registry (the OCI distribution API), anonymous pulls.
@@ -580,7 +658,8 @@ private final class Registry: NSObject, URLSessionDownloadDelegate {
 @MainActor
 final class DistroManager: ObservableObject {
     static let shared = DistroManager()
-    @Published private(set) var installed: [Distro] = Distro.installed
+    private let catalog: [Distro]
+    @Published private(set) var installed: [Distro]
     @Published private(set) var progress: [String: Double] = [:]
     @Published private(set) var repairing: Set<String> = []
     @Published var failure: String?
@@ -588,6 +667,11 @@ final class DistroManager: ObservableObject {
 
     private var tasks: [String: Task<Void, Never>] = [:]           // (also a stopped one, until the next waited for it)
     private var runs: [String: UUID] = [:]                         // the one that counts
+
+    init(catalog: [Distro] = Distro.all) {
+        self.catalog = catalog
+        installed = catalog.filter(\.installed)
+    }
 
     /// Stops a download in progress (what was fetched so far is deleted).
     func cancel(_ d: Distro) {
@@ -602,6 +686,7 @@ final class DistroManager: ObservableObject {
     func download(_ d: Distro, keepUserFiles: Bool = false) {
         guard progress[d.id] == nil else { return }
         progress[d.id] = 0
+        invalidateSize(d)
         if keepUserFiles { repairing.insert(d.id) }
         let run = UUID(), before = tasks[d.id]
         runs[d.id] = run
@@ -618,6 +703,7 @@ final class DistroManager: ObservableObject {
     }
 
     private func finished(_ d: Distro, _ e: Error?, _ run: UUID) {
+        invalidateSize(d)
         guard runs[d.id] == run else {                             // (stopped; it may have been complete already)
             refresh()
             if runs[d.id] == nil { Store.shared?.distributionsChanged() }   // (a stopped Repair too: its tabs were closed)
@@ -640,13 +726,69 @@ final class DistroManager: ObservableObject {
         refresh()
     }
 
+    /// Starting a shell and opening Programs only need the installed list.
     func refresh() {
-        installed = Distro.installed
-        let list = installed
-        Task.detached(priority: .utility) {
-            var s: [String: Int64] = [:]
-            for d in list { s[d.id] = d.diskUsage() }
-            await MainActor.run { DistroManager.shared.sizes = s }
+        let list = catalog.filter(\.installed)
+        for d in installed where !list.contains(d) { invalidateSize(d) }
+        if list != installed { installed = list }
+        // Keep the cutoff fixed across this pass. A very slow second tree
+        // must not cause a new scan of the first one indefinitely.
+        sizeCutoff = Date().addingTimeInterval(-60)
+        measureNext()
+    }
+
+    private var sizeViews = 0
+    private var sizeCutoff = Date.distantPast
+    private var measuredAt: [String: Date] = [:]
+    private var measuring: String?
+    private var measurement: Task<Void, Never>?
+    private var generation = 0
+
+    func showSizes() {
+        sizeViews += 1
+        refresh()
+    }
+
+    func hideSizes() {
+        sizeViews = max(0, sizeViews - 1)
+        if sizeViews == 0 { stopMeasurement() }
+    }
+
+    private func invalidateSize(_ d: Distro) {
+        if d.id == measuring { stopMeasurement() }
+        if sizes[d.id] != nil { sizes[d.id] = nil }
+        measuredAt[d.id] = nil
+    }
+
+    private func stopMeasurement() {
+        measurement?.cancel()
+        measurement = nil
+        measuring = nil
+        generation += 1
+    }
+
+    /// One tree at a time. A cancelled scan cannot publish a partial count,
+    /// even if a fresh copy with the same id has already been installed.
+    private func measureNext() {
+        guard sizeViews > 0, measurement == nil else { return }
+        guard let d = installed.first(where: {
+            !$0.builtIn && progress[$0.id] == nil && (measuredAt[$0.id] ?? .distantPast) < sizeCutoff
+        }) else { return }
+        measuring = d.id
+        let token = generation
+        measurement = Task.detached(priority: .utility) { [weak self] in
+            let bytes = d.diskUsage()
+            guard !Task.isCancelled else { return }
+            await self?.measured(d, bytes, token)
         }
+    }
+
+    private func measured(_ d: Distro, _ bytes: Int64, _ token: Int) {
+        guard token == generation, measuring == d.id else { return }
+        measurement = nil
+        measuring = nil
+        sizes[d.id] = bytes
+        measuredAt[d.id] = Date()
+        measureNext()
     }
 }

@@ -570,8 +570,7 @@ final class SharedFiles {
 
     /// The File Provider is told to look again (Files shows changes made from Linux).
     static func changed() {
-        guard #available(iOS 16.0, *) else { return }
-        NSFileProviderManager(for: FilesDomain.domain)?.signalEnumerator(for: .workingSet) { _ in }
+        Task { @MainActor in FilesDomain.changed() }
     }
 
     private func url(_ p: String) -> URL? {

@@ -19,8 +19,10 @@ struct DistrosView: View {
         }
         .navigationTitle("Distributions")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { m.refresh() }
+        .onAppear { m.showSizes() }
+        .onDisappear { m.hideSizes() }
         .alert("Download failed", isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })) {
+            ReportButton(error: m.failure)
             Button("OK", role: .cancel) {}
         } message: { Text(m.failure ?? "") }
         .confirmationDialog(Text("Remove \(confirmRemove?.name ?? "")?"), isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {

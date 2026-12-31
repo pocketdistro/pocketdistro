@@ -11,7 +11,11 @@ struct LxTermApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .onAppear { Diagnostics.shared.start(); store.boot() }
+                .onAppear {
+                    Diagnostics.shared.start(); store.boot()
+                    DispatchQueue.global(qos: .utility).async { _ = ProgramInstaller.Downloader.shared }   // (what was downloaded without the app comes now)
+                }
+                .modifier(CrashQuestion())
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
                     if p == .active { KeepRunning.shared.back(); LinkedFolders.shared.lookAgain(); if VSCode.shared.running { VSCodeProxy.shared.start() } }
@@ -27,6 +31,8 @@ struct RootView: View {
     @EnvironmentObject var store: Store
     @AppStorage("desktop") private var desktopOn = ProcessInfo.processInfo.arguments.contains("-desktop")
     @ObservedObject private var pro = Pro.shared
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(Appearance.key) private var appearance = "dark"   // (drawn again when it changes)
 
     var body: some View {
         switch store.phase {
@@ -34,6 +40,7 @@ struct RootView: View {
         case .failed(let e): FailedView(error: e)
         case .ready:
             Group { if desktopOn && Pro.shared.unlocked { DesktopView() } else { MainView() } }
+                .onChange(of: scheme) { _, _ in if Appearance.choice == "auto" { Appearance.changed() } }   // (the iPhone turned light or dark)
                 .onChange(of: pro.unlocked) { _, on in if !on, desktopOn { leaveDesktop(store); desktopOn = false } }   // (a purchase given back)
         }
     }
@@ -67,6 +74,7 @@ struct FailedView: View {
             Label("Debian could not be prepared", systemImage: "exclamationmark.triangle")
         } description: { Text(verbatim: error) } actions: {
             Button("Try again") { store.boot() }.buttonStyle(.borderedProminent)
+            ReportButton(error: error)
         }
     }
 }
@@ -83,6 +91,7 @@ struct MainView: View {
     @State private var showPorts = false
     @ObservedObject private var ports = Ports.shared
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(Appearance.key) private var appearance = "dark"   // (drawn again when it changes)
     @Environment(\.horizontalSizeClass) private var hsize
     @Environment(\.verticalSizeClass) private var vsize
     @AppStorage("split") private var split = false
@@ -129,10 +138,7 @@ struct MainView: View {
         }
         .background { KeyCommands(showSettings: $showSettings, showPorts: $showPorts, split: $split, showSearch: $showSearch, showSnippets: $showSnippets) }
         .background(Color(theme.background).ignoresSafeArea())
-        .preferredColorScheme(Theme.automatic ? nil : theme.isDark ? .dark : .light)
-        .onChange(of: scheme) { _, _ in                            // Automatic: the iPhone turned light or dark
-            if Theme.automatic { NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
-        }
+        .preferredColorScheme(Appearance.scheme(appearance))
         .overlay(alignment: .top) {
             if let p = ports.announced {
                 PortToast(port: p, open: { ports.announced = nil; browser = BrowserPage(url: Ports.url(p.port)) },
@@ -143,6 +149,8 @@ struct MainView: View {
             }
         }
         .animation(.spring(duration: 0.3), value: ports.announced)
+        .overlay(alignment: .top) { DownloadNote().padding(.top, 50) }
+        .modifier(WindowNote(top: 50))
         .task {                                                    // the App Store rating prompt, rarely (ReviewAsk)
             guard ReviewAsk.due() else { return }
             try? await Task.sleep(for: .seconds(20))
@@ -434,11 +442,13 @@ struct TerminalHost: UIViewRepresentable {
 /// The division (fold) of an iPhone Duo in this geometry's coordinates, if any; from the
 /// system, never assumed to be the middle.
 func foldFrame(_ proxy: GeometryProxy) -> CGRect? {
+    #if compiler(>=6.4)   // Xcode 26 SDKs have no reservedRegions
     if #available(iOS 27.1, *) {
         if let d = proxy.reservedRegions(kind: .division, options: [.includeInactive]).first {
             return d.frame
         }
     }
+    #endif
     return nil
 }
 

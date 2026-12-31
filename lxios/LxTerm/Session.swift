@@ -16,12 +16,16 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     let distro: Distro
     private(set) var webID: Int?                 // its session in the accelerated engine
     private var webRunning: Bool { webID != nil }
-    static var accelTabs = 0                      // (CI: -accel)
     /// Set for a program that only serves a window of the desktop (Store.services).
     var service: String?
     @Published var title = "bash"
     @Published var exited = false
-    private(set) var handle: OpaquePointer?
+    private let handleLock = NSLock()
+    private var native: NativeSession?
+    private(set) var handle: NativeSession? {
+        get { handleLock.withLock { native } }
+        set { handleLock.withLock { native = newValue } }
+    }
     private(set) var resumed = false
     private var size: (cols: Int, rows: Int)?    // the view's last size: sent again once the shell runs
     var ctrlArmed = false                         // the key bar's Ctrl: applies to the next key
@@ -31,7 +35,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     lazy var view: TerminalView = makeView()
 
     private let lock = NSLock()
-    private var pending = [UInt8]()
+    private var pending = TerminalOutput()
     private var flushQueued = false
     private var history = [UInt8]()              // the last output, replayed on resume
     private static let historyMax = 256 * 1024
@@ -154,24 +158,26 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     /// Keys and pastes to the terminal, which holds 64 KB not read yet and drops the rest: a long
     /// paste goes in pieces, as it is read. Ctrl-C drops what has not gone in yet.
-    private var unsent: [UInt8] = []
-    private func feed(_ h: OpaquePointer, _ data: ArraySlice<UInt8>) {
+    private var unsent: ArraySlice<UInt8> = []
+    private func feed(_ h: NativeSession, _ data: ArraySlice<UInt8>) {
         if data.count == 1, data.first == 3 { unsent = [] }
         if unsent.isEmpty, data.count <= 16_384 { Session.input(h, data); return }
         let going = !unsent.isEmpty
         unsent += data
         if !going { pump(h) }
     }
-    private func pump(_ h: OpaquePointer) {
-        guard handle == h, !exited else { unsent = []; return }
-        let room = 32_768 - Int(lx_session_pending(h))
+    private func pump(_ h: NativeSession) {
+        // A delayed paste from the previous shell must not clear a new shell's input.
+        guard handle === h, !exited, !unsent.isEmpty else { return }
+        let room = 32_768 - Int(h.use(lx_session_pending))
         if room > 0 {
             Session.input(h, unsent.prefix(room))
-            unsent.removeFirst(min(room, unsent.count))
+            if room >= unsent.count { unsent = [] }
+            else { unsent.removeFirst(room) }
         }
         if !unsent.isEmpty { Pause.after(0.02) { [weak self] in self?.pump(h) } }
     }
-    private static func input(_ h: OpaquePointer, _ data: ArraySlice<UInt8>) {
+    private static func input(_ h: NativeSession, _ data: ArraySlice<UInt8>) {
         data.withUnsafeBufferPointer { b in
             b.baseAddress?.withMemoryRebound(to: CChar.self, capacity: b.count) { lx_session_input(h, $0, b.count) }
         }
@@ -223,7 +229,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         if view.font.pointSize != points { view.font = view.font.withSize(points) }
     }
 
-    private var links: [SessionLink] = []                         // what the engine holds, one per shell started
+    private var link: SessionLink?
     private var typeAfterStart: String?
     /// Keys typed once the shell is up (Shortcuts).
     func typeWhenStarted(_ s: String) {
@@ -250,12 +256,11 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             let term = view.getTerminal()
             lock.lock(); history.removeAll(); lock.unlock()
             webID = WebEngine.shared.start(self, cols: size?.cols ?? max(term.cols, 20), rows: size?.rows ?? max(term.rows, 5))
-            if ProcessInfo.processInfo.arguments.contains("-accel") || ProcessInfo.processInfo.arguments.contains("-accel2") { accelTest() }
             return
         }
         let link = SessionLink(self)
-        links.append(link)
-        let ctx = Unmanaged.passRetained(link).toOpaque()         // (kept for good, a few bytes: programs may print after the tab closed)
+        self.link = link
+        let ctx = Unmanaged.passRetained(link).toOpaque()
         var res: Int32 = 0
         let term = view.getTerminal()
         let cols = Int32(max(term.cols, 20)), rows = Int32(max(term.rows, 5))
@@ -265,18 +270,21 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         }
         lock.lock(); history = old; lock.unlock()                  // (before the shell: it prints on its own thread)
         lx_engine_prepare_root(distro.root.path)                  // (the DNS servers of the network the phone is on now)
-        handle = lx_session_start(distro.builtIn ? nil : distro.root.path, snapPath, cols, rows, { ctx, s, n in
+        let raw = lx_session_start(distro.builtIn ? nil : distro.root.path, snapPath, cols, rows, { ctx, s, n in
             guard let ctx, let s else { return }
             let link = Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue()
             link.use { $0.output(UnsafeRawPointer(s), n) }
             link.waitForRoom()
         }, { ctx in
             guard let ctx else { return }
-            Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue().use { me in DispatchQueue.main.async { me.shellEnded() } }
+            let link = Unmanaged<SessionLink>.fromOpaque(ctx).takeUnretainedValue()
+            link.use { me in DispatchQueue.main.async { if me.link === link { me.shellEnded() } } }
         }, ctx, service != nil ? 1 : 0, &res)
-        if service != nil { lx_session_whole(handle) }
+        handle = NativeSession(raw, context: ctx)
+        if service != nil { handle?.use(lx_session_whole) }
         resumed = res != 0
         if handle == nil {                                         // (no blank tab: say why)
+            self.link = nil
             let root = distro.root.path
             let sh = FileManager.default.fileExists(atPath: root + "/bin/bash") ? "/bin/bash" : "/bin/sh"
             notice(String(localized: "The shell could not be started (\(sh) in \(distro.name)). Repair keeps your files in /root and /home: Settings › Distributions."))
@@ -284,24 +292,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
             DispatchQueue.main.async { NotificationCenter.default.post(name: .lxCannotStart, object: d.id) }
         }
         if let size, let handle { lx_session_resize(handle, Int32(size.cols), Int32(size.rows)) }
-        if ProcessInfo.processInfo.arguments.contains("-demo"), !resumed { demo() }
         if resumed, !old.isEmpty {
             view.feed(byteArray: old[...])                    // what it showed before
         } else if !old.isEmpty {
             lock.lock(); history.removeFirst(min(old.count, history.count)); lock.unlock()
-        }
-    }
-
-    /// For screenshots (launch argument -demo): a few commands typed as a user would.
-    private func demo() {
-        let cmds = ["head -n 2 /etc/os-release\r", "python3 -c 'import sys; print(sys.version)'\r", "tmux\r", "echo inside tmux: $TMUX\r", "ls /\r"]
-        DispatchQueue.global().async { [weak self] in
-            Thread.sleep(forTimeInterval: 2)
-            for c in cmds {
-                guard let self, let h = self.handle else { return }
-                for ch in c.utf8 { var b = CChar(bitPattern: ch); lx_session_input(h, &b, 1); Thread.sleep(forTimeInterval: 0.03) }
-                Thread.sleep(forTimeInterval: 3)
-            }
         }
     }
 
@@ -313,29 +307,6 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     /// Output of the accelerated engine.
     func webOutput(_ d: Data) {
         d.withUnsafeBytes { p in if let b = p.baseAddress, p.count > 0 { output(b, p.count) } }
-    }
-
-    /// CI (launch argument -accel): commands typed into the accelerated shell; what it shows
-    /// goes to Documents/accel.log.
-    private func accelTest() {
-        Session.accelTabs += 1
-        let tab = Session.accelTabs
-        let again = ProcessInfo.processInfo.arguments.contains("-accel2")   // (the second launch: is the root still there?)
-        let cmds = again ? ["echo second launch; cat /root/accel-mark; ls /root/Files\r"] : tab > 1 ? ["echo second tab; cat /root/Files/hello.txt; sleep 8; ls /root/Files\r"] : ["uname -a; head -n 2 /etc/os-release; date > /root/accel-mark\r",
-                    "python3 -c 'import time; t=time.time(); s=sum(i*i for i in range(2000000)); print(\"py loop\", round(time.time()-t, 2), \"s\")'\r",
-                    "curl -sI https://deb.debian.org/ | head -n 1\r",
-                    "echo hello from Linux > /root/Files/hello.txt; ls -la /root/Files; cat /root/Files/hello.txt\r",
-                    "(cd /root/Files && python3 -m http.server 8000 > /tmp/srv.log 2>&1 &) ; for i in $(seq 40); do curl -s http://localhost:8000/ > /tmp/o && break; sleep 2; done; head -n 6 /tmp/o; cat /tmp/srv.log; time python3 -c pass\r",
-                    "apt-get update 2>&1 | tail -n 3\r"]
-        let log = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(tab > 1 ? "accel-\(tab).log" : "accel.log")
-        var i = 0, titles = ""
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
-            guard let self else { t.invalidate(); return }
-            i += 1
-            if !titles.hasSuffix(" " + self.title) { titles += " " + self.title }
-            try? Data((self.tail(64 * 1024) + "\n[titles]" + titles + "\n").utf8).write(to: log)
-            if i >= 20, i % 25 == 20, (i - 20) / 25 < cmds.count { WebEngine.shared.input(self, Array(cmds[(i - 20) / 25].utf8)) }
-        }
     }
 
     private func output(_ p: UnsafeRawPointer, _ n: Int) {
@@ -359,14 +330,13 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         lock.lock()
         if !evenSelected, view.selectionActive, pending.count < 4 << 20 { flushQueued = false; held = true; lock.unlock(); return }
         // (a piece at a time, so that keys and touches come between them)
-        let n = evenSelected ? pending.count : min(pending.count, 256 * 1024)
-        let data = pending[pending.startIndex..<pending.startIndex + n]
-        pending = Array(pending[(pending.startIndex + n)...])
-        flushQueued = !pending.isEmpty
+        let data = pending.take(all: evenSelected)
+        flushQueued = pending.count > 0
         let more = flushQueued
         held = view.selectionActive
         lock.unlock()
-        if !data.isEmpty { view.feed(byteArray: data); (view as? ShellTerminalView)?.followClear() }
+        for part in data { view.feed(byteArray: part[...]) }
+        if !data.isEmpty { (view as? ShellTerminalView)?.followClear() }
         updateTitle()
         if more { DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in self?.flush() } }
     }
@@ -384,7 +354,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     var program: String {
         guard let handle, !exited else { return "" }
         var buf = [CChar](repeating: 0, count: 64)
-        lx_session_title(handle, &buf, 64)
+        handle.use { lx_session_title($0, &buf, 64) }
         return String(cString: buf)
     }
 
@@ -398,13 +368,16 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     private func updateTitle() {
         guard let handle else { return }
         var buf = [CChar](repeating: 0, count: 64)
-        lx_session_title(handle, &buf, 64)
+        handle.use { lx_session_title($0, &buf, 64) }
         let t = tabTitle(String(cString: buf))
         if t != title { title = t }
     }
 
     func shellEnded() {
-        if service != nil, let handle { lx_session_close(handle) }   // (what the program left running goes too)
+        link?.cut()
+        link = nil
+        unsent = []
+        if service != nil { handle?.close() }   // (what the program left running goes too)
         handle = nil
         webID = nil
         exited = true
@@ -428,7 +401,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     func save() -> Int32 {
         if webRunning { DispatchQueue.main.async { WebEngine.shared.save() }; return 0 }
         guard let handle else { return -1 }
-        let r = lx_session_save(handle)
+        let r = handle.use(lx_session_save)
         if r == 0 {
             lock.lock()
             let h = Data(history)
@@ -440,9 +413,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     func close() {
         if webRunning { WebEngine.shared.close(self); webID = nil }
-        for l in links { l.cut() }                                // (first: nothing reaches this session any more)
-        links = []
-        if let handle { lx_session_close(handle) }
+        link?.cut()
+        link = nil
+        unsent = []
+        handle?.close()
         handle = nil
         try? FileManager.default.removeItem(atPath: snapPath)
         try? FileManager.default.removeItem(at: logPath)
@@ -477,6 +451,10 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
                     let text = UIPasteboard.general.string ?? ""
                     self.sendKeys(Array((Data(text.utf8).base64EncodedString() + "\r").utf8))
                 }
+            }
+            else if body.hasPrefix("777;mic;") {                                  // arecord, rec: the microphone
+                let ask = String(body.dropFirst(8))
+                DispatchQueue.main.async { [weak self] in if let self, self.askedHere() { Microphone.start(ask, root: self.distro.root) } }
             }
             else if body.hasPrefix("777;open;") { let link = String(body.dropFirst(9)); DispatchQueue.main.async { [weak self] in if self?.webRunning == true || self?.askedHere() == true { Session.openLink(link) } } }   // xdg-open
             else if body.hasPrefix("777;notify;") {
@@ -607,11 +585,41 @@ extension Notification.Name {
     static let lxCannotStart = Notification.Name("lxCannotStart")
 }
 
+/// Keep complete chunks so feeding a frame never copies the unconsumed suffix.
+/// The session lock protects both the chunks and the byte count.
+struct TerminalOutput {
+    private static let limit = 256 * 1024
+    private var chunks: [[UInt8]] = []
+    private(set) var count = 0
+
+    mutating func append(contentsOf bytes: UnsafeRawBufferPointer) {
+        var i = 0
+        while i < bytes.count {
+            if chunks.isEmpty || chunks.last?.count == Self.limit { chunks.append([]) }
+            let last = chunks.count - 1
+            let end = min(bytes.count, i + Self.limit - chunks[last].count)
+            chunks[last].append(contentsOf: bytes[i..<end])
+            count += end - i
+            i = end
+        }
+    }
+
+    mutating func take(all: Bool) -> [[UInt8]] {
+        if all || chunks.count <= 1 {
+            defer { chunks = []; count = 0 }
+            return chunks
+        }
+        let part = chunks.removeFirst()
+        count -= part.count
+        return [part]
+    }
+}
+
 /// What the engine holds instead of the session itself. Programs still print for a moment after
 /// their tab was closed, and the session is gone by then (build 133 crashed there).
 final class SessionLink: @unchecked Sendable {
     private let lock = NSLock()
-    private var session: Session?
+    private weak var session: Session?
 
     init(_ s: Session) { session = s }
 

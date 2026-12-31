@@ -12,7 +12,7 @@ packages:
     exactVersion: 1.18.0          # (1.20+ adds a build plugin that breaks CI builds)
 settings:
   base:
-    MARKETING_VERSION: 1.1.0
+    MARKETING_VERSION: 1.2.0
     CURRENT_PROJECT_VERSION: 1
     SWIFT_VERSION: "5.0"
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
@@ -92,6 +92,7 @@ targets:
         LSApplicationCategoryType: public.app-category.developer-tools
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Programs you run in the terminal (curl, a package manager, ssh, a web server) can connect to devices on your network.
+        NSMicrophoneUsageDescription: Programs you run in Linux can record while you use them, such as Claude Code when you dictate to it.
         UIFileSharingEnabled: true
         BGTaskSchedulerPermittedIdentifiers: [com.heyobi.lxterm.continue.*]   # KeepRunning.swift (iOS 26)
         UIBackgroundModes: [processing]

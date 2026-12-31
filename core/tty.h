@@ -10,7 +10,7 @@
  *    sshd); its output waits in a buffer for aoi_tty_master_read.
  *
  * Guest fds refer to a terminal through their host fd: every terminal owns a unique host
- * object (a socket pair), and its fds are dups of one end, so the terminal is found from
+ * object (an unlinked file), and its fds are dups of one end, so the terminal is found from
  * any copy (fork, SCM_RIGHTS) by the host fd's inode (aoi_tty_of_host). */
 #ifndef AOI_TTY_H
 #define AOI_TTY_H
@@ -21,14 +21,20 @@
 #define AOI_TTYS 64
 
 struct aoi_tty;
-extern struct aoi_tty *aoi_console;
+extern _Atomic(struct aoi_tty *) aoi_console;
 
 /* A terminal with a host-side master (the view). The first is aoi_console. out is called
- * from guest threads with what the guest writes and what is echoed, post-processed. */
+ * from guest threads with what the guest writes and what is echoed, post-processed. Valid
+ * until retire; retain separately if a caller still needs it afterwards. */
 struct aoi_tty *aoi_tty_new(void (*out)(void *ctx, const char *s, size_t n), void *ctx, int cols, int rows);
+/* A PTY, get_index and of_host each return a reference. Release it when done;
+ * the table slot can be reused while a syscall is still finishing on another thread. */
+struct aoi_tty *aoi_tty_retain(struct aoi_tty *t);
+void aoi_tty_release(struct aoi_tty *t);
 /* A terminal whose master is a guest fd (/dev/ptmx), or NULL if all are in use. */
 struct aoi_tty *aoi_tty_new_pty(void);
-/* Its session is over: its place may go to a new terminal once no program has it open. */
+/* Ends the host session and drains its output callbacks. Call once, outside
+ * the callbacks. Guest fds keep the slot alive until their last copy closes. */
 void aoi_tty_retire(struct aoi_tty *t);
 /* Keys typed by the user, or what a guest writes to the master side. Any host thread. */
 void aoi_tty_input(struct aoi_tty *t, const char *s, size_t n);
@@ -47,6 +53,9 @@ long aoi_tty_read(struct aoi_tty *t, void *buf, size_t n);
 /* write from the slave side: bytes taken (a guest master's buffer may be full: then 0). */
 size_t aoi_tty_write(struct aoi_tty *t, const void *buf, size_t n);
 int aoi_tty_readable(struct aoi_tty *t);
+#ifndef AOI_ONE_THREAD
+int aoi_tty_wait_input(struct aoi_tty *t, int64_t ns);  /* 1 if data or EOF is ready */
+#endif
 long aoi_tty_master_read(struct aoi_tty *t, void *buf, size_t n);   /* -1: nothing yet */
 /* Every slave fd was closed (after one was opened): the master reads EIO, as Linux. */
 int aoi_tty_master_gone(struct aoi_tty *t);     /* a guest pty whose master nobody has any more */

@@ -13,6 +13,7 @@ final class Ports: ObservableObject {
     private var known = Set<Int>()
     private var timer: Timer?
     private var first = true
+    private var scanTask: Task<Void, Never>?
 
     func start() {
         guard timer == nil else { return }
@@ -23,6 +24,27 @@ final class Ports: ObservableObject {
     }
 
     func scan() {
+        Task { await scan(fresh: false) }
+    }
+
+    /// Timer ticks share a scan. A launch decision may need a scan that
+    /// started after a just-closed service released its port.
+    func scan(fresh: Bool) async {
+        if let pending = scanTask {
+            await pending.value
+            if !fresh { return }
+            if let newer = scanTask { await newer.value; return }
+        }
+        let task = Task {
+            let result = await Task.detached(priority: .utility) { Ports.listeners() }.value
+            apply(result)
+            scanTask = nil
+        }
+        scanTask = task
+        await task.value
+    }
+
+    nonisolated private static func listeners() -> [Port] {
         var ports = [Int32](repeating: 0, count: 64)
         var names = [CChar](repeating: 0, count: 64 * 40)
         let n = Int(lx_engine_listening(&ports, &names, 64))
@@ -31,7 +53,10 @@ final class Ports: ObservableObject {
             let name = String(decoding: names[(i * 40)..<(i * 40 + 40)].prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             now.append(Port(port: Int(ports[i]), program: name))
         }
-        now.sort { $0.port < $1.port }
+        return now.sorted { $0.port < $1.port }
+    }
+
+    private func apply(_ now: [Port]) {
         if now != list { list = now }
         let fresh = now.filter { !known.contains($0.port) }
         known = Set(now.map(\.port))
@@ -40,11 +65,16 @@ final class Ports: ObservableObject {
         first = false
     }
 
-    /// A Linux app's own display and its page (pocket-x), or a sign-in's way back: nothing to
-    /// open there, so no note and not in the lists (a tap showed a page that never loads).
+    /// A Linux app's own display and its page (pocket-x), a sign-in's way back, or what Claude Code
+    /// opens for itself: nothing to open there, so no note and not in the lists (a tap showed a page
+    /// that never loads, or "not found"). A server Claude Code starts is a program of its own.
     static func inner(_ p: Port) -> Bool {
-        p.program.hasPrefix("Xtigervnc") || p.program.contains("websockify")
+        claude(p.program) || p.program.hasPrefix("Xtigervnc") || p.program.contains("websockify")
             || (5910..<6000).contains(p.port) || (6010..<6100).contains(p.port) || (7010..<7100).contains(p.port) || p.port == 1455
+    }
+    /// Its file is called claude, or by its version once it has updated itself (…/versions/2.1.358).
+    private static func claude(_ program: String) -> Bool {
+        program == "claude" || program.wholeMatch(of: /\d+\.\d+\.\d+/) != nil
     }
     var shown: [Port] { list.filter { !Ports.inner($0) } }
 

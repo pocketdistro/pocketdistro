@@ -22,6 +22,7 @@
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -78,6 +79,32 @@ static int says(int m, int s, char c)
 
 /* A thread that waits for word on a descriptor and answers through a condition variable, as
  * Tcl's notifier (Thonny). Milliseconds for 500 questions. */
+static int read_ready(int fd)
+{
+    fd_set r;
+    struct timeval zero = {0, 0};
+    FD_ZERO(&r);
+    FD_SET(fd, &r);
+    int n = select(fd + 1, &r, NULL, NULL, &zero);
+    return n < 0 || n != !!FD_ISSET(fd, &r) ? -1 : n;
+}
+
+static void pipe_readiness(void)
+{
+    int fds[2];
+    char buf;
+    if (pipe(fds)) { ok("open pipe for select", 0); return; }
+    ok("select ignores an empty pipe", read_ready(fds[0]) == 0);
+    ok("select sees data and resets after read", write(fds[1], "x", 1) == 1 &&
+       read_ready(fds[0]) == 1 && read(fds[0], &buf, 1) == 1 && buf == 'x' && read_ready(fds[0]) == 0);
+    close(fds[1]);
+    ok("select reports EOF", read_ready(fds[0]) == 1 && read(fds[0], &buf, 1) == 0);
+    struct pollfd pf = {fds[0], POLLIN, 0};
+    ok("poll still distinguishes hangup", poll(&pf, 1, 0) == 1 && (pf.revents & POLLHUP));
+    close(fds[0]);
+    ok("select rejects a closed descriptor", read_ready(fds[0]) == -1 && errno == EBADF);
+}
+
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static int ask, answers, by_poll;
@@ -309,6 +336,34 @@ static long since(const struct timespec *t)
 
 /* What the third reading of the engine found: terminals of programs like tmux. */
 /* posix_spawn (a vfork child) with a session and terminal of its own: the terminal is the child's, not its parent's */
+static void child_wait(void)
+{
+    sigset_t set, old;
+    int good, status = 0;
+    sigemptyset(&set); sigaddset(&set, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &set, &old);
+    int pipefd[2];
+    if (pipe(pipefd)) { ok("pipe for wait test", 0); sigprocmask(SIG_SETMASK, &old, NULL); return; }
+    pid_t child = fork();
+    if (!child) {
+        char ch;
+        close(pipefd[1]);
+        _exit(read(pipefd[0], &ch, 1) == 1 ? 23 : 1);
+    }
+    good = child > 0 && waitpid(child, NULL, WNOHANG) == 0;
+    close(pipefd[0]);
+    if (child > 0) good &= write(pipefd[1], "x", 1) == 1;
+    close(pipefd[1]);
+    siginfo_t info = {0};
+    ok("waitid with SIGCHLD blocked, WNOHANG and WNOWAIT",
+       good && !waitid(P_PID, child, &info, WEXITED | WNOWAIT) &&
+       info.si_pid == child && info.si_status == 23 && info.si_code == CLD_EXITED);
+    ok("waitpid reaps exactly once",
+       child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 23 &&
+       waitpid(child, NULL, WNOHANG) < 0 && errno == ECHILD);
+    sigprocmask(SIG_SETMASK, &old, NULL);
+}
+
 static void spawned_session(void)
 {
     extern char **environ;
@@ -432,6 +487,122 @@ static void third_review(void)
     (void)w;
 }
 
+/* timer_create with a signal: timeout(1) uses it; once and repeating, against the clock, stopped, not in a child. */
+static volatile sig_atomic_t rang;
+static void ring(int s) { rang += s == SIGUSR1 ? 1 : 100; }
+static void timers(void)
+{
+    struct sigevent ev = { .sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGUSR1 };
+    struct itimerspec v = { { 0, 0 }, { 0, 200000000 } }, o;
+    struct timespec nap = { 1, 0 }, a, b;
+    timer_t t, u;
+    int st, pid;
+    signal(SIGUSR1, ring); signal(SIGALRM, ring);
+    ok("a timer is made", !timer_create(CLOCK_REALTIME, &ev, &t) && !timer_settime(t, 0, &v, NULL));
+    clock_gettime(CLOCK_MONOTONIC, &a); st = nanosleep(&nap, NULL); clock_gettime(CLOCK_MONOTONIC, &b);
+    ok("it rings in time and ends a sleep", rang == 1 && st == -1 && errno == EINTR && (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000 < 700);
+    rang = 0; v.it_interval.tv_nsec = v.it_value.tv_nsec = 50000000; timer_settime(t, 0, &v, NULL);
+    for (st = 0; st < 5; st++) { struct timespec s = { 0, 300000000 }; nanosleep(&s, NULL); }
+    ok("again and again", rang >= 4);
+    memset(&v, 0, sizeof v); timer_settime(t, 0, &v, &o); rang = 0; nap.tv_sec = 0; nap.tv_nsec = 200000000; nanosleep(&nap, NULL);
+    ok("until it is stopped", !rang && o.it_interval.tv_nsec == 50000000);
+    clock_gettime(CLOCK_MONOTONIC, &v.it_value); v.it_value.tv_sec += 1;
+    timer_create(CLOCK_MONOTONIC, NULL, &u); timer_settime(u, TIMER_ABSTIME, &v, NULL); timer_gettime(u, &o);
+    ok("against the clock", !o.it_value.tv_sec && o.it_value.tv_nsec > 500000000);
+    if (!(pid = fork())) { struct timespec s = { 1, 300000000 }; rang = 0; _exit(nanosleep(&s, NULL) || rang); }
+    waitpid(pid, &st, 0); ok("a child has none of them", !st && rang == 100);
+    timer_delete(t); timer_delete(u); signal(SIGUSR1, SIG_DFL); signal(SIGALRM, SIG_DFL);
+}
+
+/* A program that wants an X display waits until it is there (LXRUN_DISPLAY=41); no other number does. */
+static void displays(void)
+{
+    struct sockaddr_un un = { .sun_family = AF_UNIX };
+    struct timespec half = { 0, 500000000 }, a, b;
+    char c = 0;
+    int fd, s, pid;
+    mkdir("/tmp/.X11-unix", 0777); unlink("/tmp/.X11-unix/X41");
+    if (!(pid = fork())) {
+        nanosleep(&half, NULL);
+        if ((s = bound("/tmp/.X11-unix/X41")) < 0 || (fd = accept(s, NULL, NULL)) < 0) _exit(1);
+        write(fd, "x", 1); _exit(0);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    strcpy(un.sun_path, "/tmp/.X11-unix/X41"); fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    ok("a display is waited for", !connect(fd, (struct sockaddr *)&un, sizeof un) && read(fd, &c, 1) == 1 && c == 'x');
+    clock_gettime(CLOCK_MONOTONIC, &b); close(fd); waitpid(pid, NULL, 0);
+    ok("no longer than it takes", b.tv_sec - a.tv_sec < 3);
+    /* one that is there is found by its abstract name too (other distributions' programs) */
+    unlink("/tmp/.X11-unix/X41"); s = bound("/tmp/.X11-unix/X41"); memset(un.sun_path, 0, sizeof un.sun_path);
+    strcpy(un.sun_path + 1, "/tmp/.X11-unix/X41"); fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    ok("by its abstract name too", s >= 0 && !connect(fd, (struct sockaddr *)&un, 2 + 1 + strlen("/tmp/.X11-unix/X41")));
+    close(fd); close(s); unlink("/tmp/.X11-unix/X41");
+    strcpy(un.sun_path, "/tmp/.X11-unix/X42"); fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    ok("another number: none", connect(fd, (struct sockaddr *)&un, sizeof un) && errno == ENOENT); close(fd);
+}
+
+static int reads_at(int dir, const char *name, const char *expected)
+{
+    char bytes[16];
+    int fd = openat(dir, name, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, bytes, sizeof bytes);
+    close(fd);
+    return n == (ssize_t)strlen(expected) && !memcmp(bytes, expected, (size_t)n);
+}
+
+static void path_checks(void)
+{
+    struct stat st;
+    char dir[] = "/tmp/path-test-XXXXXX", absolute[128];
+    int d, fd, good;
+    if (!mkdtemp(dir) || (d = open(dir, O_RDONLY | O_DIRECTORY)) < 0) {
+        ok("create a directory for stat tests", 0);
+        return;
+    }
+    fd = openat(d, "file", O_CREAT | O_WRONLY, 0644);
+    good = fd >= 0 && write(fd, "abc", 3) == 3;
+    if (fd >= 0) close(fd);
+    snprintf(absolute, sizeof absolute, "%s/file", dir);
+    ok("stat absolute path, dirfd, dots and root", good &&
+       !stat(absolute, &st) && st.st_size == 3 &&
+       !fstatat(d, "file", &st, 0) && st.st_size == 3 &&
+       !fstatat(d, "./file", &st, 0) && st.st_size == 3 &&
+       !stat("/", &st) && S_ISDIR(st.st_mode));
+    ok("stat follows guest links and lstat keeps the final link",
+       !symlinkat("file", d, "link") && !symlinkat(dir, d, "parent") &&
+       !fstatat(d, "link", &st, AT_SYMLINK_NOFOLLOW) && S_ISLNK(st.st_mode) &&
+       !fstatat(d, "parent/link", &st, 0) && st.st_size == 3 &&
+       !fstatat(d, "parent/file", &st, AT_SYMLINK_NOFOLLOW) && st.st_size == 3);
+    ok("read-only openat with dirfd, guest links, dots and a mount",
+       reads_at(d, "file", "abc") && reads_at(d, "parent/link", "abc") &&
+       reads_at(d, "./file", "abc") && reads_at(d, "/mnt/ro/k.md", "keep\n"));
+    fd = openat(d, "link", O_RDONLY | O_NOFOLLOW);
+    ok("read-only openat respects O_NOFOLLOW", fd < 0 && errno == ELOOP);
+    if (fd >= 0) close(fd);
+#ifdef SYS_statx
+    uint64_t sx[32] = {0};
+    ok("statx on a regular file and a mounted file",
+       !syscall(SYS_statx, d, "file", 0, 0x7ff, sx) && sx[5] == 3 &&
+       !syscall(SYS_statx, AT_FDCWD, "/mnt/ro/k.md", 0, 0x7ff, sx) && sx[5] == 5);
+#endif
+    ok("stat sees a rename and a dangling link",
+       !renameat(d, "file", d, "moved") && stat(absolute, &st) < 0 && errno == ENOENT &&
+       fstatat(d, "link", &st, 0) < 0 && errno == ENOENT &&
+       !fstatat(d, "link", &st, AT_SYMLINK_NOFOLLOW) && S_ISLNK(st.st_mode) &&
+       !fstatat(d, "moved", &st, 0) && st.st_size == 3);
+    fd = openat(d, "link", O_RDONLY);
+    ok("read-only openat sees a dangling link", fd < 0 && errno == ENOENT);
+    if (fd >= 0) close(fd);
+    fd = openat(d, "file", O_CREAT | O_EXCL | O_WRONLY, 0644);
+    good = fd >= 0 && write(fd, "new", 3) == 3;
+    if (fd >= 0) close(fd);
+    ok("read-only openat sees the replacement", good && reads_at(d, "link", "new") && reads_at(d, "moved", "abc"));
+    unlinkat(d, "moved", 0); unlinkat(d, "file", 0);
+    unlinkat(d, "link", 0); unlinkat(d, "parent", 0);
+    close(d); rmdir(dir);
+}
+
 int main(void)
 {
     long ms;
@@ -497,6 +668,7 @@ int main(void)
     for (i = 1; i <= 1000; i++) if (((int *)a)[i % 1000] != i + 1000) good = 0;
     ok("syncing does not undo another process's writes", good);
 
+    pipe_readiness();
     ms = pipe(p) ? -1 : asks(p[0], p[1], 0); printf("     500 answers through a pipe: %ld ms\n", ms);
     ok("a waiting thread hears at once (pipe, select)", ms >= 0 && ms < 400);
     fd = eventfd(0, 0); ms = asks(fd, fd, 1); printf("     500 answers through an eventfd: %ld ms\n", ms);
@@ -506,8 +678,14 @@ int main(void)
     fflush(stdout);
     third_review();
     fflush(stdout);
+    child_wait();
     spawned_session();
     fflush(stdout);
+    path_checks();
     names();
+    fflush(stdout);
+    displays();
+    fflush(stdout);
+    timers();
     return bad;
 }

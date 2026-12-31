@@ -15,10 +15,10 @@ final class Store: ObservableObject {
         didSet { UserDefaults.standard.set(defaultDistro, forKey: "defaultDistro") }
     }
 
-    static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    static let rootDir = support.appendingPathComponent("debian", isDirectory: true)
-    static let sessionsDir = support.appendingPathComponent("sessions", isDirectory: true)
-    static let okFile = rootDir.appendingPathComponent(".lxterm-ok")
+    nonisolated static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    nonisolated static let rootDir = support.appendingPathComponent("debian", isDirectory: true)
+    nonisolated static let sessionsDir = support.appendingPathComponent("sessions", isDirectory: true)
+    nonisolated static let okFile = rootDir.appendingPathComponent(".lxterm-ok")
     private static let idsKey = "sessionIDs"
     private static let fastKey = "acceleratedIDs"
     private static let distroKey = "sessionDistros"
@@ -62,6 +62,7 @@ final class Store: ObservableObject {
 
     func boot() {
         Store.shared = self
+        Appearance.migrate()
         try? FileManager.default.createDirectory(at: Store.sessionsDir, withIntermediateDirectories: true)
         Distro.finishRepairs()
         if FileManager.default.fileExists(atPath: Store.okFile.path) || Distro.debianRemoved { ready(); return }
@@ -87,10 +88,12 @@ final class Store: ObservableObject {
                 Unmanaged<ProgressBox>.fromOpaque(ctx).takeUnretainedValue().report(f)
             }, box.toOpaque())
             box.release()
-            DispatchQueue.main.async {
-                if let err { self.phase = .failed(String(cString: err)); return }
-                FileManager.default.createFile(atPath: Store.okFile.path, contents: nil)
-                self.ready()
+            do {
+                if let err { throw Distro.Failure.unpack(String(cString: err)) }
+                try Data().write(to: Store.okFile, options: .atomic)
+                DispatchQueue.main.async { self.ready() }
+            } catch {
+                DispatchQueue.main.async { self.phase = .failed(error.localizedDescription) }
             }
         }
     }
@@ -134,6 +137,8 @@ final class Store: ObservableObject {
         Ports.shared.start()
         Awake.shared.start(self)
         Pro.shared.start()
+        LinuxPrograms.shared.start()
+        Appearance.tellLinux(true)
         phase = .ready
         let ids = UserDefaults.standard.stringArray(forKey: Store.idsKey) ?? []
         let fast = Set(UserDefaults.standard.stringArray(forKey: Store.fastKey) ?? [])
@@ -146,14 +151,18 @@ final class Store: ObservableObject {
         if args.contains("-accel") || args.contains("-accel2") {     // CI: the accelerated engine
             UserDefaults.standard.set(true, forKey: "webEngine")
             sessions = [Session(accelerated: true)]
-            if args.contains("-accel") { DispatchQueue.main.asyncAfter(deadline: .now() + 175) { self.newSession() } }   // a second tab in the same engine
+        } else if args.contains("-demo") || args.contains("-distros") {
+            UserDefaults.standard.set(false, forKey: "webEngine")
+            sessions = [Session()]
         }
         let onDesktop = UserDefaults.standard.bool(forKey: "desktop") && Pro.shared.unlocked   // (the desktop may start with no shell)
         if sessions.isEmpty, !onDesktop, let d = Distro.preferred { sessions = [makeSession(d)] }
         selected = max(0, min(UserDefaults.standard.integer(forKey: "selected"), sessions.count - 1))
         persist()
         if ProcessInfo.processInfo.arguments.contains("-shots") { Tour.run(self) }
-        if args.contains("-distros") { DistroTest.run(self) }
+        if let mode = args.first(where: { ["-demo", "-distros", "-accel", "-accel2"].contains($0) }) {
+            DistroTest.run(self, mode: mode)
+        }
         #if DEBUG
         if args.contains("-closetest") { CloseTest.run(.debian) }
         if args.contains("-keytest") { KeyTest.run(self) }
@@ -206,14 +215,12 @@ final class Store: ObservableObject {
     /// The app goes to the background: every idle shell is saved, so it comes back even if
     /// iOS ends the app.
     func saveAll() {
-        let app = UIApplication.shared
-        var task = UIBackgroundTaskIdentifier.invalid
-        task = app.beginBackgroundTask { app.endBackgroundTask(task) }
+        let task = BackgroundTime("Save terminals")
         let list = sessions, all = DispatchGroup()
         all.enter()
         WebEngine.shared.save { all.leave() }                      // (the ⚡ tabs share one engine)
         DispatchQueue.global(qos: .userInitiated).async(group: all) { for s in list where !s.accelerated { s.save() } }
-        all.notify(queue: .main) { app.endBackgroundTask(task) }
+        all.notify(queue: .main) { task.end() }
     }
 
     /// A file shared with LxTerm (share sheet, Files' "Open in"): copied into the shared
@@ -287,18 +294,29 @@ final class Store: ObservableObject {
 
 final class ProgressBox {
     let report: (Double) -> Void
-    init(_ r: @escaping (Double) -> Void) { report = r }
+    let want: ((String) -> Bool)?
+    init(want: ((String) -> Bool)? = nil, _ r: @escaping (Double) -> Void) { report = r; self.want = want }
 }
 
 /// Archives unpacked with their progress (0...1, one report for each percent): nil, or what went wrong.
 enum Archives {
     static func untar(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unpack(file, dir, $0, $1, $2) } }
+    /// Only the entries `want` says yes to (names relative to the folder: "usr/bin/x").
+    static func untar(_ file: String, _ dir: String, want: @escaping (String) -> Bool, _ progress: @escaping (Double) -> Void) -> String? {
+        run(progress, want) { aoi_untar_gz_some(file, dir, $0, $1, { ctx, name in
+            guard let ctx, let name else { return 1 }
+            return Unmanaged<ProgressBox>.fromOpaque(ctx).takeUnretainedValue().want?(String(cString: name)) == false ? 0 : 1
+        }, $2) }
+    }
+    static func layer(_ file: String, _ dir: String, hasLower: Bool, _ progress: @escaping (Double) -> Void) -> String? {
+        run(progress) { aoi_untar_layer(file, dir, hasLower ? 1 : 0, $0, $1, $2) }
+    }
     static func unzip(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unzip(file, dir, $0, $1, $2) } }
 
     private typealias Report = @convention(c) (UnsafeMutableRawPointer?, Double) -> Void
-    private static func run(_ progress: @escaping (Double) -> Void, _ go: (UnsafeMutablePointer<UInt>, Report, UnsafeMutableRawPointer) -> UnsafePointer<CChar>?) -> String? {
+    private static func run(_ progress: @escaping (Double) -> Void, _ want: ((String) -> Bool)? = nil, _ go: (UnsafeMutablePointer<UInt>, Report, UnsafeMutableRawPointer) -> UnsafePointer<CChar>?) -> String? {
         var last = -1
-        let box = Unmanaged.passRetained(ProgressBox { f in
+        let box = Unmanaged.passRetained(ProgressBox(want: want) { f in
             let n = Int(f * 100)
             if n > last { last = n; progress(min(1, f)) }
         })

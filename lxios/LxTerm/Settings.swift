@@ -42,6 +42,64 @@ enum Settings {
 }
 
 /// Terminal colours.
+/// Light or dark, one choice for all of it: the app, the terminal, the Desktop, the programs on it, VS Code.
+enum Appearance {
+    static let key = "appearance"
+    /// "auto" (as the iPhone is), "light" or "dark".
+    static var choice: String { UserDefaults.standard.string(forKey: key) ?? "dark" }
+    static var dark: Bool {
+        switch choice {
+        case "light": return false
+        case "auto": return UIScreen.main.traitCollection.userInterfaceStyle != .light   // (the device's: a window's may be an old choice)
+        default: return true
+        }
+    }
+    /// (a view passes the choice it observes: one that never reads it is not drawn again when it changes)
+    static func scheme(_ choice: String) -> ColorScheme? { choice == "auto" ? nil : choice == "light" ? .light : .dark }
+
+    /// Up to 1.1.0 it was one of the terminal's themes: Automatic, or Paper for light.
+    static func migrate() {
+        let d = UserDefaults.standard
+        guard d.string(forKey: key) == nil else { return }
+        switch d.string(forKey: "theme") {
+        case "auto": d.set("auto", forKey: key); d.set("night", forKey: "theme")
+        case "paper": d.set("light", forKey: key); d.set("night", forKey: "theme")
+        default: d.set("dark", forKey: key)
+        }
+    }
+
+    private static var told = ""
+    /// Linux hears of it: pocket-x and new shells read this file (GTK's dark theme, Distros.swift).
+    @MainActor static func tellLinux(_ now: Bool = false) {
+        let v = dark ? "dark" : "light"
+        for d in Distro.installed where now || told != v {
+            let dir = d.root.appendingPathComponent("var/lib/pocketdistro", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let f = dir.appendingPathComponent("appearance")
+            if (try? String(contentsOf: f, encoding: .utf8)) != v + "\n" { try? Data((v + "\n").utf8).write(to: f) }
+        }
+        told = v
+    }
+
+    /// The choice or the iPhone changed.
+    @MainActor static func changed() {
+        tellLinux()
+        // (at once, in every window: preferredColorScheme alone left the Desktop as it was at the first change)
+        let style: UIUserInterfaceStyle = choice == "auto" ? .unspecified : dark ? .dark : .light
+        for case let s as UIWindowScene in UIApplication.shared.connectedScenes { for w in s.windows { w.overrideUserInterfaceStyle = style } }
+        NotificationCenter.default.post(name: .lxFontChanged, object: nil)
+    }
+}
+
+extension SwiftUI.Color {
+    /// A surface: this grey in the dark, one as far from white in the light.
+    static func shade(_ w: Double) -> SwiftUI.Color {
+        SwiftUI.Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 1 - 0.55 * w, alpha: 1) : UIColor(white: w, alpha: 1) })
+    }
+    /// On the accent colour, which is a light green in the dark.
+    static let onAccent = SwiftUI.Color(UIColor { $0.userInterfaceStyle == .light ? .white : .black })
+}
+
 struct Theme: Identifiable, Equatable {
     let id: String
     let name: LocalizedStringKey
@@ -60,13 +118,14 @@ struct Theme: Identifiable, Equatable {
               foreground: UIColor(red: 1.0, green: 0.71, blue: 0.0, alpha: 1), cursor: UIColor(red: 1.0, green: 0.8, blue: 0.2, alpha: 1)),
     ]
 
-    /// "auto": Night or Paper, as the iPhone is dark or light.
-    static var automatic: Bool { UserDefaults.standard.string(forKey: "theme") == "auto" }
+    static let paper = all[1]
+    /// Those to choose from for the dark; in the light it is Paper.
+    static var darkOnes: [Theme] { all.filter(\.isDark) }
 
     static var current: Theme {
-        var id = UserDefaults.standard.string(forKey: "theme") ?? "night"
-        if id == "auto" { id = UITraitCollection.current.userInterfaceStyle == .light ? "paper" : "night" }
-        return all.first { $0.id == id } ?? all[0]
+        if !Appearance.dark { return paper }
+        let id = UserDefaults.standard.string(forKey: "theme") ?? "night"
+        return darkOnes.first { $0.id == id } ?? all[0]
     }
 
     var isDark: Bool { id != "paper" }
@@ -91,7 +150,9 @@ struct Theme: Identifiable, Equatable {
 
     /// The theme of a tab: its distribution's when that is on, else the chosen one.
     static func of(_ d: Distro) -> Theme {
-        if distroColours, !d.builtIn, let t = distros[d.id] { return t }
+        if distroColours, !d.builtIn, let t = distros[d.id] {
+            return Appearance.dark ? t : Theme(id: "paper", name: t.name, background: paper.background, foreground: paper.foreground, cursor: paper.cursor)
+        }
         return current
     }
 
@@ -108,6 +169,7 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @AppStorage("theme") private var theme = "night"
+    @AppStorage(Appearance.key) private var appearance = "dark"
     @AppStorage("webEngine") private var webEngine = false
     @AppStorage("font") private var font = "system"
     @AppStorage("cursor") private var cursor = "block"
@@ -118,6 +180,7 @@ struct SettingsView: View {
     @AppStorage("acceleration") private var acceleration = true
     @AppStorage("keyBarStacked") private var keyBarStacked = false
     @AppStorage("keyBarHomeEnd") private var keyBarHomeEnd = false
+    @AppStorage("askAfterCrash") private var askAfterCrash = true
     @AppStorage("keyBarSymbols") private var keyBarSymbols = true
     @State private var size = Settings.fontSize
     @State private var resetting: Distro?
@@ -150,14 +213,19 @@ struct SettingsView: View {
                 } header: { Text("Keyboard toolbar") } footer: {
                     Text("Hold an arrow to repeat it.")
                 }
-                Section("Colours") {
-                    Picker("Theme", selection: $theme) {
-                        Text("Automatic (light or dark, as the device)").tag("auto")
-                        ForEach(Theme.all) { t in Text(t.name).tag(t.id) }
+                Section {
+                    Picker("Appearance", selection: $appearance) {
+                        Text("As the iPhone").tag("auto"); Text("Light").tag("light"); Text("Dark").tag("dark")
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    if appearance != "light" {
+                        Picker("Terminal colours in the dark", selection: $theme) {
+                            ForEach(Theme.darkOnes) { t in Text(t.name).tag(t.id) }
+                        }
+                    }
                     Toggle("Distribution colours", isOn: $distroColours)
+                } header: { Text("Appearance") } footer: {
+                    Text("For the app, the terminal, the Desktop and VS Code. Linux programs that are open change when you open them again.")
                 }
                 Section {
                     NavigationLink { DistrosView() } label: {
@@ -207,6 +275,12 @@ struct SettingsView: View {
                 } footer: {
                     Text("Erases everything installed or changed in the chosen distribution and puts a fresh copy in its place: Debian from the app, the others downloaded again. Use it if a system no longer starts.")
                 }
+                Section {
+                    Button { Report.open() } label: { Label("Report a Problem", systemImage: "exclamationmark.bubble") }
+                    Toggle("Ask after a crash", isOn: $askAfterCrash)
+                } footer: {
+                    Text("A report is an email that you see before it goes. Nothing is sent by itself.")
+                }
                 Section("About") {
                     Text("Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this device in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.")
                         .font(.footnote)
@@ -227,6 +301,7 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(isPresented: $showFolders) { LinkedFoldersView() }
             .onChange(of: size) { _, v in Settings.fontSize = v }
+            .onChange(of: appearance) { _, _ in Appearance.changed() }
             .onChange(of: theme) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
             .onChange(of: font) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
             .onChange(of: cursor) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }

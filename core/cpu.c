@@ -16,6 +16,7 @@ void aoi_watch_hit(struct aoi_cpu *c, uint64_t a, uint64_t v, int len)
 }
 #endif
 
+#include <pthread.h>
 #include <string.h>
 #include <time.h>
 
@@ -108,11 +109,24 @@ static int cas_pair(uint8_t *h, int each, uint64_t was[2], uint64_t v1, uint64_t
             __asm__ volatile("stlxp %w0, %2, %3, [%1]" : "=&r"(fail) : "r"(h), "r"(v1), "r"(v2) : "memory");
         } while (fail);
         return 1;
+#elif defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16) && defined(__SIZEOF_INT128__)
+        typedef unsigned __int128 u128;
+        u128 expected = (u128)was[1] << 64 | was[0];
+        u128 desired = (u128)v2 << 64 | v1;
+        u128 old = __sync_val_compare_and_swap((u128 *)(void *)h, expected, desired);
+        was[0] = (uint64_t)old;
+        was[1] = (uint64_t)(old >> 64);
+        return old == expected;
 #else
-        uint64_t *q = (uint64_t *)(void *)h;                       /* (a test host: not atomic) */
-        if (q[0] != was[0] || q[1] != was[1]) { was[0] = q[0]; was[1] = q[1]; return 0; }
-        q[0] = v1; q[1] = v2;
-        return 1;
+        /* The same shared page can have different host addresses after a fork. */
+        static pthread_mutex_t pairs = PTHREAD_MUTEX_INITIALIZER;
+        uint64_t *q = (uint64_t *)(void *)h;
+        pthread_mutex_lock(&pairs);
+        int ok = q[0] == was[0] && q[1] == was[1];
+        if (ok) { q[0] = v1; q[1] = v2; }
+        else { was[0] = q[0]; was[1] = q[1]; }
+        pthread_mutex_unlock(&pairs);
+        return ok;
 #endif
     }
 }
@@ -240,18 +254,24 @@ static void aoi_ophist(uint32_t insn)
 
 #endif
 
+#define LIKELY(x) __builtin_expect(!!(x), 1)
+#define UNLIKELY(x) __builtin_expect(!!(x), 0)
+
 /* Decode cache: which branch of the chain below an instruction word takes, so a word
  * seen before jumps straight to its code (GCC/clang labels as values) instead of being
  * tested against the patterns before it. The choice depends on the word alone. An
- * entry is word << 32 | branch + 1, one 64-bit store (two host threads may share it). */
+ * entry is word << 32 | branch + 1, one 64-bit store (two host threads may share it).
+ * On a hit, jump past the cache fill. No hit flag to test inside each handler. */
 #define DCACHE_BITS 14
 static uint64_t dcache[1u << DCACHE_BITS];
 #define DCACHE_SLOT(w) (((w) * 0x9e3779b1u) >> (32 - DCACHE_BITS))
-#define BODY(k) L##k: if (learn) dcache[DCACHE_SLOT(insn)] = (uint64_t)insn << 32 | ((k) + 1);
+#define BODY(k) \
+    __atomic_store_n(&dcache[DCACHE_SLOT(insn)], (uint64_t)insn << 32 | ((k) + 1), __ATOMIC_RELAXED); \
+    L##k: ;
 
 enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
 {
-    static void *const body[] = { &&L0, &&L1, &&L2, &&L3, &&L4, &&L5, &&L6, &&L7, &&L8, &&L9, &&L10, &&L11, &&L12, &&L13, &&L14, &&L15, &&L16, &&L17, &&L18, &&L19, &&L20, &&L21, &&L22, &&L23, &&L24, &&L25, &&L26, &&L27, &&L28, &&L29, &&L30, &&L31, &&L32, &&L33, &&L34, &&L35, &&L36, &&L37, &&L38, &&L39, &&L40, &&L41, &&L42, &&L43, &&L44, &&L45, &&L46, &&L47, &&L48, &&L49, &&L50, &&L51, &&L52 };
+    static void *const body[] = { &&L0, &&L1, &&L2, &&L3, &&L4, &&L5, &&L6, &&L7, &&L8, &&L9, &&L10, &&L11, &&L12, &&L13, &&L14, &&L15, &&L16, &&L17, &&L18, &&L19, &&L20, &&L21, &&L22, &&L23, &&L24, &&L25, &&L26, &&L27, &&L28, &&L29, &&L30, &&L31, &&L32, &&L33, &&L34, &&L35, &&L36, &&L37, &&L38, &&L39, &&L40, &&L41, &&L42, &&L43, &&L44, &&L45, &&L46, &&L47, &&L48, &&L49, &&L50, &&L51, &&L52, &&L53, &&L54, &&L55 };
     /* per call, in registers: the step limit, the trace hook, and the code page being
      * run (its host address), so most fetches skip the page-table walk; a syscall may
      * map, unmap or protect memory, so it forgets the page */
@@ -264,14 +284,16 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
 #endif
 #ifdef AOI_AOT
     int aot_on = c->naot != 0;
+    /* Accumulate locally. Multiple guest processes share the counters, but
+     * need only two atomic additions per slice, not one per translated page. */
+    uint64_t runs = 0, insns = 0;
 #endif
     c->stop = AOI_RUN;
     while (c->stop == AOI_RUN) {
         uint32_t insn;
         uint64_t next;
-        int learn;
-        if (c->steps >= limit) break;
-        if (c->pc - c->thunk_base < 4 * c->thunk_slots) {
+        if (UNLIKELY(c->steps >= limit)) break;
+        if (UNLIKELY(c->pc - c->thunk_base < 4 * c->thunk_slots)) {
             unsigned slot = (unsigned)((c->pc - c->thunk_base) / 4);
             uint64_t r;
             if (slot == 0) { c->stop = AOI_STOP_RETURN; break; }
@@ -291,24 +313,26 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                 if (k >= c->naot) k -= c->naot;
                 if (c->pc - c->aot_lo[k] < c->aot_hi[k] - c->aot_lo[k]) {
                     const struct aoi_aot_lib *L = c->aot_lib[k];
-                    aoi_aot_fn f = L->pages[(c->pc - c->aot_biases[k] - L->text_lo) >> 12];
+                    const uint64_t lo = c->aot_lo[k], span = c->aot_hi[k] - lo;
+                    const uint64_t start = c->aot_biases[k] + L->text_lo;
+                    aoi_aot_fn f = L->pages[(c->pc - start) >> 12];
                     int n;
                     if (!f) break;
                     c->aot_last = k;
                     c->aot_bias = c->aot_biases[k];
                     if (!(n = f(c))) break;
-                    aoi_aot_runs++;
+                    runs++;
                     /* chained: while it lands in translated code of the same library (a call, a
                      * return, the next page), the next page's function runs at once */
-                    while (c->stop == AOI_RUN && c->pc - c->aot_lo[k] < c->aot_hi[k] - c->aot_lo[k] && c->steps + (uint64_t)n < limit
-                           && n < 1000000 && (f = L->pages[(c->pc - c->aot_biases[k] - L->text_lo) >> 12])) {
+                    while (c->stop == AOI_RUN && c->pc - lo < span && c->steps + (uint64_t)n < limit
+                           && n < 1000000 && (f = L->pages[(c->pc - start) >> 12])) {
                         int m = f(c);
                         if (!m) break;
                         n += m;
-                        aoi_aot_runs++;
+                        runs++;
                     }
                     c->steps += (uint64_t)n;
-                    aoi_aot_insns += (uint64_t)n;
+                    insns += (uint64_t)n;
                     k = -1;
                     break;
                 }
@@ -343,7 +367,7 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
 #ifdef AOI_DEBUG
         if (aoi_pcring) aoi_pcring[c->steps & 1023] = c->pc;
 #endif
-        if ((c->pc & ~(uint64_t)0xffc) == cpage_va) insn = *(const aoi_u32u *)(cpage + (c->pc & 0xffc));
+        if (LIKELY((c->pc & ~(uint64_t)0xffc) == cpage_va)) insn = *(const aoi_u32u *)(cpage + (c->pc & 0xffc));
         else {
             insn = (uint32_t)fetch(c, c->pc);
             if (c->stop != AOI_RUN) break;
@@ -357,21 +381,20 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
 #endif
         c->steps++;
         next = c->pc + 4;
-        if (trace) { c->nwlog = 0; trace(c, 0); }
+        if (UNLIKELY(trace)) { c->nwlog = 0; trace(c, 0); }
 
         /* ---- SIMD & FP data processing (op0 x111), except modified immediate below: straight
          * to simd.c instead of down the chain (Skia's raster pipeline is mostly these) ---- */
-        if ((insn & 0x0e000000u) == 0x0e000000u && (insn & 0x9ff80400u) != 0x0f000400u) {
+        if (UNLIKELY((insn & 0x0e000000u) == 0x0e000000u && (insn & 0x9ff80400u) != 0x0f000400u)) {
             if (!aoi_simd_step(c, insn)) { c->stop = AOI_STOP_UNDEF; c->fault_insn = insn; break; }
             if (c->stop != AOI_RUN) break;
             c->pc = next;
-            if (trace) trace(c, 1);
+            if (UNLIKELY(trace)) trace(c, 1);
             continue;
         }
         {
-            uint64_t e = dcache[DCACHE_SLOT(insn)];
-            if ((uint32_t)(e >> 32) == insn && (uint32_t)e) { learn = 0; goto *body[(uint32_t)e - 1]; }
-            learn = 1;
+            uint64_t e = __atomic_load_n(&dcache[DCACHE_SLOT(insn)], __ATOMIC_RELAXED);
+            if (LIKELY((uint32_t)(e >> 32) == insn && (uint32_t)e)) goto *body[(uint32_t)e - 1];
         }
         /* ---- the rest: start the chain at the instruction's group (op0, bits 28-25), so
          * a load or a register op is not first compared with every branch and system
@@ -399,7 +422,8 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
         } else if ((insn & 0xfffffc1fu) == 0xd65f0000u) { BODY(4)          /* ret */
             next = X(c, (insn >> 5) & 31);             /* Rn is always encoded; x30 is only the default */
         } else if ((insn & 0xff000010u) == 0x54000000u) { BODY(5)          /* b.cond */
-            if (cond_holds(c, insn & 0xf)) {
+            /* EQ and NE only need Z. */
+            if ((insn & 14) ? cond_holds(c, insn & 0xf) : !!c->z != (int)(insn & 1)) {
                 next = c->pc + (sextn((insn >> 5) & 0x7ffff, 19) << 2);
                 if (next - c->hle_lo < c->hle_hi - c->hle_lo && aoi_hle_run(c, next)) next = c->pc;   /* a loop's back edge */
             }
@@ -419,7 +443,7 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             aot_on = c->naot != 0;                                 /* execve, mmap or a mapping change */
             bs = 1;
 #endif
-            if (c->stop == AOI_RUN) c->x[0] = r;
+            if (LIKELY(c->stop == AOI_RUN)) c->x[0] = r;
             else if (c->stop == AOI_STOP_YIELD) { c->x[0] = r; c->pc = next; break; }
             else if (c->stop == AOI_STOP_NEWPC) { c->stop = AOI_RUN; continue; }
             else if (c->stop == AOI_STOP_RESTART) { c->stop = AOI_STOP_YIELD; break; }
@@ -510,7 +534,18 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             r = addflags(c, a, sub ? ~b : b, sub ? 1 : 0, is64, setf);
             if (!is64) r &= 0xffffffffu;
             setX(c, rd_, r);
-        /* ---- logical shifted register ---- */
+        /* Separate decode-cache entries for common logical operations.
+         * Other shifts, inverted operands and flag writes stay in BODY(26). */
+        } else if ((insn & 0x7fa00000u) == 0x4a000000u) { BODY(54)    /* eor with logical shift */
+            uint64_t b = X(c, (insn >> 16) & 31);
+            int amount = (insn >> 10) & 63;
+            if (!(insn >> 31)) b = (uint32_t)b;
+            b = (insn & (1u << 22)) ? (b >> amount) : (b << amount);
+            b ^= X(c, (insn >> 5) & 31);
+            setX(c, insn & 31, (insn >> 31) ? b : (uint32_t)b);
+        } else if ((insn & 0x7fe0ffe0u) == 0x2a0003e0u) { BODY(53)    /* mov register */
+            uint64_t v = X(c, (insn >> 16) & 31);
+            setX(c, insn & 31, (insn >> 31) ? v : (uint32_t)v);
         } else if ((insn & 0x1f000000u) == 0x0a000000u) { BODY(26)          /* and/orr/eor/ands/bic reg */
             int is64 = insn >> 31, opc = (insn >> 29) & 3, negate = (insn >> 21) & 1;
             int shift = (insn >> 22) & 3, imm6 = (insn >> 10) & 0x3f;
@@ -535,8 +570,8 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             int64_t off = (int64_t)sextn((insn >> 15) & 0x7f, 7) * bytes;
             uint64_t base = (rn == 31) ? c->sp : c->x[rn], a = (mode == 1) ? base : base + off;
             if (opc == 3) { c->stop = AOI_STOP_UNDEF; c->fault_insn = insn; break; }
-            if (load) { vld(c, rt, a, bytes); if (c->stop == AOI_RUN) vld(c, rt2, a + bytes, bytes); }
-            else { vst(c, rt, a, bytes); if (c->stop == AOI_RUN) vst(c, rt2, a + bytes, bytes); }
+            if (load) { vld(c, rt, a, bytes); if (LIKELY(c->stop == AOI_RUN)) vld(c, rt2, a + bytes, bytes); }
+            else { vst(c, rt, a, bytes); if (LIKELY(c->stop == AOI_RUN)) vst(c, rt2, a + bytes, bytes); }
             if ((mode == 1 || mode == 3) && c->stop == AOI_RUN) { uint64_t nb = base + off; if (rn == 31) c->sp = nb; else c->x[rn] = nb; }
         } else if ((insn & 0x3f000000u) == 0x3d000000u) { BODY(28)          /* ldr/str b..q [Xn, #uimm] */
             int size = insn >> 30, opc = (insn >> 22) & 3, rn = (insn >> 5) & 31, rt = insn & 31;
@@ -634,6 +669,11 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             else if (size == 3 && opc == 2) { /* prfm: no-op */ }
             else ild(c, rt, a, bytes, opc);
         /* ---- load/store: unsigned offset (32/64-bit integer) ---- */
+        } else if ((insn & 0xffc00000u) == 0xf9400000u) { BODY(55)    /* ldr x, unsigned offset */
+            int rn = (insn >> 5) & 31;
+            uint64_t a = (rn == 31 ? c->sp : c->x[rn]) + (((insn >> 10) & 4095) << 3);
+            uint64_t v = rd(c, a, 8);
+            if (c->stop == AOI_RUN) setX(c, insn & 31, v);
         } else if ((insn & 0x3b000000u) == 0x39000000u) { BODY(35)          /* ldr/str [Xn, #imm] unsigned */
             int size = insn >> 30, opc = (insn >> 22) & 3;
             int rn = (insn >> 5) & 31, rt = insn & 31;
@@ -661,14 +701,14 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             int is64 = (insn >> 31) & 1, load = (insn >> 22) & 1, mode = (insn >> 23) & 3;
             int rt = insn & 31, rn = (insn >> 5) & 31, rt2 = (insn >> 10) & 31;
             int scale = is64 ? 3 : 2, bytes = 1 << scale;
-            int64_t off = (int64_t)sextn((insn >> 15) & 0x7f, 7) << scale;
+            uint64_t off = sextn((insn >> 15) & 0x7f, 7) << scale;
             uint64_t base = (rn == 31) ? c->sp : c->x[rn];
             uint64_t a = (mode == 1) ? base : base + off;
             int sw = (insn >> 30) == 1;                            /* ldpsw */
             if (load) { uint64_t v1 = rd(c, a, bytes), v2 = c->stop == AOI_RUN ? rd(c, a + bytes, bytes) : 0;
                         if (sw) { v1 = sextn(v1, 32); v2 = sextn(v2, 32); }
-                        if (c->stop == AOI_RUN) { setX(c, rt, v1); setX(c, rt2, v2); } }
-            else { wr(c, a, X(c, rt), bytes); if (c->stop == AOI_RUN) wr(c, a + bytes, X(c, rt2), bytes); }
+                        if (LIKELY(c->stop == AOI_RUN)) { setX(c, rt, v1); setX(c, rt2, v2); } }
+            else { wr(c, a, X(c, rt), bytes); if (LIKELY(c->stop == AOI_RUN)) wr(c, a + bytes, X(c, rt2), bytes); }
             if ((mode == 1 || mode == 3) && c->stop == AOI_RUN) { uint64_t nb = base + off; if (rn == 31) c->sp = nb; else c->x[rn] = nb; }
         /* ---- conditional select (csel/csinc/csinv/csneg, incl cset/csetm) ---- */
         } else if ((insn & 0x1fe00000u) == 0x1a800000u) { BODY(38)
@@ -869,14 +909,14 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                 if (L) {
                     uint64_t v = rd(c, a, bytes);
                     __atomic_thread_fence(__ATOMIC_ACQUIRE);
-                    if (c->stop == AOI_RUN) setX(c, rt, v);
+                    if (LIKELY(c->stop == AOI_RUN)) setX(c, rt, v);
                     c->excl_addr = a; c->excl_valid = 1; excl_val[0] = v;
                 } else {
                     int ok = c->excl_valid && c->excl_addr == a;
                     uint8_t *h = ok ? shared_at(c, a, bytes) : NULL;
                     if (h) ok = cas_host(h, bytes, &excl_val[0], X(c, rt));
                     else if (ok) wr(c, a, X(c, rt), bytes);
-                    if (c->stop == AOI_RUN) setX(c, rs, ok ? 0 : 1);
+                    if (LIKELY(c->stop == AOI_RUN)) setX(c, rs, ok ? 0 : 1);
                     c->excl_valid = 0;
                 }
             } else if (!o2 && o1 && insn >> 31) {                  /* ldxp / ldaxp / stxp / stlxp */
@@ -884,14 +924,14 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                 if (L) {
                     uint64_t v1 = rd(c, a, eb), v2 = rd(c, a + (uint64_t)eb, eb);
                     __atomic_thread_fence(__ATOMIC_ACQUIRE);
-                    if (c->stop == AOI_RUN) { setX(c, rt, v1); setX(c, rt2, v2); c->excl_addr = a; c->excl_valid = 1; }
+                    if (LIKELY(c->stop == AOI_RUN)) { setX(c, rt, v1); setX(c, rt2, v2); c->excl_addr = a; c->excl_valid = 1; }
                     excl_val[0] = v1; excl_val[1] = v2;
                 } else {
                     int ok = c->excl_valid && c->excl_addr == a;
                     uint8_t *h = ok ? shared_at(c, a, 2 * eb) : NULL;
                     if (h) ok = cas_pair(h, eb, excl_val, X(c, rt), X(c, rt2));
                     else if (ok) { wr(c, a, X(c, rt), eb); wr(c, a + (uint64_t)eb, X(c, rt2), eb); }
-                    if (c->stop == AOI_RUN) setX(c, rs, ok ? 0 : 1);
+                    if (LIKELY(c->stop == AOI_RUN)) setX(c, rs, ok ? 0 : 1);
                     c->excl_valid = 0;
                 }
             } else if (!o2 && o1 && !(insn >> 31) && rt2 == 31 && !(rs & 1) && !(rt & 1)) {   /* casp{a,l,al} */
@@ -905,12 +945,12 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                     goto atomic_done;
                 }
                 o1v = rd(c, a, eb); o2v = rd(c, a + (uint64_t)eb, eb);
-                if (c->stop == AOI_RUN) {
+                if (LIKELY(c->stop == AOI_RUN)) {
                     if (o1v == (X(c, rs) & m) && o2v == (X(c, rs + 1) & m)) {
                         wr(c, a, X(c, rt), eb);
                         wr(c, a + (uint64_t)eb, X(c, rt + 1), eb);
                     }
-                    if (c->stop == AOI_RUN) { setX(c, rs, o1v); setX(c, rs + 1, o2v); }
+                    if (LIKELY(c->stop == AOI_RUN)) { setX(c, rs, o1v); setX(c, rs + 1, o2v); }
                 }
             } else if (o2 && o1 && rt2 == 31) {                    /* cas{a,l,al}{b,h} */
                 uint64_t m = bytes == 8 ? ~0ULL : ((uint64_t)1 << (8 * bytes)) - 1;
@@ -922,9 +962,9 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
                     goto atomic_done;
                 }
                 old = rd(c, a, bytes);
-                if (c->stop == AOI_RUN) {
+                if (LIKELY(c->stop == AOI_RUN)) {
                     if (old == (X(c, rs) & m)) wr(c, a, X(c, rt), bytes);
-                    if (c->stop == AOI_RUN) setX(c, rs, old);
+                    if (LIKELY(c->stop == AOI_RUN)) setX(c, rs, old);
                 }
             } else { c->stop = AOI_STOP_UNDEF; c->fault_insn = insn; break; }
             atomic_done: ;
@@ -933,7 +973,7 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             int bytes = 1 << (insn >> 30), rn = insn >> 5 & 31;
             uint64_t v = rd(c, rn == 31 ? c->sp : c->x[rn], bytes);
             __atomic_thread_fence(__ATOMIC_ACQUIRE);
-            if (c->stop == AOI_RUN) setX(c, insn & 31, v);
+            if (LIKELY(c->stop == AOI_RUN)) setX(c, insn & 31, v);
         } else if ((insn & 0x3f200c00u) == 0x38200000u && !(insn >> 26 & 1)) { BODY(50)
             /* LSE: ldadd/ldclr/ldeor/ldset/ld[su]max/ld[su]min, swp */
             int size = insn >> 30, o3 = insn >> 15 & 1, opc = insn >> 12 & 7;
@@ -954,7 +994,7 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             }
             if (h) { if (!cas_host(h, bytes, &old, nv)) goto again; }   /* (another process was quicker) */
             else wr(c, a, nv, bytes);
-            if (c->stop == AOI_RUN) setX(c, rt, old);
+            if (LIKELY(c->stop == AOI_RUN)) setX(c, rt, old);
         /* ---- pc-relative ---- */
         } else if ((insn & 0x9f000000u) == 0x90000000u) { BODY(51)          /* adrp */
             uint64_t imm = (sextn((((insn >> 5) & 0x7ffff) << 2) | ((insn >> 29) & 3), 21)) << 12;
@@ -969,7 +1009,7 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
             c->fault_insn = insn;
             break;
         }
-        if (c->stop == AOI_RUN) {
+        if (LIKELY(c->stop == AOI_RUN)) {
 #if defined(AOI_JIT)
             bs = next != c->pc + 4;                                /* a taken branch starts a block */
 #elif defined(AOI_AOT)
@@ -977,8 +1017,14 @@ enum aoi_stop aoi_cpu_run(struct aoi_cpu *c, uint64_t max_steps)
 #endif
             c->pc = next;
         }
-        if (trace) trace(c, 1);
+        if (UNLIKELY(trace)) trace(c, 1);
     }
+#ifdef AOI_AOT
+    if (runs) {
+        aoi_aot_runs += runs;
+        aoi_aot_insns += insns;
+    }
+#endif
     return c->stop;
 }
 

@@ -1,6 +1,4 @@
-# Builds the app for the simulator with Xcode 27 and runs it there: screenshots of the
-# first launch (Debian unpacking, the shell). The Linux userland itself is tested in the
-# core's repository (heyobi/apk-on-iphone, branch linux-userland).
+# Offline engine checks, hosted XCTest and simulator smoke tests.
 name: CI
 
 on:
@@ -12,6 +10,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  offline:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and check the core and extractor
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bc zlib1g-dev
+          make build/lxrun
+          if [ -f tests/linux/test_vm.c ]; then
+            cc -O2 -std=c11 -Icore tests/linux/test_vm.c core/vm.c -o build/test-vm
+            build/test-vm
+          fi
+          for suite in tests/linux/test_decode.sh tests/linux/test_cpu_paths.sh; do
+            if [ -f "$suite" ]; then sh "$suite"; fi
+          done
+          if [ -f tests/linux/test_untar.py ]; then python3 tests/linux/test_untar.py -v; fi
+          sh tests/linux/test_untar_two.sh
+          python3 tests/linux/test_simulator_status.py -v
+      - name: Run the ARM64 guest checks
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/alpine"
+          sh tests/linux/fetch-alpine.sh "$root"
+          sh tests/linux/run_alpine.sh "$root"
+          if [ -f tests/linux/test_snapshot.sh ]; then
+            timeout 60 sh tests/linux/test_snapshot.sh "$PWD/build/lxrun" "$root"
+          fi
+          sh tests/linux/run_mount.sh "$PWD/build/lxrun" "$root"
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -48,49 +78,39 @@ jobs:
         with: { name: rootfs }
       - uses: actions/download-artifact@v4
         with: { name: web, path: lxios/web }
-      - name: Build for the simulator
-        run: |
-          set -o pipefail
-          mkdir -p licenses && cp LICENSE NOTICE.md licenses/
-          brew install xcodegen && xcodegen generate
-          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
-            || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
-      - name: Run and take screenshots
+      - name: File Provider index and native session lifetimes
         run: |
           set -eu
-          UDID=$(bash scripts/sim-device.sh "iPhone 17 Pro")
-          xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
-          APP=$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
-          xcrun simctl install "$UDID" "$APP"
-          mkdir -p shots
-          xcrun simctl launch "$UDID" com.heyobi.lxterm -demo -trace; sleep 3
-          xcrun simctl io "$UDID" screenshot shots/1-unpacking.png
-          sleep 45
-          xcrun simctl io "$UDID" screenshot shots/2-shell.png
-          C=$(xcrun simctl get_app_container "$UDID" com.heyobi.lxterm data)
-          cp "$C"/Documents/lxterm.trace* shots/ 2>/dev/null || true
-          ls -la shots
-          echo "== distributions and ports"
-          xcrun simctl terminate "$UDID" com.heyobi.lxterm || true
-          xcrun simctl launch "$UDID" com.heyobi.lxterm -distros; sleep 840
-          xcrun simctl io "$UDID" screenshot shots/2b-distros.png
-          cat "$C/Documents/distros.log" || true
-          for d in debian ubuntu alpine fedora almalinux arch; do echo "-- $d"; sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$C/Documents/distro-$d.log" | tail -n 25 || true; done
-          echo "== accelerated engine"
-          xcrun simctl terminate "$UDID" com.heyobi.lxterm || true
-          xcrun simctl launch "$UDID" com.heyobi.lxterm -accel; sleep 235
-          xcrun simctl io "$UDID" screenshot shots/3-accel.png
-          cat "$C/Documents/accel.log" | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tail -n 60 || true
-          echo "== shared folder"; ls -la "$C/Documents/Files" || true
-          echo "== engine log"; grep -v "^\[sched\]" "$C/Documents/engine.log" | tail -n 150 || true
-          echo "== second launch (the root from OPFS)"
-          xcrun simctl terminate "$UDID" com.heyobi.lxterm || true; sleep 2
-          xcrun simctl launch "$UDID" com.heyobi.lxterm -accel2; sleep 45
-          cat "$C/Documents/accel.log" | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tail -n 12 || true
-          grep -E "root from|blockfs|save:" "$C/Documents/engine.log" || true
-          echo "== second tab"; cat "$C/Documents/accel-2.log" | sed "s/\x1b\[[0-9;?]*[a-zA-Z]//g" | tail -n 30 || true; tail -n 2 "$C/Documents/accel.log"
-          cat shots/lxterm.trace* | grep -E "stopped|not impl|exec|\[unix\]|\[tty\]|\[proc\]|ended|= -(22|38|95|9|14|13|1)$" | grep -v "^\[sched" | head -n 120 || true
+          if [ -f tests/files/run.sh ]; then sh tests/files/run.sh; fi
+          mkdir -p build/test-root
+          tar -xzf rootfs-debian.tar.gz -C build/test-root
+          for suite in tests/macos/run.sh tests/macos/test_snapshots.sh tests/macos/test_listeners.sh; do
+            if [ -f "$suite" ]; then sh "$suite" "$PWD/build/test-root"; fi
+          done
+      - name: Build and run hosted tests
+        run: |
+          set -eu
+          mkdir -p licenses shots
+          cp LICENSE NOTICE.md licenses/
+          brew install xcodegen
+          xcodegen generate
+          udid=$(bash scripts/sim-device.sh "iPhone 17 Pro" --new)
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/dd \
+            -only-testing:TerminalTests -parallel-testing-enabled NO \
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > shots/build.log 2>&1 \
+            || { tail -n 80 shots/build.log; exit 1; }
+      - name: Fresh install, distributions, ports and accelerated engine
+        run: |
+          set -eu
+          xcrun simctl uninstall "$UDID" com.heyobi.lxterm
+          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/LxTerm.app
+          bash scripts/check-simulator.sh "$UDID" shots
+      - name: Remove disposable simulator
+        if: always() && env.UDID != ''
+        run: xcrun simctl delete "$UDID"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: simulator, path: shots }

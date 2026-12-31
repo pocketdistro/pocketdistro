@@ -1,5 +1,7 @@
 /* The Linux userland mode's terminal: a pty slave with Linux's line discipline.
  * See tty.h. Written for this project; the flag values are Linux's ABI. */
+#define _GNU_SOURCE                 /* mkstemp and flock in strict C11 builds */
+#define _DARWIN_C_SOURCE
 #include "tty.h"
 #include "proc.h"
 
@@ -11,6 +13,7 @@
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* c_iflag */
@@ -41,7 +44,14 @@ enum { VINTR_ = 0, VQUIT_ = 1, VERASE_ = 2, VKILL_ = 3, VEOF_ = 4, VTIME_ = 5, V
 #define IN_MAX 65536
 
 struct aoi_tty {
+    unsigned refs;
     pthread_mutex_t mu;
+    pthread_cond_t drained;
+#ifndef AOI_ONE_THREAD
+    pthread_cond_t input;
+#endif
+    unsigned emitting;
+    int detached;
     uint32_t iflag, oflag, cflag, lflag, ispeed, ospeed;
     uint8_t line, cc[NCC_];
     uint16_t ws[4];                     /* rows, cols, xpixel, ypixel */
@@ -56,9 +66,8 @@ struct aoi_tty {
     void *ctx;
     int index;                          /* N of /dev/pts/N */
     int ph[2], phm[2];                  /* host objects whose dups are its slave / master guest fds */
-    /* every open of the slave gets a socket pair of its own: the guest fd (and its dups,
-     * its copies in forked children) are that pair's end 0, the terminal keeps end 1; when
-     * every end 0 is closed, end 1 hangs up: the slave is closed (master reads EIO) */
+    /* Each slave open has a pair of its own. When no process has a copy of
+     * end 0, end 1 can take the exclusive lock (the master reads EIO). */
     int tok[64];
     dev_t tokdev[64];
     ino_t tokino[64];
@@ -72,7 +81,7 @@ struct aoi_tty {
 
 #define MBUF 65536
 
-struct aoi_tty *aoi_console;
+_Atomic(struct aoi_tty *) aoi_console;
 static struct aoi_tty *ttys[AOI_TTYS];
 static pthread_mutex_t ttys_mu = PTHREAD_MUTEX_INITIALIZER;
 
@@ -89,7 +98,9 @@ static int pair(int sv[2])
     if ((sv[1] = open(path, O_RDONLY)) < 0) { close(sv[0]); unlink(path); return -1; }
     unlink(path);
     fcntl(sv[0], F_SETFD, FD_CLOEXEC); fcntl(sv[1], F_SETFD, FD_CLOEXEC);
-    flock(sv[0], LOCK_SH);
+#ifndef __EMSCRIPTEN__
+    if (flock(sv[0], LOCK_SH)) { close(sv[0]); close(sv[1]); return -1; }
+#endif
     return 0;
 }
 
@@ -103,61 +114,91 @@ static int pair_released(int keep)
 
 static void tok_prune(struct aoi_tty *t);
 
-void aoi_tty_retire(struct aoi_tty *t) { if (t) __atomic_store_n(&t->dead, 1, __ATOMIC_RELEASE); }
-
-/* Every place is taken: one whose terminal nobody can use any more is free again (ttys_mu held).
- * There were 32 for as long as the app ran, and each tab, program and tmux pane took one for good.
- * The struct stays (a program without a terminal may still point to it); its host fds go. */
-static int tty_reclaim(void)
+struct aoi_tty *aoi_tty_retain(struct aoi_tty *t)
 {
-#ifndef __EMSCRIPTEN__
-    int i, k, n = -1;
-    for (i = 0; i < AOI_TTYS; i++) {
-        struct aoi_tty *t = ttys[i];
-        int gone;
-        if (!t || t == aoi_console) continue;
-        pthread_mutex_lock(&t->mu);
-        tok_prune(t);
-        gone = !t->ntok && (__atomic_load_n(&t->dead, __ATOMIC_ACQUIRE) || (t->mbuf && t->phm[0] < 0 && pair_released(t->phm[1])));
-        if (gone) {
-            int *fds[] = { &t->ph[0], &t->ph[1], &t->phm[0], &t->phm[1] };
-            for (k = 0; k < 4; k++) { if (*fds[k] >= 0) close(*fds[k]); *fds[k] = -1; }
-            t->ntok = 64;                                          /* (never opened again: aoi_tty_host_fd) */
-            memset(t->tokino, 0, sizeof t->tokino);
-            for (k = 0; k < 64; k++) t->tok[k] = -1;
-            ttys[i] = NULL;
-            if (n < 0) n = i;
-        }
-        pthread_mutex_unlock(&t->mu);
-    }
-    return n;
-#else
-    return -1;
-#endif
-}
-
-/* A new terminal in the first free slot (or NULL). */
-static struct aoi_tty *tty_alloc(void)
-{
-    struct aoi_tty *t = calloc(1, sizeof *t);
-    int i;
-    if (!t) return NULL;
-    pthread_mutex_init(&t->mu, NULL);                              /* (tty_reclaim looks at every one in the table) */
-    if (pair(t->ph) || pair(t->phm)) { free(t); return NULL; }
-    pthread_mutex_lock(&ttys_mu);
-    for (i = 0; i < AOI_TTYS && ttys[i]; i++) {}
-    if (i == AOI_TTYS && (i = tty_reclaim()) < 0) i = AOI_TTYS;
-    if (i < AOI_TTYS) { ttys[i] = t; t->index = i; }
-    pthread_mutex_unlock(&ttys_mu);
-    if (i == AOI_TTYS) { close(t->ph[0]); close(t->ph[1]); close(t->phm[0]); close(t->phm[1]); free(t); return NULL; }
+    if (t) __atomic_add_fetch(&t->refs, 1, __ATOMIC_RELAXED);
     return t;
 }
 
-struct aoi_tty *aoi_tty_new(void (*out)(void *ctx, const char *s, size_t n), void *ctx, int cols, int rows)
+void aoi_tty_release(struct aoi_tty *t)
 {
-    struct aoi_tty *t = tty_alloc();
+    if (!t || __atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL)) return;
+    for (int i = 0; i < 2; i++) {
+        if (t->ph[i] >= 0) close(t->ph[i]);
+        if (t->phm[i] >= 0) close(t->phm[i]);
+    }
+#ifndef AOI_ONE_THREAD
+    pthread_cond_destroy(&t->input);
+#endif
+    pthread_cond_destroy(&t->drained);
+    pthread_mutex_destroy(&t->mu);
+    free(t->mbuf);
+    free(t);
+}
+
+/* With ttys_mu held, give back the table's reference if all guest copies are
+ * gone. An in-flight lookup has its own reference, but may no longer open a
+ * new slave under this number. The console stays for /dev/console. */
+static int tty_reclaim(struct aoi_tty *t)
+{
+#ifndef __EMSCRIPTEN__
+    int gone;
+    if (!t || t == aoi_console || (!t->dead && !t->mbuf)) return 0;
+    pthread_mutex_lock(&t->mu);
+    tok_prune(t);
+    gone = !t->ntok && (t->dead || (t->phm[0] < 0 && pair_released(t->phm[1])));
+    if (gone) {
+        t->detached = 1;
+        ttys[t->index] = NULL;
+    }
+    pthread_mutex_unlock(&t->mu);
+    if (gone) aoi_tty_release(t);
+    return gone;
+#else
+    (void)t;
+    return 0;
+#endif
+}
+
+void aoi_tty_retire(struct aoi_tty *t)
+{
+    if (!t) return;
+    /* A child can still write after the shell exits. Stop new callbacks and
+     * wait for existing ones without holding the global table lock. */
+    pthread_mutex_lock(&t->mu);
+    t->out = NULL;
+    while (t->emitting) pthread_cond_wait(&t->drained, &t->mu);
+    t->ctx = NULL;
+    pthread_mutex_unlock(&t->mu);
+    pthread_mutex_lock(&ttys_mu);
+    t->dead = 1;
+    tty_reclaim(t);
+    pthread_mutex_unlock(&ttys_mu);
+}
+
+static void master_out(void *ctx, const char *s, size_t n);
+
+static struct aoi_tty *tty_alloc(void (*out)(void *, const char *, size_t), void *ctx, int cols, int rows, int pty)
+{
+    struct aoi_tty *t = calloc(1, sizeof *t);
+    int i;
     static const uint8_t cc[NCC_] = { 3, 28, 127, 21, 4, 0, 1, 0, 17, 19, 26, 0, 18, 15, 23, 22, 0 };
     if (!t) return NULL;
+    t->refs = 1;                                                  /* the table */
+    if (pthread_mutex_init(&t->mu, NULL)) { free(t); return NULL; }
+    if (pthread_cond_init(&t->drained, NULL)) { pthread_mutex_destroy(&t->mu); free(t); return NULL; }
+#ifndef AOI_ONE_THREAD
+    if (pthread_cond_init(&t->input, NULL)) {
+        pthread_cond_destroy(&t->drained); pthread_mutex_destroy(&t->mu); free(t); return NULL;
+    }
+#endif
+    t->ph[0] = t->ph[1] = t->phm[0] = t->phm[1] = -1;
+    int sv[2];
+    if (pair(sv)) goto fail;
+    memcpy(t->ph, sv, sizeof sv);
+    if (pair(sv)) goto fail;
+    memcpy(t->phm, sv, sizeof sv);
+    if (pty && !(t->mbuf = malloc(MBUF))) goto fail;
     t->iflag = ICRNL_ | 02000 /* IXON */ | IUTF8_;
     t->oflag = OPOST_ | ONLCR_;
     t->cflag = 017 /* B38400 */ | 060 /* CS8 */ | 0200 /* CREAD */;
@@ -167,9 +208,28 @@ struct aoi_tty *aoi_tty_new(void (*out)(void *ctx, const char *s, size_t n), voi
     t->ws[0] = (uint16_t)(rows > 0 ? rows : 24);
     t->ws[1] = (uint16_t)(cols > 0 ? cols : 80);
     t->out = out;
-    t->ctx = ctx;
-    if (!aoi_console) aoi_console = t;
-    return t;
+    t->ctx = pty ? t : ctx;
+    pthread_mutex_lock(&ttys_mu);
+    for (i = 0; i < AOI_TTYS && ttys[i]; i++) {}
+    if (i == AOI_TTYS) {
+        for (int k = 0; k < AOI_TTYS; k++) if (tty_reclaim(ttys[k]) && k < i) i = k;
+    }
+    if (i < AOI_TTYS) {
+        ttys[i] = t;
+        t->index = i;
+        if (pty) aoi_tty_retain(t);
+        else if (!aoi_console) aoi_console = t;
+    }
+    pthread_mutex_unlock(&ttys_mu);
+    if (i < AOI_TTYS) return t;
+fail:
+    aoi_tty_release(t);
+    return NULL;
+}
+
+struct aoi_tty *aoi_tty_new(void (*out)(void *, const char *, size_t), void *ctx, int cols, int rows)
+{
+    return tty_alloc(out, ctx, cols, rows, 0);
 }
 
 /* A guest master: output goes to its buffer. */
@@ -185,14 +245,7 @@ static void master_out(void *ctx, const char *s, size_t n)
 
 struct aoi_tty *aoi_tty_new_pty(void)
 {
-    char *b = malloc(MBUF);
-    struct aoi_tty *t;
-    if (!b) return NULL;
-    if (!(t = aoi_tty_new(master_out, NULL, 80, 24))) { free(b); return NULL; }
-    t->ctx = t;
-    t->mbuf = b;
-    if (aoi_console == t) aoi_console = NULL;                       /* (never the console) */
-    return t;
+    return tty_alloc(master_out, NULL, 80, 24, 1);
 }
 
 int aoi_tty_index(struct aoi_tty *t) { return t->index; }
@@ -202,7 +255,7 @@ struct aoi_tty *aoi_tty_get_index(int n)
     struct aoi_tty *t;
     if (n < 0 || n >= AOI_TTYS) return NULL;
     pthread_mutex_lock(&ttys_mu);
-    t = ttys[n];
+    t = aoi_tty_retain(ttys[n]);
     pthread_mutex_unlock(&ttys_mu);
     return t;
 }
@@ -249,7 +302,8 @@ int aoi_tty_host_fd(struct aoi_tty *t, int master)
 #endif
     pthread_mutex_lock(&t->mu);
     tok_prune(t);
-    if (t->ntok == 64 || pair(sv) || fstat(sv[0], &st)) { pthread_mutex_unlock(&t->mu); return -1; }
+    if (t->detached || t->ntok == 64 || pair(sv)) { pthread_mutex_unlock(&t->mu); return -1; }
+    if (fstat(sv[0], &st)) { close(sv[0]); close(sv[1]); pthread_mutex_unlock(&t->mu); return -1; }
     t->tok[t->ntok] = sv[1]; t->tokdev[t->ntok] = st.st_dev; t->tokino[t->ntok] = st.st_ino;
     t->ntok++;
     t->opened = 1;
@@ -345,8 +399,9 @@ struct aoi_tty *aoi_tty_of_host(int hostfd, int *master)
         if (hit) { if (master) *master = 0; break; }
         if (!fstat(t->phm[1], &b) && a.st_ino == b.st_ino && a.st_dev == b.st_dev) { if (master) *master = 1; break; }
     }
+    struct aoi_tty *found = i < AOI_TTYS ? aoi_tty_retain(ttys[i]) : NULL;
     pthread_mutex_unlock(&ttys_mu);
-    return i < AOI_TTYS ? ttys[i] : NULL;
+    return found;
 }
 
 long aoi_tty_master_read(struct aoi_tty *t, void *buf, size_t n)
@@ -397,20 +452,28 @@ static size_t post(struct aoi_tty *t, const char *s, size_t n, char *o, size_t c
 }
 
 /* Sends output to the host, in pieces, without holding the lock. */
-static void emit(struct aoi_tty *t, const char *s, size_t n, int locked)
+static void emit(struct aoi_tty *t, const char *s, size_t n)
 {
-    char o[2048];
-    while (n) {
-        size_t take = n > 1000 ? 1000 : n, k;
-        uint32_t of;
-        if (!locked) pthread_mutex_lock(&t->mu);
-        of = t->oflag;
-        (void)of;
-        k = post(t, s, take, o, sizeof o);
-        if (!locked) pthread_mutex_unlock(&t->mu);
-        if (t->out) t->out(t->ctx, o, k);
-        s += take; n -= take;
+    char o[16384];
+    void (*out)(void *, const char *, size_t);
+    void *ctx;
+    pthread_mutex_lock(&t->mu);
+    out = t->out;
+    ctx = t->ctx;
+    if (out) {
+        t->emitting++;
+        while (n) {
+            size_t take = n > sizeof o / 2 ? sizeof o / 2 : n;
+            size_t k = post(t, s, take, o, sizeof o);
+            pthread_mutex_unlock(&t->mu);
+            out(ctx, o, k);
+            s += take;
+            n -= take;
+            pthread_mutex_lock(&t->mu);
+        }
+        if (!--t->emitting && !t->out) pthread_cond_signal(&t->drained);
     }
+    pthread_mutex_unlock(&t->mu);
 }
 
 size_t aoi_tty_write(struct aoi_tty *t, const void *buf, size_t n)
@@ -423,7 +486,7 @@ size_t aoi_tty_write(struct aoi_tty *t, const void *buf, size_t n)
         room = room > 16 ? (room - 16) / 2 : 0;                    /* (NL may become CR NL) */
         if (n > room) n = room;
     }
-    if (n) emit(t, buf, n, 0);
+    if (n) emit(t, buf, n);
     return n;
 }
 
@@ -486,7 +549,7 @@ void aoi_tty_input(struct aoi_tty *t, const char *s, size_t n)
                 if (!(t->lflag & NOFLSH_)) { t->nedit = 0; t->nin = 0; t->eofs = 0; }
                 if (t->lflag & ECHO_) { echo_byte(t, ch, e, &ne); if (sig != 20) e[ne++] = '\n'; }
                 pthread_mutex_unlock(&t->mu);
-                if (ne) emit(t, e, ne, 0);
+                if (ne) emit(t, e, ne);
                 if (aoi_tty_fg(t)) aoi_proc_kill_group(aoi_tty_fg(t), sig);
                 continue;
             }
@@ -524,9 +587,33 @@ literal:
         if (t->lflag & ECHO_) echo_byte(t, ch, e, &ne);
 done:
         pthread_mutex_unlock(&t->mu);
-        if (ne) emit(t, e, ne, 0);
+        if (ne) emit(t, e, ne);
     }
+#ifndef AOI_ONE_THREAD
+    /* Signal once per paste. A reader has a reference while waiting and
+     * checks the buffer under this lock to cover input just before sleep. */
+    pthread_mutex_lock(&t->mu);
+    pthread_cond_broadcast(&t->input);
+    pthread_mutex_unlock(&t->mu);
+#endif
 }
+
+#ifndef AOI_ONE_THREAD
+int aoi_tty_wait_input(struct aoi_tty *t, int64_t ns)
+{
+    struct timespec until;
+    int ready;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += ns / 1000000000;
+    until.tv_nsec += (long)(ns % 1000000000);
+    if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+    pthread_mutex_lock(&t->mu);
+    if (!t->nin && !t->eofs) pthread_cond_timedwait(&t->input, &t->mu, &until);
+    ready = t->nin || t->eofs;
+    pthread_mutex_unlock(&t->mu);
+    return ready;
+}
+#endif
 
 void aoi_tty_resize(struct aoi_tty *t, int cols, int rows)
 {

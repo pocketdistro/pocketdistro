@@ -29,6 +29,7 @@ struct aoi_proc_fd {
     int nonblock;                   /* guest O_NONBLOCK (pipes: the host end is always non-blocking) */
     uint64_t count;                 /* AOI_FD_EVENTFD: the counter */
     int sem;                        /* AOI_FD_EVENTFD: EFD_SEMAPHORE (reads take 1, not all) */
+    int stdio_source;               /* AOI_FD_FILE: caller's stdin/out/err plus one, also on dups */
     struct aoi_epoll *ep;           /* AOI_FD_EPOLL: the interest list (shared by dups) */
     int pair, end, ptype;           /* AOI_FD_PIPE: one end (0/1) of host pair `pair` (0: none);
                                      * ptype 0 pipe, else a socket type: a snapshot rebuilds it */
@@ -94,7 +95,7 @@ struct aoi_thread {
     int susp;                       /* ... and whether the next delivered frame takes it */
     uint64_t io_done;               /* a blocking write (or MSG_WAITALL) being retried: bytes moved so far */
     int64_t w_until;                /* a retried wait: a timerfd in it is due then (0: none) */
-    int wl, nw, hot;                /* it waits for host fds only: w[0..nw); woken by them for nothing, times */
+    int wl, nw, hot;                /* wl: 1 for host fds, 2 + tty fd for input; hot: false wakes */
     struct { int host; short ev; } w[AOI_WAIT_FDS];
 };
 
@@ -102,6 +103,7 @@ struct aoi_thread {
 struct aoi_evfd { int refs, sem; uint64_t count; };
 #define AOI_PROC_EVFDS 256
 
+#define AOI_PTIMERS 32
 struct aoi_vfork;
 struct aoi_child;
 
@@ -172,7 +174,7 @@ struct aoi_proc {
     struct { uint64_t addr, len, off, dev, ino; } fview[256];
     int nfview;
     uint64_t io_seq;                /* syscalls other than clocks, waits and futexes (EPOLLET) */
-    volatile int stop_request;      /* set from another host thread: aoi_proc_run returns AOI_RUN */
+    _Atomic int stop_request;       /* set from another host thread: aoi_proc_run returns AOI_RUN */
     int one_resched;                /* one-thread build: its last turn ended with every thread waiting */
     unsigned wake_seen;             /* the aoi_wake_seq this process last saw */
     int self_wake;                  /* one of its threads wrote to a pipe or an eventfd: those that wait look again */
@@ -211,6 +213,8 @@ struct aoi_proc {
     int oom_adj;                    /* /proc/PID/oom_score_adj as last written (-1000..1000) */
     uint32_t umask;                 /* Linux mode: the file mode creation mask */
     int64_t itimer_at, itimer_iv;   /* ITIMER_REAL: when SIGALRM is due (0: off), its interval */
+    struct { int used, sig, clock; int64_t at, iv; } ptimer[AOI_PTIMERS];   /* timer_create with a signal (timeout, Linux mode) */
+    int64_t ptimer_at;              /* the first of them that is due (0: none) */
     volatile int stopped;           /* job control: stopped by this signal (SIGTSTP...), 0: running */
     void *me_child;                 /* its struct aoi_child in the parent (stop/continue reports) */
     int64_t start_ns;               /* when it started (/proc/<pid>/stat) */
@@ -351,6 +355,10 @@ void aoi_proc_unmap_anon(struct aoi_proc *p, uint64_t addr, uint64_t len);
 
 /* One-thread (WebAssembly) builds: the host's turn while guest processes wait or run (core/proc.c). */
 extern void (*aoi_host_poll)(int64_t wait_ns);
-extern volatile unsigned aoi_wake_seq;
+/* Linux mode: a program connects to an X display (/tmp/.X11-unix/Xn) that nobody serves yet. What
+ * the host says: 1, one is being started (the connect waits and asks again), 0, there will be none
+ * (it fails, as without this). program: argv[0], or the script an interpreter runs. */
+extern int (*aoi_display_wanted)(int display, const char *program);
+extern _Atomic unsigned aoi_wake_seq;
 
 #endif

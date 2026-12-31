@@ -1,10 +1,9 @@
-1. New in this version: Pocket Distro Pro, one optional non-consumable purchase.
-   - What it adds: Pocket Distro Desktop, the app's own window system (windows, taskbar, the Pocket menu) in which Linux programs, VS Code (code-server) and shells open side by side; saved desktop layouts, saved SSH servers and a backup of the home folder; and a chat window for Codex, used with the person's own OpenAI account.
-   - What stays free: the terminal, all eight distributions, apt/dnf/pip/ssh, Programs (command-line tools), Shortcuts, Servers, linked folders. Nothing that was free before is locked.
-   - Free trial: "3-day Trial" is a non-consumable at price 0 (guideline 3.1.1). Before it starts, the screen says that it lasts 3 days and what is no longer available afterwards. After 3 days the Desktop is locked again; the user's files stay.
-   - Where: Settings > Pocket Distro Pro, or the card "Pocket Distro Desktop" in Programs. Restore Purchase is on the same screen.
-   - Try it: start the trial (or buy in the sandbox), tap "Open the Desktop", open the Pocket menu, choose Mousepad or Gnumeric, tap Install, then use it with the on-screen keyboard. The first start of a program takes a little while; a progress bar shows it.
-   - The Linux programs are free software from Debian's archive, unchanged. Install downloads them as ready-made archives of those Debian packages from this project's own releases on GitHub (https://github.com/pocketdistro/pocketdistro/releases). Pro does not sell them: they can also be installed with apt in the free terminal. Pro is for the Desktop we built to show them on a phone.
+1. New in this version (1.2.0):
+   - A Linux program with windows opens on the Desktop by itself when it is started in the terminal; programs the user installed with apt appear there with their icon; on-screen arrow keys; an Appearance setting; a faster interpreter.
+   - Microphone: only Linux programs the user runs can record (arecord, rec; Claude Code uses them for its dictation), after iOS has asked. The app itself records nothing and sends nothing.
+   - Report a Problem (Settings): opens an email to us. The user sees all of it and sends it, or not. After a crash the app may ask once whether to report it; "Don't ask again" is on the same card.
+
+   Pocket Distro Pro (unchanged since 1.1.0) is one optional non-consumable purchase. It adds the Desktop, the app's own window system. The terminal, all distributions and the command-line programs stay free. "3-day Trial" is a non-consumable at price 0 (guideline 3.1.1). Where: Settings > Pocket Distro Pro; Restore Purchase is on the same screen. To try it: start the trial, open the Desktop, open the Pocket menu, choose Mousepad, tap Install. The Linux programs are free software from Debian's archive, unchanged; Pro does not sell them.
 
 2. Purpose and audience: Pocket Distro (formerly LxTerm) is a terminal app for developers, students and anyone learning Linux. It contains a Debian 13 arm64 user space (Debian's own unmodified programs) and runs it with an AArch64 interpreter and a Linux system-call layer written for this app (open source: https://github.com/pocketdistro/pocketdistro). There is no JIT and no native code generation at run time: every Linux program, also those in windows, is interpreted inside the app's sandbox. The app's own executable code is fixed at build time (this includes ahead-of-time translations of common Linux libraries and programs, compiled into the app binary).
 
@@ -17,7 +16,7 @@
 
 5. Linked folders: the user picks a folder in the system's folder picker; it appears inside Linux at /mnt/NAME until the user unlinks it. Files can also be dragged in from other apps.
 
-6. External services: we run no server of our own. Programs run only when the user types a command, opens them or taps Install; the app then connects to the servers involved (Debian's mirrors, PyPI, GitHub, the tool's own site, the user's own servers), as in other terminal apps on the App Store (iSH, a-Shell). No data is collected.
+6. External services: we run no server of our own. Programs run only when the user types a command, opens them or taps Install; the app then connects to the servers involved (Debian's mirrors, PyPI, GitHub, the tool's own site, the user's own servers), as in other terminal apps on the App Store (iSH, a-Shell). Nothing is collected; we receive only an email the user chooses to send.
 
 7. Regional differences: none. The app needs no network for its core function.
 

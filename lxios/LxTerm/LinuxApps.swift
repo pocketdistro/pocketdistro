@@ -32,6 +32,11 @@ import UIKit
     /// There is a ready-made archive for it (else pocket-x installs it with apt).
     func ready(_ id: String) -> Bool { manifest?.apps[id] != nil }
 
+    /// The X server, window manager and noVNC every window needs.
+    var hasBase: Bool { has(Distro.debian.root, "x-base") }
+    var baseMegabytes: Int { Int(((manifest?.base.size ?? 0) + 999_999) / 1_000_000) }
+    func installBase() async -> Bool { hasBase ? true : await install("x-base") && hasBase }
+
     private func has(_ root: URL, _ id: String) -> Bool {
         FileManager.default.fileExists(atPath: root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(id).status").path)
             && !FileManager.default.fileExists(atPath: LinuxAppStore.partialFile(root, id).path)
@@ -59,10 +64,10 @@ import UIKit
     func cancel(_ id: String) { tasks[id]?.cancel() }
 
     private func get(_ id: String, into d: Distro, again: Bool = false) async -> Bool {
-        guard let m = manifest, let app = m.apps[id], progress[id] == nil else { return false }
+        guard let m = manifest, let app = id == "x-base" ? m.base : m.apps[id], progress[id] == nil else { return false }
         var parts: [(String, Archive)] = []
         if again { parts.append(("x-base", m.base)) } else if !has(d.root, "x-base") { parts.append(("x-base", m.base)) }
-        parts.append((id, app))
+        if id != "x-base" { parts.append((id, app)) }
         let total = Double(parts.reduce(Int64(0)) { $0 + $1.1.size })
         var before = 0.0
         progress[id] = 0
@@ -80,6 +85,7 @@ import UIKit
                     }
                 }
                 let file = try await ProgramInstaller.Downloader.shared.get(u, size: a.size) { report(0.7 * $0) }
+                defer { ProgramInstaller.Downloader.shared.forget(u) }   // (kept only if the app is ended before it is unpacked)
                 if Task.isCancelled { try? FileManager.default.removeItem(at: file); throw CancellationError() }
                 let root = d.root
                 let bg = BackgroundTime("linux-app"); defer { bg.end() }   // (for the unpacking only: the download goes on without the app)
@@ -265,15 +271,88 @@ import UIKit
         let partial = partialFile(root, id)
         try? FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: partial.path, contents: nil)
+        let mine = again ? Newer() : try newer(file, a, id, root, before)
+        if !mine.packages.isEmpty { Diagnostics.note("linux app \(id): \(mine.packages.count) newer packages stay") }
         try keepAccounts(root)
-        let failed = Archives.untar(file.path, root.path, progress)
+        let failed = mine.packages.isEmpty ? Archives.untar(file.path, root.path, progress)
+            : Archives.untar(file.path, root.path, want: { !mine.paths.contains($0) }, progress)
         try accountsBack(root)
         if let e = failed { throw ProgramInstaller.Failure.unpack(e) }
         if !before.isEmpty { try keepHad(before, root, id) }
-        try mergeStatus(root, id)
+        try mergeStatus(root, id, except: mine.packages)
         try? FileManager.default.removeItem(at: partial)
         // (pocket-x refreshes the caches a set of archives shares: ld.so, GLib schemas, icons)
         FileManager.default.createFile(atPath: root.appendingPathComponent("var/lib/pocketdistro/post-needed").path, contents: Data())
+    }
+
+    // MARK: packages the person updated
+
+    /// Packages of an archive that Debian has already in a newer version (`apt upgrade`), and their files in it.
+    struct Newer { var packages = Set<String>(); var paths = Set<String>() }
+
+    /// An archive is as old as the app: what `apt upgrade` brought since then stays, files and record.
+    /// Except where the new program needs exactly the archive's version of it (parts of one source,
+    /// which apt wants alike): then all of them come from the archive, and apt updates them together.
+    nonisolated static func newer(_ file: URL, _ a: Archive, _ id: String, _ root: URL, _ before: Set<String>) throws -> Newer {
+        guard !before.isDisjoint(with: a.packages) else { return Newer() }
+        let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("records-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: tmp) }
+        let info = "var/lib/dpkg/info/", record = "var/lib/pocketdistro/dpkg/\(id).status"
+        if let e = Archives.untar(file.path, tmp.path, want: { $0 == record || $0.hasPrefix(info) && $0.hasSuffix(".list") }, { _ in }) { throw ProgramInstaller.Failure.unpack(e) }
+        let has = records(root.appendingPathComponent("var/lib/dpkg/status")), brings = records(tmp.appendingPathComponent(record))
+        var stay = Set<String>()
+        for (n, b) in brings { if let h = has[n], DebianVersion.compare(h.version, b.version) > 0 { stay.insert(n) } }
+        while !stay.isEmpty {
+            var drop = Set<String>()
+            for (y, b) in brings where !stay.contains(y) {         // (one that comes along wants the archive's version of it, exactly)
+                for (n, v) in b.exact where stay.contains(n) { if let h = has[n], DebianVersion.compare(v, h.version) != 0 { drop.insert(n) } }
+            }
+            for n in stay {                                        // (or it wants, exactly, a version of one that is replaced)
+                for (y, v) in has[n]?.exact ?? [:] where !stay.contains(y) { if let b = brings[y], DebianVersion.compare(v, b.version) != 0 { drop.insert(n) } }
+            }
+            if drop.isEmpty { break }
+            stay.subtract(drop)
+        }
+        guard !stay.isEmpty else { return Newer() }
+        var paths = Set<String>(), others = Set<String>()
+        for r in (try? fm.contentsOfDirectory(atPath: tmp.appendingPathComponent(info).path)) ?? [] {
+            let pkg = (r as NSString).deletingPathExtension.components(separatedBy: ":")[0]
+            guard let t = try? String(contentsOf: tmp.appendingPathComponent(info + r), encoding: .utf8) else { continue }
+            let files = t.split(separator: "\n").map { p -> String in
+                let p = String(p.drop { $0 == "/" })
+                return ["bin/", "sbin/", "lib/"].contains { p.hasPrefix($0) } ? "usr/" + p : p
+            }
+            if stay.contains(pkg) { paths.formUnion(files) } else { others.formUnion(files) }
+        }
+        paths.subtract(others)                                     // (folders, mostly: they are there anyway)
+        // (their scripts and lists: whatever of info/ begins with the package's name)
+        let kinds = ["list", "md5sums", "preinst", "postinst", "prerm", "postrm", "triggers", "shlibs", "symbols", "conffiles", "config", "templates"]
+        for n in stay { for k in kinds { paths.insert("\(info)\(n).\(k)"); paths.insert("\(info)\(n):arm64.\(k)") } }
+        return Newer(packages: stay, paths: paths)
+    }
+
+    struct Record { let version: String; let exact: [String: String] }   // exact: package -> the one version it depends on
+
+    /// The installed packages in dpkg records, by name.
+    nonisolated private static func records(_ file: URL) -> [String: Record] {
+        guard let t = try? String(contentsOf: file, encoding: .isoLatin1) else { return [:] }
+        var out: [String: Record] = [:]
+        for s in t.components(separatedBy: "\n\n") {
+            var name = "", version = "", installed = false, exact: [String: String] = [:]
+            for l in s.split(separator: "\n") {
+                if l.hasPrefix("Package: ") { name = String(l.dropFirst(9)) }
+                if l.hasPrefix("Version: ") { version = String(l.dropFirst(9)) }
+                if l.hasPrefix("Status: ") { installed = l.hasSuffix(" ok installed") }
+                if l.hasPrefix("Depends: ") || l.hasPrefix("Pre-Depends: ") {
+                    for d in l.drop(while: { $0 != " " }).split(separator: ",") where !d.contains("|") {
+                        let p = d.split(whereSeparator: { " ()".contains($0) }).map(String.init)   // "a:any (= 1)" -> a:any, =, 1
+                        if p.count == 3, p[1] == "=" { exact[p[0].components(separatedBy: ":")[0]] = p[2] }
+                    }
+                }
+            }
+            if installed, !name.isEmpty { out[name] = Record(version: version, exact: exact) }
+        }
+        return out
     }
 
     /// The archives bring the accounts of the machine they were made on. Those of this system stay (users,
@@ -352,7 +431,7 @@ import UIKit
 
     /// The archive's dpkg records into /var/lib/dpkg/status: each package's replaces the one
     /// there (same name and architecture), the others are added.
-    nonisolated private static func mergeStatus(_ root: URL, _ id: String, missingOnly: Bool = false) throws {
+    nonisolated private static func mergeStatus(_ root: URL, _ id: String, missingOnly: Bool = false, except: Set<String> = []) throws {
         let frag = root.appendingPathComponent("var/lib/pocketdistro/dpkg/\(id).status")
         let status = root.appendingPathComponent("var/lib/dpkg/status")
         // (Latin 1: every byte comes back as it was, whatever a package's text is written in)
@@ -372,6 +451,7 @@ import UIKit
         for (i, s) in list.enumerated() { index[key(s)] = i }
         var changed = false
         for s in stanzas(add) {
+            if !except.isEmpty, except.contains(String(key(s).split(separator: ":")[0])) { continue }
             if missingOnly, let i = index[key(s)], list[i].contains("\nStatus: install ok installed") || list[i].contains("\nStatus: hold ok installed") { continue }
             changed = true
             if let i = index[key(s)] { list[i] = s } else { index[key(s)] = list.count; list.append(s) }
@@ -390,6 +470,51 @@ import UIKit
     }
 }
 
+/// Debian's order of versions (deb-version(7)): [epoch:]upstream[-revision], "~" before everything, even the end.
+enum DebianVersion {
+    static func compare(_ a: String, _ b: String) -> Int {
+        let x = parts(a), y = parts(b)
+        if x.epoch != y.epoch { return x.epoch < y.epoch ? -1 : 1 }
+        let u = compare(x.upstream, y.upstream)
+        return u != 0 ? u : compare(x.revision, y.revision)
+    }
+
+    private static func parts(_ v: String) -> (epoch: Int, upstream: [UInt8], revision: [UInt8]) {
+        var s = Substring(v.trimmingCharacters(in: .whitespaces)), epoch = 0
+        if let c = s.firstIndex(of: ":") { epoch = Int(s[..<c]) ?? 0; s = s[s.index(after: c)...] }
+        guard let d = s.lastIndex(of: "-") else { return (epoch, Array(s.utf8), []) }
+        return (epoch, Array(s[..<d].utf8), Array(s[s.index(after: d)...].utf8))
+    }
+
+    private static func compare(_ a: [UInt8], _ b: [UInt8]) -> Int {
+        func digit(_ s: [UInt8], _ i: Int) -> Bool { i < s.count && s[i] >= 48 && s[i] <= 57 }
+        func order(_ s: [UInt8], _ i: Int) -> Int {
+            guard i < s.count, !digit(s, i) else { return 0 }
+            let c = Int(s[i])
+            return c == 126 ? -1 : (c | 32) >= 97 && (c | 32) <= 122 ? c : c + 256
+        }
+        var i = 0, j = 0
+        while i < a.count || j < b.count {
+            while i < a.count && !digit(a, i) || j < b.count && !digit(b, j) {
+                let d = order(a, i) - order(b, j)
+                if d != 0 { return d < 0 ? -1 : 1 }
+                i += 1; j += 1
+            }
+            while i < a.count, a[i] == 48 { i += 1 }
+            while j < b.count, b[j] == 48 { j += 1 }
+            var first = 0
+            while digit(a, i), digit(b, j) {
+                if first == 0 { first = Int(a[i]) - Int(b[j]) }
+                i += 1; j += 1
+            }
+            if digit(a, i) { return 1 }
+            if digit(b, j) { return -1 }
+            if first != 0 { return first < 0 ? -1 : 1 }
+        }
+        return 0
+    }
+}
+
 /// A little time from iOS to finish something when the person leaves the app; given back in time
 /// (an app that keeps it is ended by iOS).
 @MainActor final class BackgroundTime {
@@ -403,6 +528,7 @@ struct DownloadNote: View {
     @ObservedObject private var programs = ProgramManager.shared
     @ObservedObject private var apps = LinuxAppStore.shared
     @ObservedObject private var distros = DistroManager.shared
+    @ObservedObject private var network = Online.shared
 
     var body: some View {
         let all = programs.downloading
@@ -411,7 +537,7 @@ struct DownloadNote: View {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.down.circle")
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Getting \(ProgramManager.name(k))…").font(.footnote.weight(.semibold)).lineLimit(1).fixedSize()
+                        (network.now ? Text("Getting \(ProgramManager.name(k))…") : Text("Waiting for the internet…")).font(.footnote.weight(.semibold)).lineLimit(1).fixedSize()
                         ProgressView(value: f).frame(width: 180)
                     }
                     Text(verbatim: "\(Int(f * 100))%" + (all.count > 1 ? " +\(all.count - 1)" : "")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)

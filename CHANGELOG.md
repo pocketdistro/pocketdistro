@@ -3,6 +3,22 @@
 Pocket Distro was called LxTerm until November 2026. Versions are App Store versions;
 builds in between go to TestFlight first.
 
+## Next (in TestFlight)
+
+- A graphical program started in a terminal gets a window on the Desktop by itself: pygame, Tkinter, Matplotlib, xterm.
+- Programs you install yourself (`apt install kcalc`) appear on the Desktop with their icon. Not every program works; the ones in Programs are tested.
+- Arrow keys, Enter, Esc and Space on the screen for games and programs that need them.
+- Appearance: follow the iPhone, always light, or always dark.
+- Dictation in Claude Code: type `/voice tap`, then tap Space to start talking and Space again to send. `arecord` and `rec` record with the iPhone's microphone, after iOS has asked you.
+- Programs with windows open sooner.
+- Report a Problem (Settings, and where something went wrong): an email you see before it goes, with the app's version, the device, the error and iOS's crash report. Nothing is sent by itself.
+- A download without an internet connection says so. One that ends while the app is closed is kept, and used when you ask for the program again.
+- Installing a ready-made program leaves packages alone that `apt upgrade` has already brought to a newer version.
+- Claude Code 2.1.358, Codex 0.180.0.
+- From [@TheD0ubleC](https://github.com/TheD0ubleC), ten contributions (#7 to #16): a faster interpreter and faster translated code, quicker process starts, file lookups and terminal output, less work in the background, and large folders in the Files app listed page by page. Also stricter checks when archives are unpacked, terminal sessions that end cleanly, and more tests.
+- Fixed: `timeout` waited until its command ended.
+- Fixed: Claude Code's own port is no longer listed under Servers, and the tabs no longer show through the built-in browser's bar.
+
 ## 1.1.0
 
 - **Pocket Distro Desktop (an optional one-time purchase):** Linux programs, VS Code (code-server) and shells in windows, on iPhone, iPad and an external monitor. Everything that was free stays free.
