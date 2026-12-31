@@ -3,7 +3,7 @@
 Pocket Distro was called LxTerm until November 2026. Versions are App Store versions;
 builds in between go to TestFlight first.
 
-## Next (in TestFlight)
+## 1.2.0
 
 - A graphical program started in a terminal gets a window on the Desktop by itself: pygame, Tkinter, Matplotlib, xterm.
 - Programs you install yourself (`apt install kcalc`) appear on the Desktop with their icon. Not every program works; the ones in Programs are tested.

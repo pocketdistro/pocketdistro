@@ -24,7 +24,7 @@ Debian 13 comes with the app; Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Lin
 </p>
 
 Website: https://pocketdistro.com · Pocket Distro was called **LxTerm** until November 2026.
-Status: 1.1.0 is on the App Store. See [`CHANGELOG.md`](CHANGELOG.md).
+Status: 1.2.0 is on the App Store. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Distributions
 
@@ -45,12 +45,12 @@ None is modified. Each runs in its own tabs and colours; pick a default, repair,
 
 - **A real system:** the distributions' own arm64 programs, their package managers with maintainer scripts and hooks, Python and pip (compiled wheels included), git, ssh, tmux, job control (Ctrl-C, Ctrl-Z, `fg`, `bg`).
 - **Programs:** Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools in one tap, unchanged from their projects' official releases and checked with SHA-256 before they are installed.
-- **Desktop:** fifteen Linux programs with windows, LibreOffice Writer, Gnumeric, Thonny, Geany, LibreCAD and FileZilla among them, VS Code (code-server) and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. In the App Store version the Desktop, saved SSH servers and backups are an optional one-time purchase; their source is here like the rest.
+- **Desktop:** fifteen Linux programs with windows, LibreOffice Writer, Gnumeric, Thonny, Geany, LibreCAD and FileZilla among them, VS Code (code-server) and a Codex chat in windows you move, resize and put side by side, on the device or on an external monitor. A graphical program you start in a terminal (pygame, Tkinter, Matplotlib) gets a window there by itself, and programs you install with apt appear with their icon; not every one works. In the App Store version the Desktop, saved SSH servers and backups are an optional one-time purchase; their source is here like the rest.
 - **Services:** `systemctl start/stop/enable` for programs such as httpd and nginx (a small systemctl of the app's own, no init system); enabled services start again when a tab opens.
 - **Servers:** servers you start (`python3 -m http.server`, Flask, Jupyter) are listed with the program that opened them and open in a built-in browser.
 - **Shortcuts and Siri:** run a command or a saved command, pass text in, send the output to other apps, run it every day with an automation. Seven ready-made tools: weather where you are, is a site up, your network, exchange rates, a strong password, a word's definition, Hacker News.
 - **Files:** `/root/Files` is in the Files app (Locations), shared by every distribution; any file can be opened in Pocket Distro. Linked Folders put a folder from the Files app under `/mnt`, the same files on both sides; files dragged in from other apps are copied where you drop them.
-- **Made for the phone:** a key row with Esc, Ctrl, Tab, arrows and F keys, hardware keyboard shortcuts, saved commands, search in the output, two terminals side by side on iPad and in landscape, themes, fonts, automatic light and dark; the screen stays on while a command runs.
+- **Made for the phone:** a key row with Esc, Ctrl, Tab, arrows and F keys, hardware keyboard shortcuts, saved commands, search in the output, two terminals side by side on iPad and in landscape, themes, fonts, light and dark that follow the iPhone if you like; the screen stays on while a command runs.
 
 ## Speed
 
