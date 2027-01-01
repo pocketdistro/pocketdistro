@@ -45,8 +45,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: iphone, device: 'iPhone 17 Pro Max' }
-          - { id: ipad, device: 'iPad Pro 13-inch (M5)' }
           - { id: duo, device: 'iPhone Duo' }
           - { id: duo-laptop, device: 'iPhone Duo', mode: laptop }
     name: ${{ matrix.id }}
