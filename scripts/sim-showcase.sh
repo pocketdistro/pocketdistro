@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # Pictures and video of the Desktop for the App Store (lxios/LxTerm/Showcase.swift lays the scenes out).
-# Usage: sim-showcase.sh "<device name>" <out dir>
+# Usage: sim-showcase.sh "<device name>" <out dir> [laptop] (an iPhone Duo: upright and folded like a laptop)
 set -euo pipefail
 OUT=$2; BUNDLE=com.heyobi.lxterm; mkdir -p "$OUT"
 DEV=$(bash scripts/sim-device.sh "$1")
 xcrun simctl boot "$DEV" || true; xcrun simctl bootstatus "$DEV" -b > /dev/null
 ARGS=""; SHOT=""; HINGE=""
 case "$1" in *Duo*)                                             # the large display, folded as a scene asks (tools/duo-hinge.m)
-  clang -fobjc-arc -framework Foundation -o build/duo-hinge tools/duo-hinge.m; HINGE=build/duo-hinge; ARGS=-duo; SHOT=--display=3
-  "$HINGE" -d "$DEV" flat; sleep 8 ;;
+  clang -fobjc-arc -framework Foundation -o build/duo-hinge tools/duo-hinge.m; HINGE=build/duo-hinge; ARGS="-duo -appearance light"; SHOT=--display=3
+  "$HINGE" -d "$DEV" flat; sleep 8
+  if [ "${3:-}" = laptop ]; then
+    ARGS="$ARGS -laptop"
+    TEST_RUNNER_TURN=upright perl -e 'alarm shift; exec @ARGV' 600 xcodebuild test-without-building -project LxTerm.xcodeproj -scheme LxTerm -destination "id=$DEV" \
+      -derivedDataPath build/dd -parallel-testing-enabled NO -only-testing:TerminalUITests/TurnTests/testUpright CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error: -|Test Case|skipped|orientation" || echo "the device was not turned"
+    xcrun simctl terminate "$DEV" "$BUNDLE" || true
+  fi ;;
 esac
 case "$1" in *iPad*)                                            # on its side: full-screen apps (a windowed one may not turn itself), and the device turned
   xcrun simctl spawn "$DEV" defaults write com.apple.springboard SBChamoisWindowingEnabled -bool false || true

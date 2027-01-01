@@ -1,8 +1,9 @@
 """Snake, in one file: python3 snake.py"""
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import (
+    HTTPServer, SimpleHTTPRequestHandler)
 
-SIZE = 15          # squares on each side
-SPEED = 7          # steps in a second
+SIZE = 15   # squares on each side
+SPEED = 7   # steps in a second
 SNAKE = "#34d399"
 APPLE = "#fb7185"
 

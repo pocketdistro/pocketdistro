@@ -1664,6 +1664,14 @@ extension VSCodeWindow {
 // MARK: - the taskbar
 
 struct Taskbar: View {
+    /// (the store's pictures: the time of the status bar there)
+    private static func clock(_ now: Date) -> Date {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-showcase") { return Calendar.current.date(bySettingHour: 9, minute: 41, second: 0, of: now) ?? now }
+        #endif
+        return now
+    }
+
     @EnvironmentObject var store: Store
     @ObservedObject private var desk = Desktop.shared
     @ObservedObject private var ports = Ports.shared
@@ -1882,7 +1890,7 @@ struct Taskbar: View {
                 .accessibilityLabel(Text("Servers"))
             }
             TimelineView(.everyMinute) { ctx in
-                Text(ctx.date, style: .time).font(.caption.monospacedDigit())
+                Text(Self.clock(ctx.date), style: .time).font(.caption.monospacedDigit())
             }
             .padding(.trailing, 8)
         }

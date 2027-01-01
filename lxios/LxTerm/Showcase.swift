@@ -101,11 +101,19 @@ import WebKit
         Task { @MainActor in
             await Pause.main(4)
             let phone = UIDevice.current.userInterfaceIdiom == .phone, duo = ProcessInfo.processInfo.arguments.contains("-duo"), fm = FileManager.default
-            for f in ["sunflower.py", "snake.py", "trip-budget.xlsx", "sunflower-notes.odt"] { try? fm.copyItem(at: docs.appendingPathComponent("showcase/" + f), to: home.appendingPathComponent(f)) }
+            for f in ["sunflower.py", "snake.py", "trip-budget-wide.xlsx", "trip-budget.xlsx", "sunflower-notes.odt"] { try? fm.copyItem(at: docs.appendingPathComponent("showcase/" + f), to: home.appendingPathComponent(f)) }
             let conf = home.appendingPathComponent(".local/share/code-server/User")
             try? fm.createDirectory(at: conf, withIntermediateDirectories: true)
             try? Data(#"{"workbench.startupEditor":"none","workbench.colorTheme":"Default Dark Modern","editor.fontSize":14,"editor.minimap.enabled":false,"chat.commandCenter.enabled":false,"workbench.secondarySideBar.defaultVisibility":"hidden","files.exclude":{"**/.*":true}}"#.utf8).write(to: conf.appendingPathComponent("settings.json"))
             if !phone { await turn(.landscapeRight) }
+
+            if duo {                                               // (fewer names in the taskbar; Thonny: the code alone)
+                for w in desk.windows { desk.close(w.id, force: true) }
+                let conf = home.appendingPathComponent(".config/Thonny")
+                try? fm.createDirectory(at: conf, withIntermediateDirectories: true)
+                let f = conf.appendingPathComponent("configuration.ini"), had = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
+                if !had.contains("[view]") { try? Data((had + "\n[view]\nShellView.visible = False\n").utf8).write(to: f) }
+            }
 
             // the shell: the script run, its page served
             store.newSession(.debian)
@@ -121,8 +129,8 @@ import WebKit
             let page = id { $0.kind == .page(url) }, shell = id { $0.kind == .shell(sh.id) }
             await Pause.main(4)
 
-            await open(app("gnumeric"), "pocket-x 7011 'gnumeric' gnumeric /root/trip-budget.xlsx")
-            await open(app("thonny"), "pocket-x 7010 'thonny' thonny /root/sunflower.py" + (duo ? " /root/snake.py" : ""))
+            await open(app("gnumeric"), "pocket-x 7011 'gnumeric' gnumeric /root/" + (ProcessInfo.processInfo.arguments.contains("-laptop") ? "trip-budget-wide.xlsx" : "trip-budget.xlsx"))
+            await open(app("thonny"), "pocket-x 7010 'thonny' thonny /root/" + (duo ? "snake.py" : "sunflower.py"))
             let sheet = linux("gnumeric"), code = linux("thonny")
 
             @MainActor func front(_ w: UUID?, _ secs: Double) async { if let w { withAnimation(.spring(duration: 0.3)) { desk.focus(w, keyboard: false) } }; await Pause.main(secs) }
@@ -148,25 +156,24 @@ import WebKit
                 let game = id { $0.kind == .page(at) }
                 await type("clear; uname -sm; grep PRETTY /etc/os-release; tail -n 17 sunflower.py; python3 sunflower.py\r", 6)
 
-                // flat: windows over one another
-                await turn(.landscapeRight)
-                lay([(notes, CGRect(x: 0.03, y: 0.04, width: 0.56, height: 0.70)), (shell, CGRect(x: 0.10, y: 0.48, width: 0.46, height: 0.48)),
-                     (sheet, CGRect(x: 0.40, y: 0.08, width: 0.57, height: 0.72)), (page, CGRect(x: 0.62, y: 0.42, width: 0.35, height: 0.55))])
-                await Pause.main(25); await shot("flat")
-
-                // like a book: a window on each side of the fold (the older one on the left)
-                await fold("125", "book")
-                lay([(code, full), (game, full)]); await Pause.main(25); await shot("book-game")
-                lay([(sheet, full), (notes, full)]); await Pause.main(25); await shot("book-notes")
-                lay([(shell, full), (page, full)]); await Pause.main(12); await shot("book-shell")
-
-                // like a laptop: the program above, its trackpad below
-                await fold("180", "flat")
-                await turn(.portrait)
-                await fold("112", "laptop")
-                lay([(sheet, full)]); await Pause.main(25); await shot("laptop-sheet")
-                lay([(notes, full)]); await Pause.main(25); await shot("laptop-notes")
-                lay([(code, full)]); await Pause.main(25); await shot("laptop-code")
+                // (the script has turned the device already: an app may not turn itself there)
+                if ProcessInfo.processInfo.arguments.contains("-laptop") {   // the program above, its trackpad below
+                    say("upright: \(desk.area)")
+                    await fold("112", "laptop")
+                    lay([(sheet, full)]); await Pause.main(25); await shot("laptop-sheet")
+                    lay([(notes, full)]); await Pause.main(25); await shot("laptop-notes")
+                    lay([(code, full)]); await Pause.main(25); await shot("laptop-code")
+                } else {
+                    // flat: windows over one another
+                    lay([(sheet, CGRect(x: 0.02, y: 0.03, width: 0.55, height: 0.94)), (code, CGRect(x: 0.47, y: 0.07, width: 0.50, height: 0.56)),
+                         (game, CGRect(x: 0.60, y: 0.37, width: 0.36, height: 0.60))])
+                    await Pause.main(40); await shot("flat")
+                    // like a book: a window on each side of the fold (the older one on the left)
+                    await fold("125", "book")
+                    lay([(code, full), (game, full)]); await Pause.main(25); await shot("book-game")
+                    lay([(sheet, full), (notes, full)]); await Pause.main(25); await shot("book-notes")
+                    lay([(shell, full), (page, full)]); await Pause.main(12); await shot("book-shell")
+                }
                 UserDefaults.standard.removeObject(forKey: "fakefold")
             } else if phone {
                 // Upright: windows over one another on the desktop, as they are used.
