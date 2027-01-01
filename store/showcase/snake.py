@@ -66,6 +66,7 @@ PAGE = f"""<!doctype html><title>Snake</title>
   canvas {{ width: min(86vw, 62vh); background: #102a37; border-radius: 18px; }}
   nav {{ display: grid; grid-template: "a u b" "l d r" / 1fr 1fr 1fr; gap: 8px; }}
   button {{ width: 62px; height: 46px; border: 0; border-radius: 13px; background: #173d4d; color: #7ee8c6; font-size: 17px; }}
+  @media (max-height: 420px) {{ nav {{ display: none; }} header, canvas {{ width: min(86vw, 72vh); }} }}
 </style>
 <header><span>Snake</span><b></b></header>
 <canvas width="600" height="600"></canvas>

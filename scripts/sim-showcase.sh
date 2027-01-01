@@ -9,12 +9,7 @@ ARGS=""; SHOT=""; HINGE=""
 case "$1" in *Duo*)                                             # the large display, folded as a scene asks (tools/duo-hinge.m)
   clang -fobjc-arc -framework Foundation -o build/duo-hinge tools/duo-hinge.m; HINGE=build/duo-hinge; ARGS="-duo -appearance light"; SHOT=--display=3
   "$HINGE" -d "$DEV" flat; sleep 8
-  if [ "${3:-}" = laptop ]; then
-    ARGS="$ARGS -laptop"
-    TEST_RUNNER_TURN=upright perl -e 'alarm shift; exec @ARGV' 600 xcodebuild test-without-building -project LxTerm.xcodeproj -scheme LxTerm -destination "id=$DEV" \
-      -derivedDataPath build/dd -parallel-testing-enabled NO -only-testing:TerminalUITests/TurnTests/testUpright CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error: -|Test Case|skipped|orientation" || echo "the device was not turned"
-    xcrun simctl terminate "$DEV" "$BUNDLE" || true
-  fi ;;
+  if [ "${3:-}" = laptop ]; then ARGS="$ARGS -laptop"; fi ;;
 esac
 case "$1" in *iPad*)                                            # on its side: full-screen apps (a windowed one may not turn itself), and the device turned
   xcrun simctl spawn "$DEV" defaults write com.apple.springboard SBChamoisWindowingEnabled -bool false || true
@@ -24,7 +19,10 @@ case "$1" in *iPad*)                                            # on its side: f
     -derivedDataPath build/dd -parallel-testing-enabled NO -only-testing:TerminalUITests/TurnTests CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error: -|Test Case|skipped" || echo "the device was not turned" ;;
 esac
 xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
-xcrun simctl install "$DEV" "$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)"
+APP=$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)
+# (upright on the Duo's large display: only a full-screen app may turn itself; this copy alone is marked as one)
+if [ "${3:-}" = laptop ]; then /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$APP/Info.plist"; codesign -f -s - --preserve-metadata=entitlements "$APP" || true; fi
+xcrun simctl install "$DEV" "$APP"
 DATA=$(xcrun simctl get_app_container "$DEV" "$BUNDLE" data)
 mkdir -p "$DATA/Documents/showcase"; cp store/showcase/* "$DATA/Documents/showcase/"
 xcrun simctl launch "$DEV" "$BUNDLE" -desktop -emptydesk -showcase $ARGS

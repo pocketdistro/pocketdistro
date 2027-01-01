@@ -106,13 +106,17 @@ import WebKit
             try? fm.createDirectory(at: conf, withIntermediateDirectories: true)
             try? Data(#"{"workbench.startupEditor":"none","workbench.colorTheme":"Default Dark Modern","editor.fontSize":14,"editor.minimap.enabled":false,"chat.commandCenter.enabled":false,"workbench.secondarySideBar.defaultVisibility":"hidden","files.exclude":{"**/.*":true}}"#.utf8).write(to: conf.appendingPathComponent("settings.json"))
             if !phone { await turn(.landscapeRight) }
+            if ProcessInfo.processInfo.arguments.contains("-laptop") {   // (the fold runs across the upright display)
+                await turn(.portrait)
+                if desk.area.width > desk.area.height { say("not upright: no laptop scenes"); await shot("done"); return }
+            }
 
             if duo {                                               // (fewer names in the taskbar; Thonny: the code alone)
                 for w in desk.windows { desk.close(w.id, force: true) }
                 let conf = home.appendingPathComponent(".config/Thonny")
                 try? fm.createDirectory(at: conf, withIntermediateDirectories: true)
                 let f = conf.appendingPathComponent("configuration.ini"), had = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
-                if !had.contains("[view]") { try? Data((had + "\n[view]\nShellView.visible = False\n").utf8).write(to: f) }
+                if !had.contains("[view]") { try? Data((had + "\n[general]\nui_mode = regular\n[view]\nShellView.visible = False\n").utf8).write(to: f) }
             }
 
             // the shell: the script run, its page served
@@ -156,7 +160,6 @@ import WebKit
                 let game = id { $0.kind == .page(at) }
                 await type("clear; uname -sm; grep PRETTY /etc/os-release; tail -n 17 sunflower.py; python3 sunflower.py\r", 6)
 
-                // (the script has turned the device already: an app may not turn itself there)
                 if ProcessInfo.processInfo.arguments.contains("-laptop") {   // the program above, its trackpad below
                     say("upright: \(desk.area)")
                     await fold("112", "laptop")
@@ -166,7 +169,7 @@ import WebKit
                 } else {
                     // flat: windows over one another
                     lay([(sheet, CGRect(x: 0.02, y: 0.03, width: 0.55, height: 0.94)), (code, CGRect(x: 0.47, y: 0.07, width: 0.50, height: 0.56)),
-                         (game, CGRect(x: 0.60, y: 0.37, width: 0.36, height: 0.60))])
+                         (game, CGRect(x: 0.60, y: 0.27, width: 0.36, height: 0.70))])
                     await Pause.main(40); await shot("flat")
                     // like a book: a window on each side of the fold (the older one on the left)
                     await fold("125", "book")
