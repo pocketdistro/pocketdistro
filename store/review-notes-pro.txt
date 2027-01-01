@@ -1,7 +1,8 @@
-1. New in this version (1.2.0):
-   - A Linux program with windows opens on the Desktop by itself when it is started in the terminal; programs the user installed with apt appear there with their icon; on-screen arrow keys; an Appearance setting; a faster interpreter.
-   - Microphone: only Linux programs the user runs can record (arecord, rec; Claude Code uses them for its dictation), after iOS has asked. The app itself records nothing and sends nothing.
-   - Report a Problem (Settings): opens an email to us. The user sees all of it and sends it, or not. After a crash the app may ask once whether to report it; "Don't ask again" is on the same card.
+1. New in this version (1.3.0):
+   - iPhone Duo: with the phone half open like a laptop, the Desktop shows the program above the fold and a trackpad below it; half open like a book, two windows stand side by side with nothing across the fold. To see it: open the Desktop on the large display and fold the phone half way. On other devices nothing changes.
+   - When Claude Code or Codex (programs the user installed) was interrupted, its tab offers to go on with the conversation.
+   - A microphone key in the key row starts Claude Code's own dictation. Only Linux programs the user runs can record, after iOS has asked. The app itself records nothing and sends nothing.
+   - Fixed: after moving to a new iPhone, VS Code and LibreOffice did not open.
 
    Pocket Distro Pro (unchanged since 1.1.0) is one optional non-consumable purchase. It adds the Desktop, the app's own window system. The terminal, all distributions and the command-line programs stay free. "3-day Trial" is a non-consumable at price 0 (guideline 3.1.1). Where: Settings > Pocket Distro Pro; Restore Purchase is on the same screen. To try it: start the trial, open the Desktop, open the Pocket menu, choose Mousepad, tap Install. The Linux programs are free software from Debian's archive, unchanged; Pro does not sell them.
 
