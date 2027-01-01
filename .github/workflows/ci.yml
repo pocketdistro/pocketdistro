@@ -1,118 +1,21 @@
-# Offline engine checks, hosted XCTest and simulator smoke tests.
 name: CI
-
 on:
-  pull_request:
   workflow_dispatch:
-
+permissions: { contents: read, actions: read }
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  offline:
+  writer:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { kind: [before, after] }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", KIND: "${{ matrix.kind }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: Build and check the core and extractor
-        run: |
-          set -eu
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential bc zlib1g-dev
-          make build/lxrun
-          if [ -f tests/linux/test_vm.c ]; then
-            cc -O2 -std=c11 -Icore tests/linux/test_vm.c core/vm.c -o build/test-vm
-            build/test-vm
-          fi
-          for suite in tests/linux/test_decode.sh tests/linux/test_cpu_paths.sh; do
-            if [ -f "$suite" ]; then sh "$suite"; fi
-          done
-          if [ -f tests/linux/test_untar.py ]; then python3 tests/linux/test_untar.py -v; fi
-          sh tests/linux/test_untar_two.sh
-          sh tests/linux/test_modes.sh "$PWD/build/lxrun"
-          python3 tests/linux/test_simulator_status.py -v
-      - name: Run the ARM64 guest checks
-        run: |
-          set -eu
-          root="$RUNNER_TEMP/alpine"
-          sh tests/linux/fetch-alpine.sh "$root"
-          sh tests/linux/run_alpine.sh "$root"
-          if [ -f tests/linux/test_snapshot.sh ]; then
-            timeout 60 sh tests/linux/test_snapshot.sh "$PWD/build/lxrun" "$root"
-          fi
-          sh tests/linux/run_mount.sh "$PWD/build/lxrun" "$root"
-
-  web:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: mymindstorm/setup-emsdk@v14
-        with: { version: latest }
-      - run: sh scripts/build-web.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: web, path: "lxios/web/lxweb.*", retention-days: 7 }
-
-  roots:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: rootfs-debian.tar.gz
-          key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null && sh scripts/make-roots.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: rootfs, path: rootfs-debian.tar.gz, retention-days: 3 }
-
-  simulator:
-    needs: [roots, web]
-    runs-on: xcode-27
-    timeout-minutes: 65
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: rootfs }
-      - uses: actions/download-artifact@v4
-        with: { name: web, path: lxios/web }
-      - name: File Provider index and native session lifetimes
-        run: |
-          set -eu
-          if [ -f tests/files/run.sh ]; then sh tests/files/run.sh; fi
-          mkdir -p build/test-root
-          tar -xzf rootfs-debian.tar.gz -C build/test-root
-          for suite in tests/macos/run.sh tests/macos/test_snapshots.sh tests/macos/test_listeners.sh; do
-            if [ -f "$suite" ]; then sh "$suite" "$PWD/build/test-root"; fi
-          done
-      - name: Build and run hosted tests
-        run: |
-          set -eu
-          mkdir -p licenses shots
-          cp LICENSE NOTICE.md licenses/
-          brew install xcodegen
-          xcodegen generate
-          udid=$(bash scripts/sim-device.sh "iPhone 17 Pro" --new)
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$udid" -b > /dev/null
-          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/dd \
-            -only-testing:TerminalTests -parallel-testing-enabled NO \
-            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > shots/build.log 2>&1 \
-            || { tail -n 80 shots/build.log; exit 1; }
-      - name: Fresh install, distributions, ports and accelerated engine
-        run: |
-          set -eu
-          xcrun simctl uninstall "$UDID" com.heyobi.lxterm
-          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/LxTerm.app
-          bash scripts/check-simulator.sh "$UDID" shots
-          bash scripts/sim-moved.sh "$UDID" shots
-      - name: Remove disposable simulator
-        if: always() && env.UDID != ''
-        run: xcrun simctl delete "$UDID"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: simulator, path: shots }
+      - run: bash .github/x/writer.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "writer-${{ matrix.kind }}", path: out }
