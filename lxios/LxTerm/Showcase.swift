@@ -100,8 +100,8 @@ import WebKit
         }
         Task { @MainActor in
             await Pause.main(4)
-            let phone = UIDevice.current.userInterfaceIdiom == .phone, fm = FileManager.default
-            for f in ["sunflower.py", "trip-budget.xlsx", "sunflower-notes.odt"] { try? fm.copyItem(at: docs.appendingPathComponent("showcase/" + f), to: home.appendingPathComponent(f)) }
+            let phone = UIDevice.current.userInterfaceIdiom == .phone, duo = ProcessInfo.processInfo.arguments.contains("-duo"), fm = FileManager.default
+            for f in ["sunflower.py", "snake.py", "trip-budget.xlsx", "sunflower-notes.odt"] { try? fm.copyItem(at: docs.appendingPathComponent("showcase/" + f), to: home.appendingPathComponent(f)) }
             let conf = home.appendingPathComponent(".local/share/code-server/User")
             try? fm.createDirectory(at: conf, withIntermediateDirectories: true)
             try? Data(#"{"workbench.startupEditor":"none","workbench.colorTheme":"Default Dark Modern","editor.fontSize":14,"editor.minimap.enabled":false,"chat.commandCenter.enabled":false,"workbench.secondarySideBar.defaultVisibility":"hidden","files.exclude":{"**/.*":true}}"#.utf8).write(to: conf.appendingPathComponent("settings.json"))
@@ -122,11 +122,11 @@ import WebKit
             await Pause.main(4)
 
             await open(app("gnumeric"), "pocket-x 7011 'gnumeric' gnumeric /root/trip-budget.xlsx")
-            await open(app("thonny"), "pocket-x 7010 'thonny' thonny /root/sunflower.py")
+            await open(app("thonny"), "pocket-x 7010 'thonny' thonny /root/sunflower.py" + (duo ? " /root/snake.py" : ""))
             let sheet = linux("gnumeric"), code = linux("thonny")
 
             @MainActor func front(_ w: UUID?, _ secs: Double) async { if let w { withAnimation(.spring(duration: 0.3)) { desk.focus(w, keyboard: false) } }; await Pause.main(secs) }
-            if ProcessInfo.processInfo.arguments.contains("-duo") {
+            if duo {
                 // iPhone Duo's large display. A name with "@112" asks the script to fold it to 112 degrees.
                 var turns = 0
                 @MainActor func fold(_ to: String, _ pose: String) async {
@@ -141,6 +141,11 @@ import WebKit
                 let full = CGRect.null
                 await open(app("writer"), "pocket-x 7013 'libreoffice-writer libreoffice-gtk3' /usr/bin/libreoffice --writer /root/sunflower-notes.odt")
                 let notes = linux("writer")
+                store.startService("showcase-game", "cd /root; python3 snake.py", in: .debian)
+                _ = await until(60) { Ports.shared.list.contains { $0.port == 8137 } }
+                let at = URL(string: "http://localhost:8137/")!
+                desk.open(.page(at))
+                let game = id { $0.kind == .page(at) }
                 await type("clear; uname -sm; grep PRETTY /etc/os-release; tail -n 17 sunflower.py; python3 sunflower.py\r", 6)
 
                 // flat: windows over one another
@@ -151,7 +156,7 @@ import WebKit
 
                 // like a book: a window on each side of the fold (the older one on the left)
                 await fold("125", "book")
-                lay([(code, full), (page, full)]); await Pause.main(25); await shot("book-code")
+                lay([(code, full), (game, full)]); await Pause.main(25); await shot("book-game")
                 lay([(sheet, full), (notes, full)]); await Pause.main(25); await shot("book-notes")
                 lay([(shell, full), (page, full)]); await Pause.main(12); await shot("book-shell")
 
