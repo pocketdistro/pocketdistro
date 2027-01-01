@@ -12,9 +12,17 @@ on:
         description: 'Replace the en-US screenshots too'
         type: boolean
         default: true
+      duo_run:
+        description: "iPhone Duo pictures only: the Showcase run they come from (texts and other pictures stay)"
+        default: ''
+      duo_upload:
+        description: 'Put the iPhone Duo pictures into the version (off: only draw them, artifact duo-pictures)'
+        type: boolean
+        default: false
 
 jobs:
   store:
+    if: ${{ !inputs.duo_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -26,3 +34,30 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: node scripts/asc-store.cjs 6838355342 "${{ inputs.version }}" ${{ inputs.screens && '--screens' || '' }}
+
+  duo:
+    if: ${{ inputs.duo_run }}
+    runs-on: windows-latest                                     # (the headlines' font)
+    timeout-minutes: 30
+    permissions: { contents: read, actions: read }
+    defaults: { run: { shell: bash } }
+    env:
+      RUN: ${{ inputs.duo_run }}
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for a in showcase-duo showcase-duo-laptop; do gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "$a" -D "got/$a"; done
+          mkdir raw; find got -name '*.png' -exec cp {} raw/ \;; ls raw
+          pip install --quiet numpy pillow
+          python -X utf8 scripts/compose-duo.py raw out/en en & E=$!
+          python -X utf8 scripts/compose-duo.py raw out/tr tr & T=$!
+          wait $E; wait $T
+      - uses: actions/upload-artifact@v4
+        with: { name: duo-pictures, path: out/ }
+      - env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: node scripts/asc-store.cjs 6838355342 "$VERSION" --duo out ${{ !inputs.duo_upload && '--check' || '' }}

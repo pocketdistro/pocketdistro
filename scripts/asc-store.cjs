@@ -4,6 +4,7 @@
 // usage: node scripts/asc-store.cjs <appId> <versionString> [--listing FILE] [--screens DIR]
 //   texts: store/listing.json or FILE (every locale: description, keywords, promo, whatsNew; name, subtitle)
 //   --screens: pictures and videos in English and Turkish, all old ones replaced
+//   --duo DIR: only the iPhone Duo pictures (DIR/<en|tr>/duo-N.png), nothing else touched; with --check nothing is written
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -102,6 +103,34 @@ async function screens(version, root) {
   return bad;
 }
 
+// iPhone Duo's own set (scripts/compose-duo.py): the other pictures, the videos and the texts stay as they are.
+async function duo(version, root, check) {
+  const type = 'APP_IPHONE_DUO';
+  const list = (d) => fs.readdirSync(path.join(root, d)).filter((f) => /^duo-\d+\.png$/.test(f)).sort();
+  for (const d of ['en', 'tr']) if (list(d).length !== 5) throw new Error(`${d}: ${list(d).length} pictures, not 5: nothing was changed`);
+  const vl = (await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations?limit=50`)).data;
+  let bad = 0;
+  for (const [l, d] of [['en-US', 'en'], ['tr', 'tr']]) {
+    const loc = vl.find((x) => x.attributes.locale === l);
+    const old = (await api('GET', `/v1/appStoreVersionLocalizations/${loc.id}/appScreenshotSets?limit=50`)).data;
+    console.log(`      ${l} has: ${old.map((s) => s.attributes.screenshotDisplayType).join(', ')}`);
+    if (check) continue;
+    for (const s of old) if (s.attributes.screenshotDisplayType === type) await api('DELETE', `/v1/appScreenshotSets/${s.id}`);
+    const set = (await api('POST', '/v1/appScreenshotSets', { data: { type: 'appScreenshotSets', attributes: { screenshotDisplayType: type }, relationships: { appStoreVersionLocalization: { data: { type: 'appStoreVersionLocalizations', id: loc.id } } } } })).data;
+    const ids = [];
+    for (const f of list(d)) ids.push(await upload('appScreenshots', set, 'appScreenshotSet', path.join(root, d, f), {}));
+    await api('PATCH', `/v1/appScreenshotSets/${set.id}/relationships/appScreenshots`, { data: ids.map((id) => ({ type: 'appScreenshots', id })) });
+    let states = [];
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 10000));
+      states = (await api('GET', `/v1/appScreenshotSets/${set.id}/appScreenshots?limit=20`)).data.map((x) => x.attributes.assetDeliveryState?.state);
+      if (states.every((s) => s === 'COMPLETE' || s === 'FAILED')) break;
+    }
+    console.log(`${states.length === 5 && states.every((s) => s === 'COMPLETE') ? 'ok   ' : (bad = 1, 'FAIL ')} ${l}: ${states.join(', ')}`);
+  }
+  return bad;
+}
+
 (async () => {
   const [appId, vs] = process.argv.slice(2);
   const vers = (await api('GET', `/v1/apps/${appId}/appStoreVersions?filter[versionString]=${vs}&filter[platform]=IOS`)).data;
@@ -109,6 +138,11 @@ async function screens(version, root) {
   if (!version) throw new Error(`no version ${vs}`);
   const st = version.attributes.appStoreState;
   if (!['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED'].includes(st)) throw new Error(`version ${vs} is ${st}: not editable, left alone`);
+  if (process.argv.includes('--duo')) {
+    const check = process.argv.includes('--check'), b = await duo(version, opt('--duo'), check);
+    console.log(b ? '== some steps failed' : check ? '== checked, nothing written' : '== done (not submitted)');
+    process.exit(b);
+  }
   let bad = await texts(version, appId);
   if (process.argv.includes('--screens')) bad |= await screens(version, opt('--screens'));
   console.log(bad ? '== some steps failed' : '== done (not submitted)');
