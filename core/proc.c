@@ -5798,8 +5798,9 @@ static uint64_t lx_unix_op(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t n
             if ((fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) {
                 struct stat st;
                 if (errno != EEXIST) return herr();
-                /* one that build 140 or an earlier one left on an iPhone, without the mark: its app is gone */
-                if (lstat(h, &st) || !S_ISREG(st.st_mode) || st.st_size || (st.st_mode & 07777) != 0600 || st.st_mtime >= engine_began ||
+                /* one that an ended app left, its mark lost: by build 140 or an earlier one, or on the way to
+                 * a new iPhone, whatever mode it came with there. An empty file from before this start. */
+                if (lstat(h, &st) || !S_ISREG(st.st_mode) || st.st_size || is_sock(&st) || st.st_mtime >= engine_began ||
                     unlink(h) || (fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) return err(98);
             }
             fchmod(fd, SOCK_MODE);                                 /* (marks it: lx_stat shows a socket) */

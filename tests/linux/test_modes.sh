@@ -65,5 +65,18 @@ is root/notes.txt -rw-r--r--; is root/empty -rw-r--r--; is mnt/linked/theirs -rw
 is root/.ssh drwx------; is root/.ssh/id_ed25519 -rw-------; is root/.ssh/id_ed25519.pub -rw-r--r--; is etc/ssh/ssh_host_rsa_key -rw-------
 if [ -n "$lxrun" ]; then out=$(runs); echo "after: $out"; [ "$out" = /a ] || { echo "FAIL"; exit 1; }; fi
 if [ -n "$lxrun" ]; then [ "$("$lxrun" "$R" /usr/bin/left)" = socket ] || { echo "FAIL: the socket's name became a plain file"; exit 1; }; fi
+# ... with a mode that says nothing (0644): a program can take the name again; not a file with text, not a new one
+if [ -n "$lxrun" ]; then
+    f="$R/tmp/left"
+    for m in 644 600 666; do
+        rm -f "$f"; : > "$f"; chmod $m "$f"; touch -d '1 hour ago' "$f"
+        "$lxrun" "$R" /usr/bin/left bind || { echo "FAIL: the left name ($m) cannot be taken again"; exit 1; }
+        [ "$("$lxrun" "$R" /usr/bin/left)" = socket ] || { echo "FAIL: no socket after $m"; exit 1; }
+    done
+    if "$lxrun" "$R" /usr/bin/left bind; then echo "FAIL: a socket's name was taken twice"; exit 1; fi
+    rm -f "$f"; echo text > "$f"; touch -d '1 hour ago' "$f"
+    if "$lxrun" "$R" /usr/bin/left bind; then echo "FAIL: a file with text was replaced"; exit 1; fi
+    [ "$(cat "$f")" = text ] || { echo "FAIL: the text is gone"; exit 1; }
+fi
 [ "$("$T/m" restore "$R")" = 0 ] || { echo "FAIL: a second run changes files"; exit 1; }
 echo "modes: all checks passed"
