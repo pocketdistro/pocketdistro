@@ -5,6 +5,11 @@ set -euo pipefail
 OUT=$2; BUNDLE=com.heyobi.lxterm; mkdir -p "$OUT"
 DEV=$(bash scripts/sim-device.sh "$1")
 xcrun simctl boot "$DEV" || true; xcrun simctl bootstatus "$DEV" -b > /dev/null
+ARGS=""; SHOT=""; HINGE=""
+case "$1" in *Duo*)                                             # the large display, folded as a scene asks (tools/duo-hinge.m)
+  clang -fobjc-arc -framework Foundation -o build/duo-hinge tools/duo-hinge.m; HINGE=build/duo-hinge; ARGS=-duo; SHOT=--display=3
+  "$HINGE" -d "$DEV" flat; sleep 8 ;;
+esac
 case "$1" in *iPad*)                                            # on its side: full-screen apps (a windowed one may not turn itself), and the device turned
   xcrun simctl spawn "$DEV" defaults write com.apple.springboard SBChamoisWindowingEnabled -bool false || true
   xcrun simctl shutdown "$DEV"; xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b > /dev/null
@@ -16,7 +21,7 @@ xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiM
 xcrun simctl install "$DEV" "$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)"
 DATA=$(xcrun simctl get_app_container "$DEV" "$BUNDLE" data)
 mkdir -p "$DATA/Documents/showcase"; cp store/showcase/* "$DATA/Documents/showcase/"
-xcrun simctl launch "$DEV" "$BUNDLE" -desktop -emptydesk -showcase
+xcrun simctl launch "$DEV" "$BUNDLE" -desktop -emptydesk -showcase $ARGS
 LAST=""; REC=""
 bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }          # (simctl can wait for ever on a busy Mac)
 for i in $(seq 1 5400); do
@@ -38,8 +43,9 @@ for i in $(seq 1 5400); do
         done
         kill -9 "$REC" 2>/dev/null && echo "the recorder did not stop"
         wait "$REC" || true; ls -l "$OUT" ;;
+      hinge-*) "$HINGE" -d "$DEV" "${NAME##*@}"; sleep 3 ;;
       done) break ;;
-      *) bounded 180 xcrun simctl io "$DEV" screenshot "$OUT/$NAME.png" || echo "no picture of $NAME" ;;
+      *) bounded 180 xcrun simctl io "$DEV" screenshot $SHOT "$OUT/$NAME.png" || echo "no picture of $NAME" ;;
     esac
     printf '%s' "$NAME" > "$DATA/Documents/shots/next"
   fi

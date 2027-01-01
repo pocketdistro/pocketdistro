@@ -47,6 +47,7 @@ jobs:
         include:
           - { id: iphone, device: 'iPhone 17 Pro Max' }
           - { id: ipad, device: 'iPad Pro 13-inch (M5)' }
+          - { id: duo, device: 'iPhone Duo' }
     name: ${{ matrix.id }}
     steps:
       - uses: actions/checkout@v4

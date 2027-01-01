@@ -126,7 +126,44 @@ import WebKit
             let sheet = linux("gnumeric"), code = linux("thonny")
 
             @MainActor func front(_ w: UUID?, _ secs: Double) async { if let w { withAnimation(.spring(duration: 0.3)) { desk.focus(w, keyboard: false) } }; await Pause.main(secs) }
-            if phone {
+            if ProcessInfo.processInfo.arguments.contains("-duo") {
+                // iPhone Duo's large display. A name with "@112" asks the script to fold it to 112 degrees.
+                var turns = 0
+                @MainActor func fold(_ to: String, _ pose: String) async {
+                    turns += 1
+                    await shot("hinge-\(turns)@\(to)")
+                    if !(await until(12) { pose == "flat" ? desk.folded == nil : desk.folded?.across == (pose == "laptop") }) {
+                        UserDefaults.standard.set(pose, forKey: "fakefold")
+                        say("the fold was not seen: \(pose) is laid out without it")
+                    }
+                    say("\(pose): fold \(String(describing: desk.fold)), desktop \(desk.area)")
+                }
+                let full = CGRect.null
+                await open(app("writer"), "pocket-x 7013 'libreoffice-writer libreoffice-gtk3' /usr/bin/libreoffice --writer /root/sunflower-notes.odt")
+                let notes = linux("writer")
+                await type("clear; uname -sm; grep PRETTY /etc/os-release; tail -n 17 sunflower.py; python3 sunflower.py\r", 6)
+
+                // flat: windows over one another
+                await turn(.landscapeRight)
+                lay([(notes, CGRect(x: 0.03, y: 0.04, width: 0.56, height: 0.70)), (shell, CGRect(x: 0.10, y: 0.48, width: 0.46, height: 0.48)),
+                     (sheet, CGRect(x: 0.40, y: 0.08, width: 0.57, height: 0.72)), (page, CGRect(x: 0.62, y: 0.42, width: 0.35, height: 0.55))])
+                await Pause.main(25); await shot("flat")
+
+                // like a book: a window on each side of the fold (the older one on the left)
+                await fold("125", "book")
+                lay([(code, full), (page, full)]); await Pause.main(25); await shot("book-code")
+                lay([(sheet, full), (notes, full)]); await Pause.main(25); await shot("book-notes")
+                lay([(shell, full), (page, full)]); await Pause.main(12); await shot("book-shell")
+
+                // like a laptop: the program above, its trackpad below
+                await fold("180", "flat")
+                await turn(.portrait)
+                await fold("112", "laptop")
+                lay([(sheet, full)]); await Pause.main(25); await shot("laptop-sheet")
+                lay([(notes, full)]); await Pause.main(25); await shot("laptop-notes")
+                lay([(code, full)]); await Pause.main(25); await shot("laptop-code")
+                UserDefaults.standard.removeObject(forKey: "fakefold")
+            } else if phone {
                 // Upright: windows over one another on the desktop, as they are used.
                 lay([(sheet, CGRect(x: 0.02, y: 0.02, width: 0.93, height: 0.62)), (page, CGRect(x: 0.36, y: 0.55, width: 0.62, height: 0.42))])
                 await Pause.main(12); await shot("sheet")
